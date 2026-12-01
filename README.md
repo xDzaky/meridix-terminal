@@ -13,6 +13,7 @@ Sistem analisis dan generator sinyal pasar *real-time* lintas aset untuk **Spot 
 | **[docs/API_AND_OPERATIONS.md](docs/API_AND_OPERATIONS.md)** | Referensi lengkap REST API & WebSocket `/ws/signals`, konfigurasi `.env`, panduan menjalankan lokal & Docker Compose, alur eksekusi *Signal-First*, dan notifikasi Telegram. |
 | **[DESIGN.md](DESIGN.md)** | Sistem desain token tunggal (*Bullion & Satoshi Terminal*) untuk Dashboard UI yang responsif (`360 / 768 / 1280 px`) dan patuh WCAG 2.2 AA. |
 | **[xau-btc-realtime-signal-prd.md](xau-btc-realtime-signal-prd.md)** | Blueprint & Product Requirements Document (PRD v1.0) sumber spesifikasi proyek. |
+| **[docs/rt-market-audit-and-upgrade-plan.md](docs/rt-market-audit-and-upgrade-plan.md)** | Laporan audit forensik & spesifikasi upgrade v2 (Feed Guard, SMC, Time Machine 10.000x, Risk Firewall, & Backtest Repair). |
 
 ---
 

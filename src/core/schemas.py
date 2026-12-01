@@ -1,4 +1,4 @@
-"""Core Pydantic v2 Data Contracts for XAU/USD & BTC/USDT Signal Intelligence Engine."""
+"""Core Pydantic v2 Data Contracts for XAU/USD & BTC/USDT Signal Intelligence Engine (v2)."""
 
 from __future__ import annotations
 
@@ -21,15 +21,69 @@ class SignalDirection(StrEnum):
     STRONG_SELL = "STRONG_SELL"
 
 
+class FeedHealthStatus(StrEnum):
+    LIVE_VERIFIED = "LIVE_VERIFIED"
+    DELAYED_FEED = "DELAYED_FEED"
+    SIMULATED_FALLBACK = "SIMULATED_FALLBACK"
+    STALE_ERROR = "STALE_ERROR"
+
+
+class EntryState(StrEnum):
+    NOT_OPEN = "NOT_OPEN"
+    WAITING_CLOSE = "WAITING_CLOSE"
+    TRIGGERED = "TRIGGERED"
+    EXPIRED = "EXPIRED"
+    BLACKOUT = "BLACKOUT"
+
+
 class FactorBreakdown(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     trend_score: float = Field(..., ge=-1.0, le=1.0)
+    smc_score: float = Field(default=0.0, ge=-1.0, le=1.0)
     fundamental_score: float = Field(..., ge=-1.0, le=1.0)
     orderflow_score: float = Field(..., ge=-1.0, le=1.0)
     momentum_score: float = Field(..., ge=-1.0, le=1.0)
     kronos_score: float = Field(..., ge=-1.0, le=1.0)
     news_score: float = Field(..., ge=-1.0, le=1.0)
+
+
+class SMCStructure(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    bias: str  # "BULLISH" | "BEARISH" | "RANGING"
+    last_event: str | None = None  # "BULLISH_BOS", "BEARISH_CHOCH", etc.
+    weak_high: float | None = None
+    strong_low: float | None = None
+    nearest_ob_zone: tuple[float, float] | None = None
+    eqh_levels: list[float] = Field(default_factory=list)
+    eql_levels: list[float] = Field(default_factory=list)
+    smc_score: float = Field(..., ge=-1.0, le=1.0)
+
+
+class TimeMachineOdds(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    iterations: int = 10_000
+    seed: int
+    horizon_bars: int
+    prob_tp1_first: float = Field(..., ge=0.0, le=1.0)
+    prob_sl_first: float = Field(..., ge=0.0, le=1.0)
+    prob_still_open: float = Field(..., ge=0.0, le=1.0)
+    expected_r: float
+    verdict: str  # "POSITIVE_EDGE" | "COIN_FLIP" | "NEGATIVE_EDGE"
+
+
+class RiskFirewallResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    passed: bool
+    failed_rules: list[str] = Field(default_factory=list)
+    daily_pnl_pct: float = 0.0
+    trades_today: int = 0
+    cooldown_remaining_min: int = 0
+    entry_state: EntryState = EntryState.WAITING_CLOSE
+    orb_signal: str | None = None
 
 
 class RiskPlan(BaseModel):
@@ -71,10 +125,18 @@ class CompositeSignal(BaseModel):
     composite_score: float = Field(..., ge=-100.0, le=100.0)
     htf_bias: float = Field(default=0.0, ge=-1.0, le=1.0)
     session_tag: str = Field(default="GLOBAL")
+    feed_health: FeedHealthStatus = FeedHealthStatus.LIVE_VERIFIED
+    feed_source: str = "canonical"
+    feed_warning: str | None = None
+    execution_allowed: bool = True
+    entry_state: EntryState = EntryState.TRIGGERED
     blackout_active: bool
     blackout_reason: str | None = None
     factors: FactorBreakdown
+    smc: SMCStructure | None = None
     risk_plan: RiskPlan | None = None
+    timemachine: TimeMachineOdds | None = None
+    firewall: RiskFirewallResult | None = None
     agent_synthesis: AgentSynthesis | None = None
     source_timestamps: dict[str, datetime]
 
@@ -119,6 +181,8 @@ class ScoredNewsItem(BaseModel):
     source_weight: float = Field(default=1.0, gt=0.0)
     headline: str
     url: str | None = None
+    tags: list[str] = Field(default_factory=list)
+    is_live_source: bool = False
     prob_positive: float = Field(..., ge=0.0, le=1.0)
     prob_negative: float = Field(..., ge=0.0, le=1.0)
     prob_neutral: float = Field(..., ge=0.0, le=1.0)
@@ -143,6 +207,9 @@ class MacroOnChainContext(BaseModel):
     dxy_broad_index: float
     dxy_roc_20d: float
     fed_funds_rate: float
+    yield_curve_10y2y: float = 0.25
+    cme_fedwatch_cut_prob_pct: float = 58.0
+    gold_silver_ratio: float = 84.5
     cpi_yoy: float
     core_pce_yoy: float
     breakeven_10y: float
@@ -157,9 +224,19 @@ class MacroOnChainContext(BaseModel):
     btc_funding_rate: float
     btc_funding_zscore_30d: float
     btc_open_interest_usd: float
+    btc_coinbase_premium_bps: float = 12.5
+    btc_perp_annualized_basis_pct: float = 9.2
     xau_btc_rolling_corr_30d: float
     hrp_weights: dict[str, float]
     portfolio_cvar_95: float
+
+
+class FactorDiagnosticItem(BaseModel):
+    factor: str
+    rank_ic_4: float
+    rank_ic_12: float
+    rank_ic_24: float
+    status: str  # "CONSTRUCTIVE" | "NEUTRAL" | "INVERSION_WARNING"
 
 
 class BacktestSummary(BaseModel):
@@ -167,12 +244,15 @@ class BacktestSummary(BaseModel):
     timeframe: str
     bars_evaluated: int
     total_trades: int
+    sample_status: str = "VALID"
+    round_trip_cost_bps: float = 2.5
     win_rate: float
     profit_factor: float
-    sharpe_ratio: float
-    sortino_ratio: float
+    sharpe_ratio: float | None = None
+    sortino_ratio: float | None = None
     max_drawdown_pct: float
     total_return_pct: float
     rank_ic: float
     icir: float
+    factor_ablation: list[FactorDiagnosticItem] = Field(default_factory=list)
     zero_lookahead_verified: bool = True

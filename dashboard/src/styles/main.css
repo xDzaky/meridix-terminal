@@ -116,6 +116,53 @@ body {
   background-color: var(--signal-warn-bg);
 }
 
+.pill-danger {
+  color: var(--signal-sell);
+  background-color: var(--signal-sell-bg);
+}
+
+.feed-link {
+  color: var(--ink-primary);
+  text-decoration: none;
+}
+
+.feed-link:hover {
+  text-decoration: underline;
+  color: var(--focus-ring);
+}
+
+.tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tag-chip {
+  font-size: 0.6875rem;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  color: var(--ink-secondary);
+}
+
+.firewall-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--text-xs);
+}
+
+.firewall-pass {
+  color: var(--signal-buy);
+}
+
+.firewall-fail {
+  color: var(--signal-sell);
+}
+
 /* Controls Toolbar */
 .toolbar-row {
   display: flex;

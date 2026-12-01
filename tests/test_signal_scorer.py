@@ -43,6 +43,7 @@ def test_composite_weights_and_hard_gates() -> None:
     scorer = CompositeSignalScorer()
     max_bull_factors = FactorBreakdown(
         trend_score=1.0,
+        smc_score=1.0,
         fundamental_score=1.0,
         orderflow_score=1.0,
         momentum_score=1.0,

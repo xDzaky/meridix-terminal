@@ -28,7 +28,8 @@
             </p>
           </div>
           <div class="status-pills">
-            <span id="ws-status-pill" class="pill tabular">CONNECTING...</span>
+            <span id="feed-health-pill" class="pill tabular">CHECKING FEED...</span>
+            <span id="ws-status-pill" class="pill tabular">WS CONNECTING</span>
             <span class="pill tabular">MODE: SIGNAL-FIRST</span>
           </div>
         </div>
@@ -112,6 +113,11 @@
         <span id="blackout-reason-text"></span>
       </div>
 
+      <div id="feed-warning-banner" class="blackout-banner" role="alert" hidden>
+        <strong>FEED GUARD NOTICE</strong>
+        <span id="feed-warning-text"></span>
+      </div>
+
       <main id="signal-workspace" class="workspace-grid">
         <!-- Panel 1: Signal Verdict & 6-Factor Breakdown -->
         <section class="panel col-desk-4" aria-labelledby="heading-verdict">
@@ -181,12 +187,23 @@
           <div id="risk-kv-grid" class="kv-grid"></div>
         </section>
 
-        <!-- Panel 4: Multi-Agent Bull vs Bear Debate -->
-        <section class="panel col-desk-8 span-tablet-2" aria-labelledby="heading-agents">
+        <!-- Panel 3B: Time Machine 10,000x Odds & Hard Risk Firewall -->
+        <section class="panel col-desk-4" aria-labelledby="heading-timemachine">
           <div class="panel-header">
-            <h2 id="heading-agents" class="panel-title">Multi-Agent Bull vs. Bear Synthesis</h2>
-            <span id="agent-adjustment-meta" class="panel-meta tabular">Bounded ±10 pts</span>
+            <h2 id="heading-timemachine" class="panel-title">Time Machine Odds &amp; Risk Firewall</h2>
+            <span id="tm-verdict-pill" class="pill tabular">10,000x MC</span>
           </div>
+          <div id="timemachine-kv-grid" class="kv-grid"></div>
+          <ul id="firewall-rules-list" class="firewall-list" aria-label="Pre-Trade Risk Firewall Checks"></ul>
+        </section>
+
+        <!-- Panel 4: Multi-Agent Bull vs Bear Debate -->
+        <section class="panel col-desk-4" aria-labelledby="heading-agents">
+          <div class="panel-header">
+            <h2 id="heading-agents" class="panel-title">Multi-Agent Bull vs. Bear</h2>
+            <button type="button" id="deep-analysis-btn" class="btn-action">Run Deep Analysis Now</button>
+          </div>
+          <span id="agent-adjustment-meta" class="panel-meta tabular">Bounded ±10 pts</span>
           <p id="agent-regime-summary" class="regime-callout"></p>
           <div id="debate-columns-box" class="debate-columns">
             <div>

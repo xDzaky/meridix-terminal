@@ -26,30 +26,33 @@ interface AppState {
 
 const FACTOR_WEIGHTS: Record<AssetSymbol, Record<string, number>> = {
   "XAU/USD": {
-    trend_score: 0.25,
-    fundamental_score: 0.25,
-    orderflow_score: 0.18,
-    momentum_score: 0.12,
-    kronos_score: 0.10,
+    trend_score: 0.20,
+    smc_score: 0.15,
+    fundamental_score: 0.22,
+    orderflow_score: 0.15,
+    momentum_score: 0.10,
+    kronos_score: 0.08,
     news_score: 0.10,
   },
   "BTC/USDT": {
-    trend_score: 0.22,
-    fundamental_score: 0.23,
-    orderflow_score: 0.23,
-    momentum_score: 0.12,
-    kronos_score: 0.12,
-    news_score: 0.08,
+    trend_score: 0.18,
+    smc_score: 0.15,
+    fundamental_score: 0.20,
+    orderflow_score: 0.20,
+    momentum_score: 0.10,
+    kronos_score: 0.10,
+    news_score: 0.07,
   },
 };
 
 const FACTOR_LABELS: Record<string, string> = {
   trend_score: "HTF EMA + SuperTrend",
+  smc_score: "SMC (BOS/CHoCH/OB)",
   fundamental_score: "Macro / COT / On-Chain",
   orderflow_score: "VWAP-VP / CVD-OI-FR",
   momentum_score: "RSI + MACD + Squeeze",
   kronos_score: "Kronos K-Line (12B)",
-  news_score: "FinBERT News (6h Decay)",
+  news_score: "FinBERT News (6h)",
 };
 
 const state: AppState = {
@@ -67,15 +70,17 @@ const state: AppState = {
   backtests: {},
 };
 
+let isEvaluating = false;
+
 function apiBase(): string {
   const custom = (window as unknown as { __API_BASE__?: string }).__API_BASE__;
   return custom ?? "";
 }
 
-function formatPrice(val: number, asset: AssetSymbol): string {
+function formatPrice(val: number): string {
   return val.toLocaleString("en-US", {
     minimumFractionDigits: 2,
-    maximumFractionDigits: asset === "XAU/USD" ? 2 : 2,
+    maximumFractionDigits: 2,
   });
 }
 
@@ -134,8 +139,6 @@ async function loadInitialDashboard(): Promise<void> {
   await loadAssetSpecificViews();
 }
 
-let isEvaluating = false;
-
 async function recalculateSignals(): Promise<void> {
   if (isEvaluating) return;
   isEvaluating = true;
@@ -168,6 +171,32 @@ async function recalculateSignals(): Promise<void> {
     if (recalcBtn) recalcBtn.disabled = false;
     if (blackoutBtn) blackoutBtn.disabled = false;
     renderTabs();
+  }
+}
+
+async function runOnDemandDeepAnalysis(): Promise<void> {
+  const btn = document.getElementById("deep-analysis-btn") as HTMLButtonElement | null;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Analyzing...";
+  }
+  try {
+    const enriched = await fetchJson<CompositeSignal>("/api/v1/agents/analyze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ asset: state.selectedAsset }),
+    });
+    state.signals = {
+      ...state.signals,
+      [enriched.asset]: enriched,
+    };
+    renderAll();
+    announcePolite(`Deep multi-agent synthesis completed for ${enriched.asset}`);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Run Deep Analysis Now";
+    }
   }
 }
 
@@ -206,10 +235,30 @@ function connectWebSocket(): void {
 }
 
 function renderConnectionBadge(): void {
-  const el = document.getElementById("ws-status-pill");
-  if (!el) return;
-  el.textContent = state.wsConnected ? "WS STREAM LIVE" : "REST POLLING READY";
-  el.className = state.wsConnected ? "pill pill-live tabular" : "pill tabular";
+  const wsEl = document.getElementById("ws-status-pill");
+  if (wsEl) {
+    wsEl.textContent = state.wsConnected ? "WS CONNECTED" : "REST POLLING";
+    wsEl.className = state.wsConnected ? "pill pill-live tabular" : "pill tabular";
+  }
+
+  const sig = state.signals[state.selectedAsset];
+  const feedEl = document.getElementById("feed-health-pill");
+  if (feedEl && sig) {
+    const status = sig.feed_health;
+    if (status === "LIVE_VERIFIED") {
+      feedEl.textContent = `FEED: LIVE VERIFIED (${sig.feed_source})`;
+      feedEl.className = "pill pill-live tabular";
+    } else if (status === "DELAYED_FEED") {
+      feedEl.textContent = "FEED: DELAYED";
+      feedEl.className = "pill pill-warn tabular";
+    } else if (status === "SIMULATED_FALLBACK") {
+      feedEl.textContent = "FEED: SIMULATED FALLBACK";
+      feedEl.className = "pill pill-warn tabular";
+    } else {
+      feedEl.textContent = "FEED: STALE / DEGRADED";
+      feedEl.className = "pill pill-danger tabular";
+    }
+  }
 }
 
 function renderTabs(): void {
@@ -240,6 +289,14 @@ function renderSignalVerdict(sig: CompositeSignal): void {
     banner.hidden = !sig.blackout_active;
     bannerText.textContent =
       sig.blackout_reason ?? "High-impact macro window active — new entry signals gated to NEUTRAL.";
+  }
+
+  const feedBanner = document.getElementById("feed-warning-banner");
+  const feedBannerText = document.getElementById("feed-warning-text");
+  if (feedBanner && feedBannerText) {
+    const showWarn = Boolean(sig.feed_warning);
+    feedBanner.hidden = !showWarn;
+    feedBannerText.textContent = sig.feed_warning ?? "";
   }
 
   const badge = document.getElementById("verdict-direction");
@@ -274,12 +331,8 @@ function renderSignalVerdict(sig: CompositeSignal): void {
   setKv("kv-htf-bias", formatSigned(sig.htf_bias, 2));
   setKv("kv-session", sig.session_tag.replaceAll("_", " "));
   setKv("kv-timeframe", sig.timeframe);
-  setKv(
-    "kv-updated",
-    sig.timestamp_utc.slice(11, 19) + " UTC",
-  );
+  setKv("kv-updated", sig.timestamp_utc.slice(11, 19) + " UTC");
 
-  // 6-Factor Confluence Bars
   const container = document.getElementById("factor-bars-container");
   if (container) {
     container.replaceChildren();
@@ -290,8 +343,8 @@ function renderSignalVerdict(sig: CompositeSignal): void {
       row.className = "factor-row";
 
       const label = document.createElement("span");
-      const wPct = Math.round((weights[key] ?? 0.15) * 100);
-      label.textContent = `${FACTOR_LABELS[key]} (${wPct}%)`;
+      const wPct = Math.round((weights[key] ?? 0.1) * 100);
+      label.textContent = `${FACTOR_LABELS[key] ?? key} (${wPct}%)`;
 
       const track = document.createElement("div");
       track.className = "factor-track";
@@ -326,10 +379,10 @@ function renderRiskPanel(sig: CompositeSignal): void {
   if (sig.risk_plan) {
     const rp = sig.risk_plan;
     items.push(
-      ["Entry Level", `$${formatPrice(rp.entry_price, sig.asset)}`],
-      ["Stop-Loss (ATR)", `$${formatPrice(rp.stop_loss, sig.asset)}`],
-      ["TP1 (40% -> BE)", `$${formatPrice(rp.take_profit_1, sig.asset)}`],
-      ["TP2 (40% Target)", `$${formatPrice(rp.take_profit_2, sig.asset)}`],
+      ["Entry Level", `$${formatPrice(rp.entry_price)}`],
+      ["Stop-Loss (ATR)", `$${formatPrice(rp.stop_loss)}`],
+      ["TP1 (40% -> BE)", `$${formatPrice(rp.take_profit_1)}`],
+      ["TP2 (40% Target)", `$${formatPrice(rp.take_profit_2)}`],
       ["TP3 (20% Runner)", rp.trailing_stop_rule],
       ["Blended R:R", `1 : ${rp.risk_reward_ratio.toFixed(2)}`],
       ["Effective Risk %", `${rp.suggested_risk_pct.toFixed(2)}%`],
@@ -337,11 +390,16 @@ function renderRiskPanel(sig: CompositeSignal): void {
     );
   } else {
     const lastClose = state.bars.length > 0 ? state.bars[state.bars.length - 1].close : 0;
+    const statusText = sig.blackout_active
+      ? "BLOCKED (BLACKOUT)"
+      : sig.feed_health !== "LIVE_VERIFIED"
+        ? `LOCKED (${sig.feed_health})`
+        : "STANDBY (NEUTRAL)";
     items.push(
-      ["Execution Status", sig.blackout_active ? "BLOCKED (BLACKOUT)" : "STANDBY (NEUTRAL)"],
-      ["Reference Price", lastClose > 0 ? `$${formatPrice(lastClose, sig.asset)}` : "—"],
-      ["Stop-Loss", "Awaiting >= |35| Confluence"],
-      ["Position Size", "0.0000 units"],
+      ["Execution Status", statusText],
+      ["Reference Price", lastClose > 0 ? `$${formatPrice(lastClose)}` : "—"],
+      ["SMC Structure", sig.smc ? `${sig.smc.bias} (${sig.smc.last_event ?? "RANGE"})` : "—"],
+      ["Entry State", sig.entry_state],
     );
   }
 
@@ -367,6 +425,74 @@ function renderRiskPanel(sig: CompositeSignal): void {
   }
 }
 
+function renderTimeMachineAndFirewall(sig: CompositeSignal): void {
+  const grid = document.getElementById("timemachine-kv-grid");
+  const pill = document.getElementById("tm-verdict-pill");
+  const fwList = document.getElementById("firewall-rules-list");
+  if (!grid || !pill || !fwList) return;
+
+  grid.replaceChildren();
+  fwList.replaceChildren();
+
+  const tm = sig.timemachine;
+  if (tm) {
+    pill.textContent = tm.verdict.replaceAll("_", " ");
+    pill.className =
+      tm.verdict === "POSITIVE_EDGE"
+        ? "pill pill-live tabular"
+        : tm.verdict === "NEGATIVE_EDGE"
+          ? "pill pill-danger tabular"
+          : "pill pill-warn tabular";
+
+    const cells: Array<[string, string]> = [
+      ["P(TP1 First)", `${(tm.prob_tp1_first * 100).toFixed(1)}%`],
+      ["P(SL First)", `${(tm.prob_sl_first * 100).toFixed(1)}%`],
+      ["P(Still Open)", `${(tm.prob_still_open * 100).toFixed(1)}%`],
+      ["Expected R (10k)", `${formatSigned(tm.expected_r, 3)} R`],
+    ];
+    for (const [k, v] of cells) {
+      const box = document.createElement("div");
+      box.className = "kv-item";
+      const lbl = document.createElement("span");
+      lbl.className = "kv-label";
+      lbl.textContent = k;
+      const val = document.createElement("span");
+      val.className = "kv-val tabular";
+      val.textContent = v;
+      box.append(lbl, val);
+      grid.appendChild(box);
+    }
+  } else {
+    pill.textContent = "NO SAMPLE";
+    pill.className = "pill tabular";
+  }
+
+  const fw = sig.firewall;
+  if (fw) {
+    const headerLi = document.createElement("li");
+    headerLi.className = fw.passed ? "firewall-pass tabular" : "firewall-fail tabular";
+    headerLi.textContent = fw.passed
+      ? `FIREWALL: ALL 7 CHECKS PASSED (State: ${fw.entry_state})`
+      : `FIREWALL BLOCKED (${fw.failed_rules.length} gates) • State: ${fw.entry_state}`;
+    fwList.appendChild(headerLi);
+
+    for (const rule of fw.failed_rules) {
+      const li = document.createElement("li");
+      li.className = "firewall-fail tabular";
+      li.textContent = `• ${rule}`;
+      fwList.appendChild(li);
+    }
+
+    if (fw.orb_signal) {
+      const orbLi = document.createElement("li");
+      orbLi.className = "tabular";
+      orbLi.style.color = "var(--ink-secondary)";
+      orbLi.textContent = `Session ORB: ${fw.orb_signal}`;
+      fwList.appendChild(orbLi);
+    }
+  }
+}
+
 function renderAgentSynthesis(sig: CompositeSignal): void {
   const regimeEl = document.getElementById("agent-regime-summary");
   const debateBox = document.getElementById("debate-columns-box");
@@ -381,16 +507,15 @@ function renderAgentSynthesis(sig: CompositeSignal): void {
   if (!sig.agent_synthesis) {
     if (debateBox) debateBox.hidden = true;
     regimeEl.textContent =
-      "Multi-agent synthesis stands by while |S_total| < 35 and volatility regime remains within normal bounds.";
+      "Multi-agent synthesis stands by while |S_total| < 35. Click 'Run Deep Analysis Now' for an on-demand Bull/Bear breakdown.";
     metaEl.textContent = "Gate: Standby (0.0 adj)";
     return;
   }
 
   if (debateBox) debateBox.hidden = false;
-
   const syn = sig.agent_synthesis;
   regimeEl.textContent = syn.macro_regime_summary;
-  metaEl.textContent = `Adj: ${formatSigned(syn.confidence_adjustment, 1)} pts | Invalidation: $${formatPrice(syn.key_invalidation_level, sig.asset)}`;
+  metaEl.textContent = `Adj: ${formatSigned(syn.confidence_adjustment, 1)} pts | Invalidation: $${formatPrice(syn.key_invalidation_level)}`;
 
   for (const point of syn.bull_thesis) {
     const li = document.createElement("li");
@@ -413,12 +538,12 @@ function renderMacroContext(): void {
   const metrics: Array<[string, string]> = [
     ["10Y Real Yield (DFII10)", `${c.real_yield_10y.toFixed(2)}% (${formatSigned(c.real_yield_delta_20d, 2)})`],
     ["Broad USD (DTWEXBGS)", `${c.dxy_broad_index.toFixed(2)} (${formatSigned(c.dxy_roc_20d, 2)}%)`],
-    ["CFTC Gold 52w Pct", `${(c.cftc_gold_percentile_52w * 100).toFixed(0)}% (${c.cftc_gold_net_long.toLocaleString()} net)`],
+    ["2Y/10Y Curve (T10Y2Y)", `${formatSigned(c.yield_curve_10y2y, 2)}% • FedCut ${c.cme_fedwatch_cut_prob_pct.toFixed(0)}%`],
+    ["Gold/Silver & CFTC 52w", `XAU/XAG ${c.gold_silver_ratio.toFixed(1)} • COT ${(c.cftc_gold_percentile_52w * 100).toFixed(0)}%`],
     ["US Net Liquidity", `$${c.us_net_liquidity_bn.toLocaleString()}B (${formatSigned(c.us_net_liquidity_roc_28d, 2)}%)`],
     ["Spot BTC ETF (5d)", `$${c.btc_etf_5d_netflow_musd.toFixed(0)}M (z=${formatSigned(c.btc_etf_zscore, 2)})`],
-    ["BTC MVRV Z-Score", c.btc_mvrv_zscore.toFixed(2)],
-    ["BTC Exch Netflow (7d)", `${c.btc_exchange_netflow_7d_btc.toLocaleString()} BTC`],
-    ["Portfolio 95% CVaR", `${(c.portfolio_cvar_95 * 100).toFixed(2)}% daily`],
+    ["BTC CB Prem / Basis", `${formatSigned(c.btc_coinbase_premium_bps, 1)} bps • ${c.btc_perp_annualized_basis_pct.toFixed(1)}% ann`],
+    ["MVRV & 95% CVaR", `MVRV ${c.btc_mvrv_zscore.toFixed(2)} • CVaR ${(c.portfolio_cvar_95 * 100).toFixed(2)}%`],
   ];
 
   for (const [k, v] of metrics) {
@@ -459,9 +584,30 @@ function renderNewsAndCalendar(): void {
 
       const p = document.createElement("p");
       p.className = "feed-headline";
-      p.textContent = item.headline;
+      if (item.url) {
+        const a = document.createElement("a");
+        a.className = "feed-link";
+        a.href = item.url;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.textContent = item.headline;
+        p.appendChild(a);
+      } else {
+        p.textContent = item.headline;
+      }
 
       li.append(top, p);
+      if (item.tags && item.tags.length > 0) {
+        const tagRow = document.createElement("div");
+        tagRow.className = "tag-row";
+        for (const tag of item.tags) {
+          const chip = document.createElement("span");
+          chip.className = "tag-chip tabular";
+          chip.textContent = `#${tag}`;
+          tagRow.appendChild(chip);
+        }
+        li.appendChild(tagRow);
+      }
       newsUl.appendChild(li);
     }
   }
@@ -495,10 +641,12 @@ function renderBacktestTable(): void {
     const bt = state.backtests[sym];
     if (!bt) continue;
     const tr = document.createElement("tr");
+    const sharpeTxt = bt.sharpe_ratio !== null ? bt.sharpe_ratio.toFixed(2) : `N<30 (${bt.total_trades})`;
+    const sortinoTxt = bt.sortino_ratio !== null ? bt.sortino_ratio.toFixed(2) : "—";
     const cells = [
       bt.asset,
-      `${bt.sharpe_ratio.toFixed(2)}`,
-      `${bt.sortino_ratio.toFixed(2)}`,
+      sharpeTxt,
+      sortinoTxt,
       `${bt.max_drawdown_pct.toFixed(2)}%`,
       `${bt.win_rate.toFixed(1)}%`,
       `${bt.profit_factor.toFixed(2)}`,
@@ -521,10 +669,11 @@ function renderAll(): void {
   if (sig) {
     renderSignalVerdict(sig);
     renderRiskPanel(sig);
+    renderTimeMachineAndFirewall(sig);
     renderAgentSynthesis(sig);
     const canvas = document.getElementById("kline-canvas") as HTMLCanvasElement | null;
     if (canvas) {
-      renderCandlestickChart(canvas, state.bars, sig.risk_plan);
+      renderCandlestickChart(canvas, state.bars, sig.risk_plan, sig.smc);
     }
   }
   renderMacroContext();
@@ -587,11 +736,16 @@ function bindEvents(): void {
     void recalculateSignals();
   });
 
+  const deepAnalysisBtn = document.getElementById("deep-analysis-btn");
+  deepAnalysisBtn?.addEventListener("click", () => {
+    void runOnDemandDeepAnalysis();
+  });
+
   window.addEventListener("resize", () => {
     const sig = state.signals[state.selectedAsset];
     const canvas = document.getElementById("kline-canvas") as HTMLCanvasElement | null;
     if (canvas && sig) {
-      renderCandlestickChart(canvas, state.bars, sig.risk_plan);
+      renderCandlestickChart(canvas, state.bars, sig.risk_plan, sig.smc);
     }
   });
 }

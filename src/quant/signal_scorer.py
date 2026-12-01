@@ -19,6 +19,7 @@ from src.core.schemas import (
     FactorBreakdown,
     OHLCVBar,
     SignalDirection,
+    SMCStructure,
 )
 from src.ingestion.xau_stream import classify_gold_trading_session
 from src.quant.indicators import (
@@ -32,6 +33,7 @@ from src.quant.indicators import (
     supertrend,
     ttm_squeeze,
 )
+from src.quant.smc import detect_smc_structure
 
 
 @dataclass(frozen=True)
@@ -226,16 +228,18 @@ class CompositeSignalScorer:
         w = self._weights.get(
             asset.value,
             {
-                "trend": 0.25,
-                "fundamental": 0.25,
-                "orderflow": 0.18,
-                "momentum": 0.12,
-                "kronos": 0.10,
+                "trend": 0.20,
+                "smc": 0.15,
+                "fundamental": 0.22,
+                "orderflow": 0.15,
+                "momentum": 0.10,
+                "kronos": 0.08,
                 "news": 0.10,
             },
         )
         weighted = (
             w["trend"] * factors.trend_score
+            + w.get("smc", 0.15) * factors.smc_score
             + w["fundamental"] * factors.fundamental_score
             + w["orderflow"] * factors.orderflow_score
             + w["momentum"] * factors.momentum_score
@@ -261,11 +265,13 @@ class CompositeSignalScorer:
         blackout_reason: str | None,
         source_timestamps: dict[str, datetime],
         now_utc: datetime | None = None,
+        smc_override: SMCStructure | None = None,
     ) -> tuple[CompositeSignal, TechnicalDiagnostics]:
         ts_utc = now_utc or (bars_exec[-1].timestamp_utc if bars_exec else datetime.now(UTC))
         b_htf = compute_htf_bias(bars_1w, bars_1d)
         s_trend, st_lvl, st_dir, st_flipped = compute_trend_score(b_htf, bars_4h)
         s_mom, cur_atr, sqz_released, vol_spike = compute_momentum_score(bars_exec)
+        smc_struct = smc_override or detect_smc_structure(bars_exec, pivot_lookback=5)
 
         session_tag = "CRYPTO_24_7"
         adj_orderflow = orderflow_score
@@ -275,6 +281,7 @@ class CompositeSignalScorer:
 
         factors = FactorBreakdown(
             trend_score=round(s_trend, 4),
+            smc_score=round(smc_struct.smc_score, 4),
             fundamental_score=round(float(np.clip(fundamental_score, -1.0, 1.0)), 4),
             orderflow_score=round(float(np.clip(adj_orderflow, -1.0, 1.0)), 4),
             momentum_score=round(s_mom, 4),
@@ -297,6 +304,7 @@ class CompositeSignalScorer:
             blackout_active=blackout_active,
             blackout_reason=blackout_reason if blackout_active else None,
             factors=factors,
+            smc=smc_struct,
             risk_plan=None,
             agent_synthesis=None,
             source_timestamps=source_timestamps,

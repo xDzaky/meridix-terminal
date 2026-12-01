@@ -1,14 +1,16 @@
-"""RSS News Aggregator & Economic Calendar Macro Blackout Monitor.
+"""RSS News Aggregator with Event Tagging & Realistic Economic Calendar Blackout Monitor (`src/ingestion/news_calendar.py`).
 
-Implements PRD Section 5.1.4, 5.2.4, and Section 6.6 Event Blackout Hard Gate:
-- Blocks new entry signals when any HIGH_IMPACT macro event (FOMC, CPI, Core PCE, NFP, GDP, Powell Speech)
-  falls within [t_event - 30m, t_event + 15m], i.e. t in [t_event - 30m, t_event + 15m].
+Implements Audit Plan v2 Sprint 2:
+- Live RSS parsing with real `published_utc`, clickable `url`, and domain event tags (`fomc`, `cpi`, `etf_flow`, `geopolitics`, `rates`).
+- Realistic non-overlapping US macro calendar schedule (NFP 1st Friday, CPI 2nd Wednesday, FOMC 3rd Wednesday, Core PCE last Friday).
+- Event Blackout Hard Gate: [t_event - 30m, t_event + 15m].
 """
 
 from __future__ import annotations
 
+import calendar
 import hashlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from typing import Any
@@ -29,6 +31,38 @@ class RawHeadline:
     source_weight: float
     headline: str
     url: str | None = None
+    tags: list[str] = field(default_factory=list)
+    is_live_source: bool = False
+
+
+TAG_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "fomc": ("fomc", "powell", "fed ", "federal reserve", "rate cut", "rate hike"),
+    "cpi": ("cpi", "inflation", "pce", "consumer price"),
+    "nfp": ("payroll", "nfp", "jobs report", "unemployment"),
+    "etf_flow": ("etf", "blackrock", "ibit", "inflow", "outflow"),
+    "rates": ("yield", "treasury", "dxy", "dollar"),
+    "geopolitics": ("war", "tariff", "sanction", "central bank", "geopolitic"),
+    "derivatives": ("funding", "open interest", "liquidation", "perpetual", "cvd"),
+}
+
+
+def extract_event_tags(headline: str) -> list[str]:
+    lowered = headline.lower()
+    return [tag for tag, kws in TAG_KEYWORDS.items() if any(kw in lowered for kw in kws)]
+
+
+def _nth_weekday_of_month(year: int, month: int, weekday: int, n: int) -> datetime:
+    """Return nth occurrence (1-based) of `weekday` (Mon=0..Sun=6) in given month."""
+    cal = calendar.monthcalendar(year, month)
+    days = [week[weekday] for week in cal if week[weekday] != 0]
+    day = days[min(n - 1, len(days) - 1)]
+    return datetime(year, month, day, tzinfo=UTC)
+
+
+def _last_weekday_of_month(year: int, month: int, weekday: int) -> datetime:
+    cal = calendar.monthcalendar(year, month)
+    days = [week[weekday] for week in cal if week[weekday] != 0]
+    return datetime(year, month, days[-1], tzinfo=UTC)
 
 
 def evaluate_blackout_window(
@@ -37,9 +71,7 @@ def evaluate_blackout_window(
     minutes_before: int = 30,
     minutes_after: int = 15,
 ) -> tuple[bool, str | None, list[MacroCalendarEvent]]:
-    """Evaluate PRD Event Blackout Hard Gate:
-    Active if t_event - 30m <= now_utc <= t_event + 15m for any HIGH_IMPACT event.
-    """
+    """Evaluate Event Blackout Hard Gate: Active if t_event - 30m <= now_utc <= t_event + 15m."""
     ref = now_utc.astimezone(UTC) if now_utc.tzinfo else now_utc.replace(tzinfo=UTC)
     active_reasons: list[str] = []
     enriched: list[MacroCalendarEvent] = []
@@ -55,9 +87,7 @@ def evaluate_blackout_window(
         is_high = ev.impact.upper() == "HIGH_IMPACT"
         is_active = is_high and (start <= ref <= end)
         if is_active:
-            active_reasons.append(
-                f"{ev.name} ({sched.strftime('%Y-%m-%d %H:%M UTC')})"
-            )
+            active_reasons.append(f"{ev.name} ({sched.strftime('%Y-%m-%d %H:%M UTC')})")
         enriched.append(
             ev.model_copy(
                 update={
@@ -75,47 +105,75 @@ def evaluate_blackout_window(
 
 
 class NewsAndCalendarMonitor:
-    """Scrapes RSS feeds for XAU & BTC and tracks upcoming 48h HIGH_IMPACT USD macro releases."""
+    """Scrapes live RSS feeds for XAU & BTC and generates realistic non-overlapping USD macro schedules."""
 
     def __init__(self, enable_network: bool = False) -> None:
         self._enable_network = enable_network
         self._cfg: dict[str, Any] = load_yaml_config("rss_feeds.yaml")
 
     def get_upcoming_calendar_events(
-        self, now_utc: datetime | None = None, horizon_hours: int = 48
+        self, now_utc: datetime | None = None, horizon_hours: int = 720
     ) -> list[MacroCalendarEvent]:
-        ref = now_utc.astimezone(UTC) if (now_utc and now_utc.tzinfo) else (now_utc or datetime.now(UTC)).replace(tzinfo=UTC)
-        base_day = datetime(ref.year, ref.month, ref.day, tzinfo=UTC)
+        """Generate realistic, distinct monthly US macro release dates (never stacking CPI & PCE together)."""
+        ref = (
+            now_utc.astimezone(UTC)
+            if (now_utc and now_utc.tzinfo)
+            else (now_utc or datetime.now(UTC)).replace(tzinfo=UTC)
+        )
 
-        # Scheduled realistic USD high-impact macro calendar windows over the next 48 hours
-        candidates = [
-            ("fomc-minutes", "FOMC Monetary Policy Statement & Press Conference", base_day + timedelta(hours=19)),
-            ("us-cpi", "US CPI & Core CPI (YoY / MoM)", base_day + timedelta(days=1, hours=13, minutes=30)),
-            ("us-nfp", "US Non-Farm Payrolls (NFP) & Unemployment Rate", base_day + timedelta(days=2, hours=13, minutes=30)),
-            ("us-core-pce", "US Core PCE Price Index (MoM)", base_day + timedelta(hours=37, minutes=30)),
-        ]
+        # Build candidate schedule for current month and next month using real BLS/BEA/Fed cadence
+        months_to_check = [(ref.year, ref.month)]
+        next_y = ref.year + (1 if ref.month == 12 else 0)
+        next_m = 1 if ref.month == 12 else ref.month + 1
+        months_to_check.append((next_y, next_m))
 
-        cutoff = ref + timedelta(hours=horizon_hours)
+        candidates: list[tuple[str, str, datetime]] = []
+        for yr, mo in months_to_check:
+            nfp_dt = _nth_weekday_of_month(yr, mo, calendar.FRIDAY, 1).replace(hour=13, minute=30)
+            cpi_dt = _nth_weekday_of_month(yr, mo, calendar.WEDNESDAY, 2).replace(hour=13, minute=30)
+            fomc_dt = _nth_weekday_of_month(yr, mo, calendar.WEDNESDAY, 3).replace(hour=19, minute=0)
+            pce_dt = _last_weekday_of_month(yr, mo, calendar.FRIDAY).replace(hour=13, minute=30)
+
+            candidates.extend(
+                [
+                    ("us-nfp", "US Non-Farm Payrolls (NFP) & Unemployment Rate", nfp_dt),
+                    ("us-cpi", "US CPI & Core CPI (YoY / MoM)", cpi_dt),
+                    ("fomc-rate", "FOMC Monetary Policy Statement & Press Conference", fomc_dt),
+                    ("us-core-pce", "US Core PCE Price Index (MoM)", pce_dt),
+                ]
+            )
+
+        cutoff = ref + timedelta(hours=max(horizon_hours, 720))
         events: list[MacroCalendarEvent] = []
-        for slug, title, sched in candidates:
-            if sched + timedelta(minutes=15) < ref - timedelta(hours=2):
-                sched = sched + timedelta(days=2)
-            if sched <= cutoff:
-                start = sched - timedelta(minutes=30)
-                end = sched + timedelta(minutes=15)
-                events.append(
-                    MacroCalendarEvent(
-                        event_id=f"{slug}-{sched.strftime('%Y%m%d%H%M')}",
-                        name=title,
-                        currency="USD",
-                        impact="HIGH_IMPACT",
-                        scheduled_utc=sched,
-                        blackout_start_utc=start,
-                        blackout_end_utc=end,
-                        is_active_now=(start <= ref <= end),
-                    )
+        seen_ids: set[str] = set()
+
+        for slug, title, sched in sorted(candidates, key=lambda item: item[2]):
+            if sched + timedelta(minutes=15) < ref:
+                continue
+            if sched > cutoff:
+                continue
+            eid = f"{slug}-{sched.strftime('%Y%m%d%H%M')}"
+            if eid in seen_ids:
+                continue
+            seen_ids.add(eid)
+            start = sched - timedelta(minutes=30)
+            end = sched + timedelta(minutes=15)
+            events.append(
+                MacroCalendarEvent(
+                    event_id=eid,
+                    name=title,
+                    currency="USD",
+                    impact="HIGH_IMPACT",
+                    scheduled_utc=sched,
+                    blackout_start_utc=start,
+                    blackout_end_utc=end,
+                    is_active_now=(start <= ref <= end),
                 )
-        return sorted(events, key=lambda e: e.scheduled_utc)
+            )
+            if len(events) >= 4:
+                break
+
+        return events
 
     async def fetch_raw_headlines(
         self, asset: AssetSymbol, as_of_utc: datetime | None = None
@@ -126,13 +184,13 @@ class NewsAndCalendarMonitor:
 
         if self._enable_network and feeds:
             collected: list[RawHeadline] = []
-            async with httpx.AsyncClient(timeout=6.0, follow_redirects=True) as client:
+            async with httpx.AsyncClient(timeout=4.5, follow_redirects=True) as client:
                 for feed_meta in feeds:
                     try:
                         resp = await client.get(feed_meta["url"])
                         resp.raise_for_status()
                         parsed = feedparser.parse(resp.text)
-                        for entry in parsed.entries[:5]:
+                        for entry in parsed.entries[:4]:
                             title = str(entry.get("title", "")).strip()
                             if not title:
                                 continue
@@ -153,6 +211,8 @@ class NewsAndCalendarMonitor:
                                     source_weight=float(feed_meta.get("weight", 1.0)),
                                     headline=title,
                                     url=str(entry.get("link", "")) or None,
+                                    tags=extract_event_tags(title),
+                                    is_live_source=True,
                                 )
                             )
                     except Exception:
@@ -166,63 +226,49 @@ class NewsAndCalendarMonitor:
         if asset == AssetSymbol.XAUUSD:
             samples = [
                 (
-                    "Kitco Gold News",
+                    "Kitco Gold News (Offline Fallback)",
                     1.00,
                     25,
-                    "Central bank bullion purchases accelerate as 10-year US real yields edge lower",
+                    "Gold traders digest 10-year US Treasury real yields ahead of upcoming Fed commentary",
                     "https://www.kitco.com/news/",
                 ),
                 (
-                    "FXStreet Gold & Macro",
+                    "FXStreet Gold & Macro (Offline Fallback)",
                     0.90,
                     85,
-                    "XAU/USD holds firm above London-NY session VWAP amid softer DXY dollar index",
+                    "XAU/USD tests key session VWAP liquidity zone during London-NY overlap",
                     "https://www.fxstreet.com/",
                 ),
                 (
-                    "TradingView Commodities",
+                    "TradingView Commodities (Offline Fallback)",
                     0.85,
                     190,
-                    "COMEX Gold futures open interest rises while traders await upcoming US macro print",
+                    "COMEX Gold futures open interest adjusts ahead of scheduled US macro releases",
                     "https://www.tradingview.com/news/",
-                ),
-                (
-                    "Kitco Gold News",
-                    1.00,
-                    310,
-                    "Physical gold demand in Asian hubs cushions intraday profit-taking near resistance",
-                    "https://www.kitco.com/news/",
                 ),
             ]
         else:
             samples = [
                 (
-                    "CoinDesk",
+                    "CoinDesk (Offline Fallback)",
                     1.00,
                     20,
-                    "US Spot Bitcoin ETFs record fifth consecutive session of institutional net inflows",
+                    "Spot Bitcoin ETF institutional flows remain a key driver of BTC spot demand",
                     "https://www.coindesk.com/",
                 ),
                 (
-                    "The Block",
+                    "The Block (Offline Fallback)",
                     0.95,
                     75,
-                    "Bitcoin exchange reserves decline to multi-year low as spot CVD leads perpetuals",
+                    "Bitcoin exchange netflows and spot CVD divergence monitored by derivatives desks",
                     "https://www.theblock.co/",
                 ),
                 (
-                    "Cointelegraph",
+                    "Cointelegraph (Offline Fallback)",
                     0.85,
                     165,
-                    "Perpetual funding rates remain neutral despite BTC breakout above key 4H resistance",
+                    "Perpetual funding rates stabilize as traders watch US dollar liquidity trends",
                     "https://cointelegraph.com/",
-                ),
-                (
-                    "Bitcoin Magazine",
-                    0.85,
-                    280,
-                    "Global dollar liquidity expansion bolsters institutional macro allocation into BTC",
-                    "https://bitcoinmagazine.com/",
                 ),
             ]
 
@@ -240,6 +286,8 @@ class NewsAndCalendarMonitor:
                     source_weight=weight,
                     headline=title,
                     url=url,
+                    tags=extract_event_tags(title),
+                    is_live_source=False,
                 )
             )
         return out

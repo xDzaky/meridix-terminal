@@ -7,13 +7,59 @@ export type SignalDirection =
   | "SELL"
   | "STRONG_SELL";
 
+export type FeedHealthStatus =
+  | "LIVE_VERIFIED"
+  | "DELAYED_FEED"
+  | "SIMULATED_FALLBACK"
+  | "STALE_ERROR";
+
+export type EntryState =
+  | "NOT_OPEN"
+  | "WAITING_CLOSE"
+  | "TRIGGERED"
+  | "EXPIRED"
+  | "BLACKOUT";
+
 export interface FactorBreakdown {
   trend_score: number;
+  smc_score: number;
   fundamental_score: number;
   orderflow_score: number;
   momentum_score: number;
   kronos_score: number;
   news_score: number;
+}
+
+export interface SMCStructure {
+  bias: string;
+  last_event: string | null;
+  weak_high: number | null;
+  strong_low: number | null;
+  nearest_ob_zone: [number, number] | null;
+  eqh_levels: number[];
+  eql_levels: number[];
+  smc_score: number;
+}
+
+export interface TimeMachineOdds {
+  iterations: number;
+  seed: number;
+  horizon_bars: number;
+  prob_tp1_first: number;
+  prob_sl_first: number;
+  prob_still_open: number;
+  expected_r: number;
+  verdict: string;
+}
+
+export interface RiskFirewallResult {
+  passed: boolean;
+  failed_rules: string[];
+  daily_pnl_pct: number;
+  trades_today: number;
+  cooldown_remaining_min: number;
+  entry_state: EntryState;
+  orb_signal: string | null;
 }
 
 export interface RiskPlan {
@@ -49,10 +95,18 @@ export interface CompositeSignal {
   composite_score: number;
   htf_bias: number;
   session_tag: string;
+  feed_health: FeedHealthStatus;
+  feed_source: string;
+  feed_warning: string | null;
+  execution_allowed: boolean;
+  entry_state: EntryState;
   blackout_active: boolean;
   blackout_reason: string | null;
   factors: FactorBreakdown;
+  smc: SMCStructure | null;
   risk_plan: RiskPlan | null;
+  timemachine: TimeMachineOdds | null;
+  firewall: RiskFirewallResult | null;
   agent_synthesis: AgentSynthesis | null;
   source_timestamps: Record<string, string>;
 }
@@ -78,6 +132,9 @@ export interface MacroOnChainContext {
   dxy_broad_index: number;
   dxy_roc_20d: number;
   fed_funds_rate: number;
+  yield_curve_10y2y: number;
+  cme_fedwatch_cut_prob_pct: number;
+  gold_silver_ratio: number;
   cpi_yoy: number;
   core_pce_yoy: number;
   breakeven_10y: number;
@@ -92,6 +149,8 @@ export interface MacroOnChainContext {
   btc_funding_rate: number;
   btc_funding_zscore_30d: number;
   btc_open_interest_usd: number;
+  btc_coinbase_premium_bps: number;
+  btc_perp_annualized_basis_pct: number;
   xau_btc_rolling_corr_30d: number;
   hrp_weights: Record<string, number>;
   portfolio_cvar_95: number;
@@ -105,6 +164,8 @@ export interface ScoredNewsItem {
   source_weight: number;
   headline: string;
   url: string | null;
+  tags: string[];
+  is_live_source: boolean;
   prob_positive: number;
   prob_negative: number;
   prob_neutral: number;
@@ -127,10 +188,12 @@ export interface BacktestSummary {
   timeframe: string;
   bars_evaluated: number;
   total_trades: number;
+  sample_status: string;
+  round_trip_cost_bps: number;
   win_rate: number;
   profit_factor: number;
-  sharpe_ratio: number;
-  sortino_ratio: number;
+  sharpe_ratio: number | null;
+  sortino_ratio: number | null;
   max_drawdown_pct: number;
   total_return_pct: number;
   rank_ic: number;

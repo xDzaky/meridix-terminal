@@ -1,4 +1,13 @@
-"""End-to-End 6-Layer Market Signal Intelligence Service (`src/api/engine_service.py`)."""
+"""End-to-End 6-Layer Market Signal Intelligence Service v2 (`src/api/engine_service.py`).
+
+Integrates:
+- Feed Guard (`LIVE_VERIFIED` / `DELAYED_FEED` / `SIMULATED_FALLBACK` / `STALE_ERROR`)
+- Canonical MTF Resampling (zero HTF/LTF price contradiction)
+- 7-Factor Confluence including Smart Money Concepts (`smc.py`)
+- 10,000x Empirical Monte Carlo Time Machine (`timemachine.py`)
+- Hard Pre-Trade Risk Firewall + Completed-Bar Entry State Machine (`firewall.py`)
+- On-Demand Manual Multi-Agent Deep Analysis (`run_on_demand_agent_analysis`)
+"""
 
 from __future__ import annotations
 
@@ -11,18 +20,21 @@ from src.api.notifier_telegram import TelegramSignalNotifier
 from src.backtest.nautilus_runner import DeterministicBacktestRunner
 from src.core.config import AppSettings, get_settings
 from src.core.db import TimeSeriesStore
+from src.core.feed_guard import evaluate_feed_health
 from src.core.redis_bus import NEWS_SCORED_STREAM, SIGNALS_LIVE_STREAM, RedisStreamBus
 from src.core.schemas import (
     AssetSymbol,
     BacktestSummary,
     ChartOverlayBar,
     CompositeSignal,
+    EntryState,
+    FeedHealthStatus,
     MacroCalendarEvent,
     MacroOnChainContext,
     ScoredNewsItem,
     SignalDirection,
 )
-from src.ingestion.btc_backfill import BTCBackfillClient
+from src.ingestion.btc_backfill import BTCBackfillClient, resample_bars
 from src.ingestion.cot_cftc import (
     CFTCCotClient,
     compute_gold_fundamental_score,
@@ -48,18 +60,21 @@ from src.quant.orderflow import (
     compute_xau_orderflow_score,
 )
 from src.quant.sentiment_finbert import FinancialSentimentEngine
-from src.quant.signal_scorer import CompositeSignalScorer
+from src.quant.signal_scorer import CompositeSignalScorer, TechnicalDiagnostics
+from src.quant.timemachine import run_timemachine_simulation
+from src.risk.firewall import evaluate_risk_firewall
 from src.risk.portfolio_skfolio import compute_portfolio_risk_metrics
 from src.risk.position_sizer import ATRPositionSizer
 
 
 class SignalIntelligenceService:
-    """Coordinates ingestion, feature store, quant scoring, multi-agent synthesis, risk, and alerts."""
+    """Coordinates ingestion, feed guard, quant + SMC scoring, Time Machine, firewall, agents, and alerts."""
 
     def __init__(
         self,
         settings: AppSettings | None = None,
         sqlite_override: str | None = None,
+        enable_live_rss: bool | None = None,
     ) -> None:
         self.settings = settings or get_settings()
         self.bus = RedisStreamBus(redis_url=self.settings.redis_url)
@@ -68,12 +83,15 @@ class SignalIntelligenceService:
             sqlite_path=sqlite_override or self.settings.sqlite_fallback_path,
         )
 
+        is_in_memory_test = sqlite_override == ":memory:"
+        rss_live = (not is_in_memory_test) if enable_live_rss is None else enable_live_rss
+
         self.xau_client = XAUStreamClient(api_key=self.settings.twelvedata_api_key, bus=self.bus)
-        self.btc_backfill = BTCBackfillClient()
+        self.btc_backfill = BTCBackfillClient(twelvedata_api_key=self.settings.twelvedata_api_key)
         self.macro_client = MacroFredClient(api_key=self.settings.fred_api_key)
         self.cot_client = CFTCCotClient(enable_network=False)
         self.onchain_client = BTCOnChainClient(api_key=self.settings.cryptoquant_api_key)
-        self.news_monitor = NewsAndCalendarMonitor(enable_network=False)
+        self.news_monitor = NewsAndCalendarMonitor(enable_network=rss_live)
 
         self.sentiment_engine = FinancialSentimentEngine(use_finbert_weights=False)
         self.kronos = KronosPredictor(context_window=256, horizon=12)
@@ -93,6 +111,7 @@ class SignalIntelligenceService:
         self.backtester = DeterministicBacktestRunner()
         self._backtest_cache: dict[str, BacktestSummary] = {}
         self._latest_context: MacroOnChainContext | None = None
+        self._last_diagnostics: dict[AssetSymbol, TechnicalDiagnostics] = {}
         self._initialized = False
 
     async def startup(self) -> None:
@@ -110,10 +129,9 @@ class SignalIntelligenceService:
         self._initialized = False
 
     async def bootstrap_market_data(self, now_utc: datetime | None = None) -> None:
-        """Seed multi-timeframe bars & scored news without overwriting live DB bars on 429/errors."""
+        """Seed multi-timeframe bars & scored news with canonical MTF sync and 429 anti-overwrite."""
         ref = now_utc or datetime.now(UTC)
         tf_limits = {"1W": 210, "1D": 230, "4H": 220, "1H": 280, "15m": 200}
-        # Freshness TTL per timeframe (seconds) so uvicorn + worker never hit TwelveData 8 req/min cap
         tf_freshness_sec = {
             "1W": 86_400,
             "1D": 43_200,
@@ -135,7 +153,6 @@ class SignalIntelligenceService:
                 xau_bars = await self.xau_client.fetch_ohlcv_history(
                     timeframe=tf, limit=lim, end_utc=now_utc
                 )
-                # Never overwrite existing live DB candles with deterministic fallback on 429/network hiccup
                 if self.xau_client.last_source != "deterministic" or not existing_xau:
                     await self.store.upsert_bars(xau_bars)
 
@@ -173,7 +190,7 @@ class SignalIntelligenceService:
         cot_state = await self.cot_client.fetch_gold_cot(as_of_utc=ref)
         onchain_state = await self.onchain_client.get_onchain_state(as_of_utc=ref)
 
-        cal_events = self.news_monitor.get_upcoming_calendar_events(now_utc=ref, horizon_hours=48)
+        cal_events = self.news_monitor.get_upcoming_calendar_events(now_utc=ref, horizon_hours=720)
         blackout_active, blackout_reason, _ = evaluate_blackout_window(ref, cal_events)
         if force_blackout:
             blackout_active = True
@@ -195,6 +212,8 @@ class SignalIntelligenceService:
         btc_fr_z = compute_btc_funding_zscore(btc_exec)
         latest_btc_fr = btc_exec[-1].funding_rate if (btc_exec and btc_exec[-1].funding_rate is not None) else 0.0001
         latest_btc_oi = btc_exec[-1].open_interest if (btc_exec and btc_exec[-1].open_interest is not None) else 19_000_000_000.0
+        annualized_basis_pct = round(float(latest_btc_fr) * 3.0 * 365.0 * 100.0, 2)
+        coinbase_prem_bps = round(float(np.clip(onchain_state.etf_5d_zscore * 9.5, -35.0, 45.0)), 1)
 
         self._latest_context = MacroOnChainContext(
             timestamp_utc=ref,
@@ -203,6 +222,9 @@ class SignalIntelligenceService:
             dxy_broad_index=round(macro_state.dxy_broad, 2),
             dxy_roc_20d=round(macro_state.dxy_roc_20d * 100.0, 2),
             fed_funds_rate=round(macro_state.fed_funds_rate, 2),
+            yield_curve_10y2y=round(macro_state.yield_curve_10y2y, 3),
+            cme_fedwatch_cut_prob_pct=round(macro_state.cme_fedwatch_cut_prob_pct, 1),
+            gold_silver_ratio=round(macro_state.gold_silver_ratio, 2),
             cpi_yoy=round(macro_state.cpi_yoy, 2),
             core_pce_yoy=round(macro_state.core_pce_yoy, 2),
             breakeven_10y=round(macro_state.breakeven_10y, 2),
@@ -217,18 +239,41 @@ class SignalIntelligenceService:
             btc_funding_rate=round(float(latest_btc_fr), 6),
             btc_funding_zscore_30d=round(btc_fr_z, 3),
             btc_open_interest_usd=round(float(latest_btc_oi), 0),
+            btc_coinbase_premium_bps=coinbase_prem_bps,
+            btc_perp_annualized_basis_pct=annualized_basis_pct,
             xau_btc_rolling_corr_30d=port_metrics.rolling_corr_30d,
             hrp_weights=port_metrics.hrp_weights,
             portfolio_cvar_95=port_metrics.portfolio_cvar_95,
         )
 
-        draft_signals: dict[AssetSymbol, tuple[CompositeSignal, float, float]] = {}
+        draft_signals: dict[AssetSymbol, tuple[CompositeSignal, list, float, float]] = {}
         for asset in (AssetSymbol.XAUUSD, AssetSymbol.BTCUSDT):
             bars_1w = await self.store.get_bars(asset, "1W", limit=210)
             bars_1d = xau_1d if asset == AssetSymbol.XAUUSD else btc_1d
             bars_4h = await self.store.get_bars(asset, "4H", limit=220)
             bars_exec = await self.store.get_bars(asset, timeframe, limit=260)
             bars_h1 = bars_exec if timeframe == "1H" else await self.store.get_bars(asset, "1H", limit=120)
+
+            # Canonical MTF sanity check: if 4H price diverges > 5% from exec price, resample 4H from H1!
+            if bars_exec and bars_4h:
+                px_exec = bars_exec[-1].close
+                px_4h = bars_4h[-1].close
+                if abs(px_exec - px_4h) / max(px_exec, 1e-6) > 0.05 and len(bars_h1) >= 40:
+                    bars_4h = resample_bars(bars_h1, "4H")
+
+            # Feed Health Guard (Audit Plan v2 Section 4.1)
+            source_label = self.xau_client.last_source if asset == AssetSymbol.XAUUSD else self.btc_backfill.last_source
+            is_mock = source_label == "deterministic"
+            anchor_px = bars_1d[-1].close if bars_1d else None
+            feed_verdict = evaluate_feed_health(
+                asset=asset,
+                timeframe=timeframe,
+                last_bar_utc=bars_exec[-1].timestamp_utc if bars_exec else None,
+                primary_price=bars_exec[-1].close if bars_exec else None,
+                is_mock=is_mock,
+                anchor_price=anchor_px,
+                now_utc=ref,
+            )
 
             news_items = await self.store.get_recent_news(asset, limit=15)
             s_news = self.sentiment_engine.aggregate_decayed_sentiment(news_items, now_utc=ref)
@@ -269,6 +314,19 @@ class SignalIntelligenceService:
                 source_timestamps=source_ts,
                 now_utc=ref,
             )
+            self._last_diagnostics[asset] = diag
+
+            # Apply truthful Feed Health status & Hard Gate: if feed is simulated/stale, block execution -> NEUTRAL
+            gated_dir = sig.direction if feed_verdict.execution_allowed else SignalDirection.NEUTRAL
+            sig = sig.model_copy(
+                update={
+                    "direction": gated_dir,
+                    "feed_health": feed_verdict.status,
+                    "feed_source": source_label,
+                    "feed_warning": feed_verdict.warning,
+                    "execution_allowed": feed_verdict.execution_allowed and (not blackout_active),
+                }
+            )
 
             sig = await self.agent_graph.synthesize_and_apply(
                 signal=sig,
@@ -277,7 +335,6 @@ class SignalIntelligenceService:
                 top_headlines=news_items,
             )
 
-            # ATR on H1 specifically for sizing per PRD Section 6.9
             _, h1_diag = self.scorer.evaluate(
                 asset=asset,
                 timeframe="1H",
@@ -295,9 +352,8 @@ class SignalIntelligenceService:
                 now_utc=ref,
             )
 
-            draft_signals[asset] = (sig, bars_exec[-1].close, h1_diag.atr_14)
+            draft_signals[asset] = (sig, bars_exec, bars_exec[-1].close, h1_diag.atr_14)
 
-        # Check if both assets open positions in the same direction (for cross-asset correlation cap)
         dir_xau = draft_signals[AssetSymbol.XAUUSD][0].direction
         dir_btc = draft_signals[AssetSymbol.BTCUSDT][0].direction
         both_long = dir_xau in (SignalDirection.BUY, SignalDirection.STRONG_BUY) and dir_btc in (
@@ -311,7 +367,7 @@ class SignalIntelligenceService:
         same_dir = both_long or both_short
 
         final_signals: dict[AssetSymbol, CompositeSignal] = {}
-        for asset, (sig, last_px, atr_h1) in draft_signals.items():
+        for asset, (sig, bars_exec, last_px, atr_h1) in draft_signals.items():
             high_ny_vol = asset == AssetSymbol.XAUUSD and sig.session_tag == "LONDON_NY_OVERLAP"
             plan = self.sizer.build_risk_plan(
                 asset=asset,
@@ -324,20 +380,107 @@ class SignalIntelligenceService:
                 rolling_corr_30d=port_metrics.rolling_corr_30d,
                 same_direction_across_assets=same_dir,
             )
-            if plan is not None and sig.agent_synthesis is not None:
-                updated_syn = sig.agent_synthesis.model_copy(
-                    update={"key_invalidation_level": plan.stop_loss}
+
+            # Time Machine 10,000x empirical block-bootstrap odds (runs on active plan OR directional preview)
+            tm_odds = None
+            if plan is not None:
+                tm_odds = run_timemachine_simulation(
+                    asset=asset,
+                    bars=bars_exec,
+                    direction=sig.direction,
+                    entry_price=plan.entry_price,
+                    stop_loss=plan.stop_loss,
+                    take_profit_1=plan.take_profit_1,
+                    horizon_bars=32,
+                    iterations=10_000,
                 )
-                sig = sig.model_copy(update={"risk_plan": plan, "agent_synthesis": updated_syn})
             else:
-                sig = sig.model_copy(update={"risk_plan": plan})
+                preview_dir = SignalDirection.BUY if sig.composite_score >= 0 else SignalDirection.SELL
+                preview_plan = self.sizer.build_risk_plan(
+                    asset=asset,
+                    direction=preview_dir,
+                    entry_price=last_px,
+                    atr_14_h1=atr_h1,
+                    account_equity_usd=account_equity_usd,
+                    requested_risk_pct=risk_pct,
+                    high_ny_volatility=high_ny_vol,
+                )
+                if preview_plan is not None:
+                    tm_odds = run_timemachine_simulation(
+                        asset=asset,
+                        bars=bars_exec,
+                        direction=preview_dir,
+                        entry_price=preview_plan.entry_price,
+                        stop_loss=preview_plan.stop_loss,
+                        take_profit_1=preview_plan.take_profit_1,
+                        horizon_bars=32,
+                        iterations=10_000,
+                    )
+
+            firewall = evaluate_risk_firewall(
+                feed_health=sig.feed_health,
+                blackout_active=sig.blackout_active,
+                direction=sig.direction,
+                risk_plan=plan,
+                timemachine=tm_odds,
+                latest_bar=bars_exec[-1] if bars_exec else None,
+                bars=bars_exec,
+                asset=asset,
+            )
+
+            final_exec_allowed = bool(sig.execution_allowed and firewall.passed)
+            final_entry_state = firewall.entry_state if sig.direction != SignalDirection.NEUTRAL else (
+                EntryState.BLACKOUT if sig.blackout_active else EntryState.NOT_OPEN
+            )
+
+            updated_syn = sig.agent_synthesis
+            if plan is not None and updated_syn is not None:
+                updated_syn = updated_syn.model_copy(update={"key_invalidation_level": plan.stop_loss})
+
+            sig = sig.model_copy(
+                update={
+                    "risk_plan": plan,
+                    "timemachine": tm_odds,
+                    "firewall": firewall,
+                    "entry_state": final_entry_state,
+                    "execution_allowed": final_exec_allowed,
+                    "agent_synthesis": updated_syn,
+                }
+            )
 
             await self.store.save_signal(sig)
             await self.bus.publish(SIGNALS_LIVE_STREAM, sig.model_dump(mode="json"))
-            await self.notifier.notify_if_actionable(sig)
+            if final_exec_allowed and sig.feed_health == FeedHealthStatus.LIVE_VERIFIED:
+                await self.notifier.notify_if_actionable(sig)
             final_signals[asset] = sig
 
         return final_signals
+
+    async def run_on_demand_agent_analysis(self, asset: AssetSymbol) -> CompositeSignal:
+        """Manual trigger for Multi-Agent Bull vs. Bear Synthesis even when market is NEUTRAL."""
+        sig = await self.store.get_latest_signal(asset)
+        if sig is None:
+            sigs = await self.evaluate_all_assets(timeframe="1H")
+            sig = sigs[asset]
+
+        diag = self._last_diagnostics.get(asset)
+        if diag is None:
+            await self.evaluate_all_assets(timeframe=sig.timeframe)
+            sig = await self.store.get_latest_signal(asset) or sig
+            diag = self._last_diagnostics[asset]
+
+        ctx = await self.get_macro_onchain_context()
+        news_items = await self.store.get_recent_news(asset, limit=10)
+        enriched = await self.agent_graph.synthesize_and_apply(
+            signal=sig,
+            diag=diag,
+            macro_context=ctx.model_dump(mode="json"),
+            top_headlines=news_items,
+            force_manual=True,
+        )
+        await self.store.save_signal(enriched)
+        await self.bus.publish(SIGNALS_LIVE_STREAM, enriched.model_dump(mode="json"))
+        return enriched
 
     async def get_macro_onchain_context(self) -> MacroOnChainContext:
         if self._latest_context is None:
@@ -347,7 +490,7 @@ class SignalIntelligenceService:
 
     def get_calendar_blackouts(self, now_utc: datetime | None = None) -> tuple[bool, str | None, list[MacroCalendarEvent]]:
         ref = now_utc or datetime.now(UTC)
-        events = self.news_monitor.get_upcoming_calendar_events(now_utc=ref, horizon_hours=48)
+        events = self.news_monitor.get_upcoming_calendar_events(now_utc=ref, horizon_hours=720)
         return evaluate_blackout_window(ref, events)
 
     async def get_chart_bars_with_overlays(

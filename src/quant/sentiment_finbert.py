@@ -118,6 +118,8 @@ class FinancialSentimentEngine:
                     source_weight=item.source_weight,
                     headline=item.headline,
                     url=item.url,
+                    tags=list(item.tags),
+                    is_live_source=item.is_live_source,
                     prob_positive=round(p_pos, 6),
                     prob_negative=round(p_neg, 6),
                     prob_neutral=round(p_neu, 6),

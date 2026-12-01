@@ -49,8 +49,9 @@ class MultiAgentSynthesizer:
         diag: TechnicalDiagnostics,
         macro_context: dict[str, Any],
         top_headlines: list[ScoredNewsItem],
+        force_manual: bool = False,
     ) -> CompositeSignal:
-        if not self.should_trigger(signal, diag):
+        if not force_manual and not self.should_trigger(signal, diag):
             return signal
 
         verified_bundle = {
@@ -59,7 +60,9 @@ class MultiAgentSynthesizer:
             "composite_score": signal.composite_score,
             "htf_bias": signal.htf_bias,
             "session": signal.session_tag,
+            "feed_health": signal.feed_health.value,
             "factors": signal.factors.model_dump(),
+            "smc": signal.smc.model_dump() if signal.smc else None,
             "supertrend_level": round(diag.supertrend_level, 2),
             "supertrend_flipped": diag.supertrend_flipped,
             "volatility_spike_2sigma": diag.volatility_spike_2sigma,
@@ -89,7 +92,7 @@ class MultiAgentSynthesizer:
         gated_direction = classify_signal_direction(
             composite_score=adjusted_score,
             b_htf=signal.htf_bias,
-            blackout_active=signal.blackout_active,
+            blackout_active=signal.blackout_active or (not signal.execution_allowed),
         )
 
         return signal.model_copy(

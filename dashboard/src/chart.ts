@@ -1,4 +1,4 @@
-import type { ChartOverlayBar, RiskPlan } from "./types.ts";
+import type { ChartOverlayBar, RiskPlan, SMCStructure } from "./types.ts";
 
 interface ThemeColors {
   bgCanvas: string;
@@ -6,7 +6,9 @@ interface ThemeColors {
   inkMuted: string;
   inkPrimary: string;
   buy: string;
+  buyBg: string;
   sell: string;
+  sellBg: string;
   accentGold: string;
   accentBtc: string;
   emaSlow: string;
@@ -22,7 +24,9 @@ function readThemeTokens(): ThemeColors {
     inkMuted: token("--ink-muted"),
     inkPrimary: token("--ink-primary"),
     buy: token("--signal-buy"),
+    buyBg: token("--signal-buy-bg"),
     sell: token("--signal-sell"),
+    sellBg: token("--signal-sell-bg"),
     accentGold: token("--accent-gold"),
     accentBtc: token("--accent-btc"),
     emaSlow: token("--ema-slow"),
@@ -34,6 +38,7 @@ export function renderCandlestickChart(
   canvas: HTMLCanvasElement,
   bars: ChartOverlayBar[],
   riskPlan: RiskPlan | null,
+  smc: SMCStructure | null = null,
 ): void {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -207,6 +212,31 @@ export function renderCandlestickChart(
     drawLevel(riskPlan.stop_loss, "SL", colors.sell);
     drawLevel(riskPlan.take_profit_1, "TP1", colors.buy);
     drawLevel(riskPlan.take_profit_2, "TP2", colors.buy);
+  }
+
+  // Smart Money Concepts (SMC) Order Block Zone & BOS/CHoCH tag
+  if (smc !== null) {
+    if (smc.nearest_ob_zone) {
+      const [obLow, obHigh] = smc.nearest_ob_zone;
+      const yTop = Math.max(yOf(obHigh), padTop);
+      const yBot = Math.min(yOf(obLow), padTop + plotH);
+      if (yBot > yTop) {
+        ctx.fillStyle = smc.bias === "BEARISH" ? colors.sellBg : colors.buyBg;
+        ctx.fillRect(padLeft, yTop, plotW, yBot - yTop);
+        ctx.fillStyle = smc.bias === "BEARISH" ? colors.sell : colors.buy;
+        ctx.font = `10px ${colors.fontMono}`;
+        ctx.fillText(
+          `SMC OB [${obLow.toFixed(2)} - ${obHigh.toFixed(2)}]`,
+          padLeft + plotW - 188,
+          yTop + 11,
+        );
+      }
+    }
+    if (smc.last_event) {
+      ctx.fillStyle = smc.bias === "BEARISH" ? colors.sell : colors.buy;
+      ctx.font = `10px ${colors.fontMono}`;
+      ctx.fillText(`SMC: ${smc.last_event}`, padLeft + 6, padTop + 12);
+    }
   }
 
   // X-axis UTC timestamps

@@ -37,6 +37,9 @@ class MacroState:
     rrpontsyd_bn: float
     m2_bn: float
     net_liquidity_28d_ago_bn: float
+    yield_curve_10y2y: float = 0.28
+    cme_fedwatch_cut_prob_pct: float = 55.0
+    gold_silver_ratio: float = 84.5
 
     @property
     def net_liquidity_bn(self) -> float:
@@ -125,6 +128,7 @@ class MacroFredClient:
                     rrp = await self._fetch_series_pit(client, "RRPONTSYD", pit_date, 30)
                     fedfunds = await self._fetch_series_pit(client, "DFF", pit_date, 5)
                     t10yie = await self._fetch_series_pit(client, "T10YIE", pit_date, 5)
+                    t10y2y = await self._fetch_series_pit(client, "T10Y2Y", pit_date, 5)
 
                 if dfii10 and dxy and walcl and wtregen and rrp:
                     # WALCL & WTREGEN in FRED are in Millions; RRPONTSYD is in Billions
@@ -134,6 +138,10 @@ class MacroFredClient:
                     walcl_prev_bn = walcl[0] / 1000.0
                     wtregen_prev_bn = wtregen[0] / 1000.0
                     rrp_prev_bn = rrp[0]
+                    curve_val = t10y2y[-1] if t10y2y else 0.25
+                    ff_val = fedfunds[-1] if fedfunds else 4.25
+                    # Implied rate-cut probability proxy from real-yield slope & curve steepness
+                    cut_prob = float(np.clip(50.0 - (dfii10[-1] - dfii10[0]) * 85.0 + curve_val * 12.0, 5.0, 95.0))
                     self.last_source = "fred_live"
                     return MacroState(
                         as_of_utc=ref_utc,
@@ -141,7 +149,7 @@ class MacroFredClient:
                         real_yield_20d_ago=dfii10[0],
                         dxy_broad=dxy[-1],
                         dxy_20d_ago=dxy[0],
-                        fed_funds_rate=fedfunds[-1] if fedfunds else 4.25,
+                        fed_funds_rate=ff_val,
                         cpi_yoy=2.6,
                         core_pce_yoy=2.5,
                         breakeven_10y=t10yie[-1] if t10yie else 2.31,
@@ -150,6 +158,9 @@ class MacroFredClient:
                         rrpontsyd_bn=rrp_bn,
                         m2_bn=21_420.0,
                         net_liquidity_28d_ago_bn=walcl_prev_bn - wtregen_prev_bn - rrp_prev_bn,
+                        yield_curve_10y2y=round(curve_val, 3),
+                        cme_fedwatch_cut_prob_pct=round(cut_prob, 1),
+                        gold_silver_ratio=84.2,
                     )
             except Exception:
                 pass

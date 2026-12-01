@@ -1,19 +1,21 @@
 composite_weights:
   "XAU/USD":
-    trend: 0.25
-    fundamental: 0.25
-    orderflow: 0.18
-    momentum: 0.12
-    kronos: 0.10
+    trend: 0.20
+    smc: 0.15
+    fundamental: 0.22
+    orderflow: 0.15
+    momentum: 0.10
+    kronos: 0.08
     news: 0.10
 
   "BTC/USDT":
-    trend: 0.22
-    fundamental: 0.23
-    orderflow: 0.23
-    momentum: 0.12
-    kronos: 0.12
-    news: 0.08
+    trend: 0.18
+    smc: 0.15
+    fundamental: 0.20
+    orderflow: 0.20
+    momentum: 0.10
+    kronos: 0.10
+    news: 0.07
 
 sub_weights:
   htf_alignment:
@@ -63,3 +65,8 @@ thresholds:
   news_half_life_hours: 6.0
   blackout_minutes_before: 30
   blackout_minutes_after: 15
+  timemachine_min_expected_r: 0.05
+  timemachine_max_sl_prob: 0.55
+  firewall_daily_loss_limit_pct: -2.0
+  firewall_max_trades_per_day: 3
+  firewall_cooldown_minutes: 60

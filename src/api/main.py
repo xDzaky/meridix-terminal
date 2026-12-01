@@ -42,6 +42,10 @@ class EvaluateRequest(BaseModel):
     force_blackout: bool = False
 
 
+class AgentAnalyzeRequest(BaseModel):
+    asset: AssetSymbol = AssetSymbol.XAUUSD
+
+
 class BlackoutCalendarResponse(BaseModel):
     blackout_active: bool
     blackout_reason: str | None
@@ -146,6 +150,10 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
             force_blackout=body.force_blackout,
         )
         return {k.value: v for k, v in signals.items()}
+
+    @app.post("/api/v1/agents/analyze", response_model=CompositeSignal)
+    async def run_agent_deep_analysis(body: AgentAnalyzeRequest) -> CompositeSignal:
+        return await engine.run_on_demand_agent_analysis(asset=body.asset)
 
     @app.get("/api/v1/context/macro-onchain", response_model=MacroOnChainContext)
     async def get_macro_onchain_context() -> MacroOnChainContext:
