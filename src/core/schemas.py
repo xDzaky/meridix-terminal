@@ -134,6 +134,9 @@ class CompositeSignal(BaseModel):
     blackout_reason: str | None = None
     factors: FactorBreakdown
     smc: SMCStructure | None = None
+    regime: str = "UNKNOWN"
+    adx: float | None = None
+    key_levels: dict[str, float] = Field(default_factory=dict)
     risk_plan: RiskPlan | None = None
     timemachine: TimeMachineOdds | None = None
     firewall: RiskFirewallResult | None = None

@@ -118,7 +118,12 @@ npm --prefix dashboard run build
 # Jalankan FastAPI REST + WebSocket + Dashboard di http://localhost:8000
 uvicorn src.api.main:app --host 0.0.0.0 --port 8000
 ```
-*(Opsional)* Jalankan worker evaluasi berkala di terminal terpisah:
+*(Mode AFK / Unattended Paper-Trading 4–5 Jam):*
+```bash
+# Menjalankan loop otonom 15m selama 5 jam (completed-bar only, rate-limited, SQLite PaperJournal + laporan Markdown)
+python3 -m src.api.autopilot --hours 5 --timeframe 15m --poll 45
+```
+*(Opsional)* Jalankan worker evaluasi berkala ringan di terminal terpisah:
 ```bash
 python3 -m src.api.worker
 ```

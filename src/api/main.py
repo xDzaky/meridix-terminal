@@ -194,6 +194,15 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
             AssetSymbol.BTCUSDT.value: btc_bt,
         }
 
+    @app.get("/api/v1/autopilot/status")
+    async def get_autopilot_status() -> dict[str, Any]:
+        status_file = PROJECT_ROOT / "data" / "autopilot_status.json"
+        if not status_file.is_file():
+            return {"running": False, "message": "No autopilot heartbeat found yet."}
+        import orjson
+
+        return {"running": True, "status": orjson.loads(status_file.read_bytes())}
+
     @app.websocket("/ws/signals")
     async def websocket_signals(ws: WebSocket) -> None:
         await ws.accept()

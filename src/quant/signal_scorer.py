@@ -33,6 +33,7 @@ from src.quant.indicators import (
     supertrend,
     ttm_squeeze,
 )
+from src.quant.levels import compute_levels_context
 from src.quant.smc import detect_smc_structure
 
 
@@ -272,6 +273,10 @@ class CompositeSignalScorer:
         s_trend, st_lvl, st_dir, st_flipped = compute_trend_score(b_htf, bars_4h)
         s_mom, cur_atr, sqz_released, vol_spike = compute_momentum_score(bars_exec)
         smc_struct = smc_override or detect_smc_structure(bars_exec, pivot_lookback=5)
+        levels = compute_levels_context(asset, bars_exec, bars_1d)
+        blended_structure = (
+            0.8 * smc_struct.smc_score + 0.2 * levels.levels_score if levels else smc_struct.smc_score
+        )
 
         session_tag = "CRYPTO_24_7"
         adj_orderflow = orderflow_score
@@ -281,7 +286,7 @@ class CompositeSignalScorer:
 
         factors = FactorBreakdown(
             trend_score=round(s_trend, 4),
-            smc_score=round(smc_struct.smc_score, 4),
+            smc_score=round(float(np.clip(blended_structure, -1.0, 1.0)), 4),
             fundamental_score=round(float(np.clip(fundamental_score, -1.0, 1.0)), 4),
             orderflow_score=round(float(np.clip(adj_orderflow, -1.0, 1.0)), 4),
             momentum_score=round(s_mom, 4),
@@ -290,6 +295,9 @@ class CompositeSignalScorer:
         )
 
         comp_score = self.compute_composite_score(asset, factors)
+        if levels is not None:
+            # ADX regime damping: trend-following confluence is unreliable in RANGING markets
+            comp_score = round(comp_score * levels.regime_factor, 2)
         direction = classify_signal_direction(comp_score, b_htf, blackout_active)
 
         sig = CompositeSignal(
@@ -305,6 +313,9 @@ class CompositeSignalScorer:
             blackout_reason=blackout_reason if blackout_active else None,
             factors=factors,
             smc=smc_struct,
+            regime=levels.regime if levels else "UNKNOWN",
+            adx=levels.adx if levels else None,
+            key_levels=levels.key_levels if levels else {},
             risk_plan=None,
             agent_synthesis=None,
             source_timestamps=source_timestamps,

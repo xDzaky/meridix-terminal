@@ -9,6 +9,7 @@ from typing import Any
 import httpx
 import numpy as np
 
+from src.core.ratelimit import TWELVEDATA_LIMITER
 from src.core.schemas import AssetSymbol, OHLCVBar
 
 try:
@@ -19,6 +20,7 @@ except (ImportError, OSError):
 
 TIMEFRAME_SECONDS: dict[str, int] = {
     "1m": 60,
+    "5m": 300,
     "15m": 900,
     "1H": 3600,
     "4H": 14400,
@@ -223,6 +225,7 @@ class BTCBackfillClient:
 
     TWELVEDATA_TF_MAP: dict[str, str] = {
         "1m": "1min",
+        "5m": "5min",
         "15m": "15min",
         "1H": "1h",
         "4H": "4h",
@@ -239,6 +242,8 @@ class BTCBackfillClient:
         if not self._twelvedata_api_key:
             return []
         interval = self.TWELVEDATA_TF_MAP.get(timeframe, "1h")
+        if not await TWELVEDATA_LIMITER.acquire():
+            return []
         async with httpx.AsyncClient(timeout=10.0) as client:
             resp = await client.get(
                 "https://api.twelvedata.com/time_series",

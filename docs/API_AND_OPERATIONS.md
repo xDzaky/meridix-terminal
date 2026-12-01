@@ -33,6 +33,7 @@ Dokumentasi Swagger interaktif otomatis tersedia di **`http://localhost:8000/doc
 | `GET /api/v1/calendar/blackouts` | Daftar jadwal rilis makro `HIGH_IMPACT` 48 jam ke depan beserta status gerbang blackout aktif. |
 | `GET /api/v1/news/recent?asset=XAU/USD&limit=8` | Daftar berita terbaru beserta probabilitas sentimen FinBERT. |
 | `GET /api/v1/backtest/summary?timeframe=1H` | Ringkasan hasil *backtest* kausal (Sharpe, Sortino, Max Drawdown, Win Rate, Profit Factor, RankIC, ICIR). |
+| `GET /api/v1/autopilot/status` | Status heartbeat terbaru loop AFK (`data/autopilot_status.json`), kredit TwelveData terpakai, posisi paper terbuka, dan ringkasan `PaperJournal`. |
 | `WS /ws/signals` | Streaming WebSocket real-time: langsung mengirim `signal_snapshot` saat terhubung, meneruskan `signal_live` setiap kali sinyal baru terbit, dan mendukung perintah teks `"ping"` / `"refresh"`. |
 
 ---
@@ -51,6 +52,14 @@ Buka **`http://localhost:8000`** untuk mengakses dashboard.
 python3 -m src.api.worker
 ```
 Worker akan memanfaatkan *freshness cache* di database sehingga aman dijalankan berdampingan dengan `uvicorn` tanpa menghabiskan kuota 8 req/menit TwelveData.
+
+### Mode AFK / Unattended Paper-Trading (`src/api/autopilot.py`)
+```bash
+python3 -m src.api.autopilot --hours 5 --timeframe 15m --poll 45
+```
+* **Anti-Repainting (`completed_bar_only`):** Hanya mengevaluasi candle yang sudah tertutup penuh dan melewati batas bar + 20 detik jeda settle provider.
+* **Hemat Kuota TwelveData (`src/core/ratelimit.py`):** Sliding-window `max_calls=7/60s`, batas harian `780` kredit, dan fetch inkremental (`limit=12` setelah riwayat terisi).
+* **Firewall & Jurnal Nyata (`data/paper_journal.sqlite3`):** Memasok `daily_pnl_pct`, `trades_today`, dan `cooldown_min` riil ke `evaluate_risk_firewall`, mengelola posisi paper (`TP1 -> Breakeven`, `TP2`, trailing `SuperTrend`, time-stop 32 bar, dan XAU rollover flatten pukul `21:00 UTC`), serta menghasilkan laporan Markdown di `reports/autopilot_*.md` saat selesai.
 
 ### Mode Produksi (Docker Compose)
 ```bash

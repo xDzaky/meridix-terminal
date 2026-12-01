@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import httpx
 
 from src.core.schemas import CompositeSignal, SignalDirection
@@ -63,6 +65,8 @@ class TelegramSignalNotifier:
         self._bot_token = bot_token
         self._chat_id = chat_id
         self.dispatched_messages: list[str] = []
+        self._last_sent: dict[tuple[str, str], datetime] = {}
+        self.dedupe_minutes = 45
 
     @property
     def is_configured(self) -> bool:
@@ -71,6 +75,13 @@ class TelegramSignalNotifier:
     async def notify_if_actionable(self, signal: CompositeSignal) -> bool:
         if signal.direction == SignalDirection.NEUTRAL or signal.blackout_active:
             return False
+
+        key = (signal.asset.value, signal.direction.value)
+        now = datetime.now(UTC)
+        last = self._last_sent.get(key)
+        if last is not None and now - last < timedelta(minutes=self.dedupe_minutes):
+            return False  # same asset+direction already alerted recently (avoid spam every bar)
+        self._last_sent[key] = now
 
         msg = format_telegram_signal_message(signal)
         self.dispatched_messages.append(msg)
@@ -90,6 +101,23 @@ class TelegramSignalNotifier:
         try:
             async with httpx.AsyncClient(timeout=4.0) as client:
                 resp = await client.post(url, json=payload)
+                resp.raise_for_status()
+            return True
+        except Exception:
+            return False
+
+    async def send_text(self, text: str) -> bool:
+        """Send a plain operational message (trade opened/closed, autopilot health)."""
+        self.dispatched_messages.append(text)
+        if not self.is_configured:
+            return True
+        url = self.TELEGRAM_URL.format(token=self._bot_token)
+        try:
+            async with httpx.AsyncClient(timeout=4.0) as client:
+                resp = await client.post(
+                    url,
+                    json={"chat_id": self._chat_id, "text": text, "disable_web_page_preview": True},
+                )
                 resp.raise_for_status()
             return True
         except Exception:

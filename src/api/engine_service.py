@@ -11,7 +11,7 @@ Integrates:
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import numpy as np
 
@@ -34,7 +34,7 @@ from src.core.schemas import (
     ScoredNewsItem,
     SignalDirection,
 )
-from src.ingestion.btc_backfill import BTCBackfillClient, resample_bars
+from src.ingestion.btc_backfill import TIMEFRAME_SECONDS, BTCBackfillClient, resample_bars
 from src.ingestion.cot_cftc import (
     CFTCCotClient,
     compute_gold_fundamental_score,
@@ -112,6 +112,13 @@ class SignalIntelligenceService:
         self._backtest_cache: dict[str, BacktestSummary] = {}
         self._latest_context: MacroOnChainContext | None = None
         self._last_diagnostics: dict[AssetSymbol, TechnicalDiagnostics] = {}
+        self._last_fetch: dict[tuple[str, str], datetime] = {}
+        self._live_source: dict[AssetSymbol, str] = {}
+        self._last_news_fetch: datetime | None = None
+        # Autopilot hooks: completed-bar-only evaluation + real journal-derived risk state
+        self.completed_bar_only = False
+        self.extra_timeframes: list[str] = []
+        self.risk_state: dict[AssetSymbol, dict[str, float]] = {}
         self._initialized = False
 
     async def startup(self) -> None:
@@ -132,42 +139,49 @@ class SignalIntelligenceService:
         """Seed multi-timeframe bars & scored news with canonical MTF sync and 429 anti-overwrite."""
         ref = now_utc or datetime.now(UTC)
         tf_limits = {"1W": 210, "1D": 230, "4H": 220, "1H": 280, "15m": 200}
-        tf_freshness_sec = {
-            "1W": 86_400,
-            "1D": 43_200,
-            "4H": 7_200,
-            "1H": 1_800,
-            "15m": 900,
-        }
+        for extra_tf in self.extra_timeframes:
+            tf_limits.setdefault(extra_tf, 200)
 
         for tf, lim in tf_limits.items():
-            ttl = tf_freshness_sec.get(tf, 1_800)
+            tf_sec = TIMEFRAME_SECONDS.get(tf, 3600)
 
-            existing_xau = await self.store.get_bars(AssetSymbol.XAUUSD, tf, limit=5)
-            xau_is_fresh = bool(
-                now_utc is None
-                and existing_xau
-                and (ref - existing_xau[-1].timestamp_utc).total_seconds() < ttl
-            )
-            if not xau_is_fresh:
-                xau_bars = await self.xau_client.fetch_ohlcv_history(
-                    timeframe=tf, limit=lim, end_utc=now_utc
-                )
-                if self.xau_client.last_source != "deterministic" or not existing_xau:
-                    await self.store.upsert_bars(xau_bars)
+            def needs_refresh(key: tuple[str, str], tf_seconds: int = tf_sec) -> bool:
+                if now_utc is not None:
+                    return True
+                last = self._last_fetch.get(key)
+                if last is None:
+                    return True
+                # Refresh only after a new bar boundary (+20s provider settle) has passed since last fetch
+                shift = timedelta(seconds=20)
+                return int((ref - shift).timestamp() // tf_seconds) > int((last - shift).timestamp() // tf_seconds)
 
-            existing_btc = await self.store.get_bars(AssetSymbol.BTCUSDT, tf, limit=5)
-            btc_is_fresh = bool(
-                now_utc is None
-                and existing_btc
-                and (ref - existing_btc[-1].timestamp_utc).total_seconds() < ttl
-            )
-            if not btc_is_fresh:
-                btc_bars = await self.btc_backfill.fetch_ohlcv_history(
-                    timeframe=tf, limit=lim, end_utc=now_utc
-                )
-                if self.btc_backfill.last_source != "deterministic" or not existing_btc:
-                    await self.store.upsert_bars(btc_bars)
+            for asset, client in (
+                (AssetSymbol.XAUUSD, self.xau_client),
+                (AssetSymbol.BTCUSDT, self.btc_backfill),
+            ):
+                key = (asset.value, tf)
+                if not needs_refresh(key):
+                    continue
+                existing = await self.store.get_bars(asset, tf, limit=60)
+                # Incremental fetch: only the latest ~12 bars once history is stored (saves API credits)
+                eff_limit = 12 if (now_utc is None and len(existing) >= 55) else lim
+                bars = await client.fetch_ohlcv_history(timeframe=tf, limit=eff_limit, end_utc=now_utc)
+                is_live = client.last_source != "deterministic"
+                if is_live:
+                    self._live_source[asset] = client.last_source
+                    self._last_fetch[key] = ref
+                if is_live or not existing:
+                    await self.store.upsert_bars(bars)
+
+        # Throttle RSS scraping to once per 10 minutes (autopilot polls far more frequently)
+        now_mono = datetime.now(UTC)
+        if (
+            now_utc is None
+            and self._last_news_fetch is not None
+            and (now_mono - self._last_news_fetch).total_seconds() < 600
+        ):
+            return
+        self._last_news_fetch = now_mono
 
         for asset in (AssetSymbol.XAUUSD, AssetSymbol.BTCUSDT):
             raw_news = await self.news_monitor.fetch_raw_headlines(asset=asset, as_of_utc=ref)
@@ -252,6 +266,10 @@ class SignalIntelligenceService:
             bars_1d = xau_1d if asset == AssetSymbol.XAUUSD else btc_1d
             bars_4h = await self.store.get_bars(asset, "4H", limit=220)
             bars_exec = await self.store.get_bars(asset, timeframe, limit=260)
+            if self.completed_bar_only and bars_exec:
+                tf_len = timedelta(seconds=TIMEFRAME_SECONDS.get(timeframe, 3600))
+                if bars_exec[-1].timestamp_utc + tf_len > ref:
+                    bars_exec = bars_exec[:-1]  # drop still-forming candle (anti-repainting)
             bars_h1 = bars_exec if timeframe == "1H" else await self.store.get_bars(asset, "1H", limit=120)
 
             # Canonical MTF sanity check: if 4H price diverges > 5% from exec price, resample 4H from H1!
@@ -262,7 +280,7 @@ class SignalIntelligenceService:
                     bars_4h = resample_bars(bars_h1, "4H")
 
             # Feed Health Guard (Audit Plan v2 Section 4.1)
-            source_label = self.xau_client.last_source if asset == AssetSymbol.XAUUSD else self.btc_backfill.last_source
+            source_label = self._live_source.get(asset, "deterministic") if now_utc is None else "deterministic"
             is_mock = source_label == "deterministic"
             anchor_px = bars_1d[-1].close if bars_1d else None
             feed_verdict = evaluate_feed_health(
@@ -426,6 +444,9 @@ class SignalIntelligenceService:
                 latest_bar=bars_exec[-1] if bars_exec else None,
                 bars=bars_exec,
                 asset=asset,
+                daily_pnl_pct=float(self.risk_state.get(asset, {}).get("daily_pnl_pct", 0.0)),
+                trades_today=int(self.risk_state.get(asset, {}).get("trades_today", 0)),
+                cooldown_remaining_min=int(self.risk_state.get(asset, {}).get("cooldown_min", 0)),
             )
 
             final_exec_allowed = bool(sig.execution_allowed and firewall.passed)

@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 import httpx
 
+from src.core.ratelimit import TWELVEDATA_LIMITER
 from src.core.redis_bus import RedisStreamBus, ohlcv_stream_key
 from src.core.schemas import AssetSymbol, OHLCVBar
 from src.ingestion.btc_backfill import deduplicate_and_fill_bars, generate_deterministic_ohlcv
@@ -38,6 +39,7 @@ class XAUStreamClient:
 
     TWELVEDATA_TF_MAP: dict[str, str] = {
         "1m": "1min",
+        "5m": "5min",
         "15m": "15min",
         "1H": "1h",
         "4H": "4h",
@@ -67,6 +69,8 @@ class XAUStreamClient:
                 "apikey": self._api_key,
             }
             try:
+                if not await TWELVEDATA_LIMITER.acquire():
+                    raise RuntimeError("TwelveData daily credit cap reached")
                 async with httpx.AsyncClient(timeout=10.0) as client:
                     resp = await client.get(url, params=params)
                     resp.raise_for_status()

@@ -13,6 +13,8 @@ build/
 data/*.sqlite3
 data/*.sqlite3-*
 data/*.parquet
+data/autopilot_*
+reports/autopilot_*.md
 node_modules/
 dashboard/node_modules/
 dashboard/dist/
