@@ -1,0 +1,56 @@
+assets:
+  "XAU/USD":
+    name: "Spot Gold / US Dollar"
+    asset_class: "commodity_fx"
+    primary_feed: "twelvedata"
+    futures_proxy: "GC=F"
+    cot_contract: "GOLD - COMMODITY EXCHANGE INC."
+    cot_report_type: "disaggregated_fut"
+    higher_timeframes: ["1W", "1D"]
+    tactical_timeframes: ["4H", "1H"]
+    execution_timeframes: ["1H", "15m", "1m"]
+    contract_multiplier: 1.0
+    tick_size: 0.01
+    atr_period: 14
+    sl_atr_multiplier: 1.5
+    sl_atr_multiplier_high_vol: 2.0
+    tp1_sl_multiple: 1.5
+    tp2_sl_multiple: 2.5
+    tp1_weight: 0.40
+    tp2_weight: 0.40
+    tp3_weight: 0.20
+    trailing_stop_rule: "SuperTrend(10,3) on H1/H4"
+    sessions:
+      london_open_utc: "07:00"
+      ny_open_utc: "12:00"
+      london_ny_overlap_start_utc: "12:00"
+      london_ny_overlap_end_utc: "16:00"
+      ny_close_utc: "21:00"
+      overlap_liquidity_boost: 1.10
+
+  "BTC/USDT":
+    name: "Bitcoin / Tether Perpetual & Spot"
+    asset_class: "crypto"
+    primary_feed: "cryptofeed"
+    spot_symbols: ["BTC-USDT", "BTC-USD"]
+    perp_symbols: ["BTC-USDT-PERP"]
+    cot_contract: "BITCOIN - CHICAGO MERCANTILE EXCHANGE"
+    cot_report_type: "traders_in_financial_futures_fut"
+    higher_timeframes: ["1W", "1D"]
+    tactical_timeframes: ["4H", "1H"]
+    execution_timeframes: ["1H", "15m", "1m"]
+    contract_multiplier: 1.0
+    tick_size: 0.10
+    atr_period: 14
+    sl_atr_multiplier: 2.0
+    sl_atr_multiplier_high_vol: 2.25
+    tp1_sl_multiple: 1.5
+    tp2_sl_multiple: 2.5
+    tp1_weight: 0.40
+    tp2_weight: 0.40
+    tp3_weight: 0.20
+    trailing_stop_rule: "SuperTrend(10,3) on H1/H4"
+    derivatives_filters:
+      funding_zscore_crowded_threshold: 2.0
+      funding_zscore_healthy_bound: 1.5
+      lookback_days: 30

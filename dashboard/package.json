@@ -1,0 +1,13 @@
+{
+  "name": "rt-market-dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "node scripts/typecheck.mjs",
+    "lint": "node scripts/lint.mjs",
+    "test": "node --test tests/dashboard.test.mts",
+    "start": "node scripts/serve.mjs"
+  }
+}

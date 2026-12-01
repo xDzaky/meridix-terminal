@@ -1,0 +1,34 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const srcDir = join(root, "src");
+const distDir = join(root, "dist");
+const assetsDir = join(distDir, "assets");
+
+mkdirSync(assetsDir, { recursive: true });
+
+// Compile chart.ts and app.ts into a single clean ES module bundle using Node 26 stripTypeScriptTypes
+const chartTs = readFileSync(join(srcDir, "chart.ts"), "utf-8")
+  .replace(/^import type .*$/gm, "")
+  .replace(/^export function /gm, "function ");
+const appTs = readFileSync(join(srcDir, "app.ts"), "utf-8")
+  .replace(/^import \{ renderCandlestickChart \}.*$/gm, "")
+  .replace(/^import type [\s\S]*?from "\.\/types\.ts";$/gm, "");
+
+const combinedTs = `${chartTs}\n\n${appTs}`;
+const compiledJs = stripTypeScriptTypes(combinedTs, { mode: "strip" });
+writeFileSync(join(assetsDir, "app.js"), compiledJs, "utf-8");
+
+// Concatenate single-source-of-truth tokens.css + main.css
+const tokensCss = readFileSync(join(srcDir, "styles", "tokens.css"), "utf-8");
+const mainCss = readFileSync(join(srcDir, "styles", "main.css"), "utf-8");
+writeFileSync(join(assetsDir, "styles.css"), `${tokensCss}\n${mainCss}`, "utf-8");
+
+// Copy index.html
+const html = readFileSync(join(srcDir, "index.html"), "utf-8");
+writeFileSync(join(distDir, "index.html"), html, "utf-8");
+
+process.stdout.write("Built dashboard/dist/ successfully (index.html, assets/styles.css, assets/app.js)\n");

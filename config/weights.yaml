@@ -1,0 +1,65 @@
+composite_weights:
+  "XAU/USD":
+    trend: 0.25
+    fundamental: 0.25
+    orderflow: 0.18
+    momentum: 0.12
+    kronos: 0.10
+    news: 0.10
+
+  "BTC/USDT":
+    trend: 0.22
+    fundamental: 0.23
+    orderflow: 0.23
+    momentum: 0.12
+    kronos: 0.12
+    news: 0.08
+
+sub_weights:
+  htf_alignment:
+    weekly: 0.40
+    daily: 0.60
+  trend:
+    htf_ema: 0.65
+    supertrend_4h: 0.35
+  momentum:
+    rsi: 0.45
+    macd: 0.40
+    divergence_bonus: 0.25
+    overextension_rsi_high: 75.0
+    overextension_rsi_low: 25.0
+    overextension_penalty: 0.30
+    squeeze_release_multiplier: 1.20
+  xau_orderflow:
+    vwap: 0.50
+    obv_rvol: 0.30
+    volume_profile: 0.20
+    rvol_breakout_threshold: 1.30
+  btc_orderflow:
+    cvd: 0.45
+    oi_price: 0.35
+    funding_contrarian: 0.20
+  xau_fundamental:
+    real_yield: 0.45
+    usd_strength: 0.35
+    cot_index: 0.20
+    cot_crowded_high: 0.90
+    cot_crowded_low: 0.10
+  btc_fundamental:
+    etf_flows: 0.35
+    exchange_netflow: 0.25
+    mvrv: 0.20
+    net_liquidity: 0.20
+
+thresholds:
+  strong_buy: 60.0
+  buy: 35.0
+  sell: -35.0
+  strong_sell: -60.0
+  agent_trigger_abs_score: 35.0
+  agent_max_confidence_adjustment: 10.0
+  correlation_cap_threshold: 0.65
+  correlation_risk_reduction_pct: 0.30
+  news_half_life_hours: 6.0
+  blackout_minutes_before: 30
+  blackout_minutes_after: 15

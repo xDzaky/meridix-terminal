@@ -1,0 +1,145 @@
+# Real-Time XAU (Gold) & BTC Market Signal Intelligence Engine
+
+Sistem analisis dan generator sinyal pasar *real-time* lintas aset untuk **Spot Gold (`XAU/USD`)** dan **Bitcoin (`BTC/USDT`)** berbasis **6-Factor Multi-Confluence** (*HTF Trend → Macro/COT/On-Chain Fundamental → Institutional Order Flow → Technical Momentum & Squeeze → Kronos K-Line Foundation Forecast → FinBERT Time-Decayed News*) dengan **ATR Risk Ladder**, optimasi portofolio **skfolio HRP/CVaR**, proteksi **Macro Event Blackout**, sintesis multi-agen **Bull vs. Bear**, serta **Zero Look-Ahead Backtesting**.
+
+---
+
+## Dokumentasi Lengkap
+
+| Dokumen | Isi & Cakupan |
+| :--- | :--- |
+| **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** | Arsitektur 6-Layer *event-driven*, alur data *hot/warm/cold path*, skema TimescaleDB & Redis Streams, strategi *fallback* & anti-overwrite `429`, serta isolasi keamanan. |
+| **[docs/QUANT_METHODOLOGY.md](docs/QUANT_METHODOLOGY.md)** | Seluruh rumus matematika faktor (HTF EMA, SuperTrend, RSI/MACD/Divergence, TTM Squeeze, VWAP/VP, CVD/OI/Funding, FRED Net Liquidity, CFTC COT, ETF/MVRV, FinBERT Decay, Kronos), bobot komposit, *Hard Gates*, ATR Sizing, dan HRP/CVaR. |
+| **[docs/API_AND_OPERATIONS.md](docs/API_AND_OPERATIONS.md)** | Referensi lengkap REST API & WebSocket `/ws/signals`, konfigurasi `.env`, panduan menjalankan lokal & Docker Compose, alur eksekusi *Signal-First*, dan notifikasi Telegram. |
+| **[DESIGN.md](DESIGN.md)** | Sistem desain token tunggal (*Bullion & Satoshi Terminal*) untuk Dashboard UI yang responsif (`360 / 768 / 1280 px`) dan patuh WCAG 2.2 AA. |
+| **[xau-btc-realtime-signal-prd.md](xau-btc-realtime-signal-prd.md)** | Blueprint & Product Requirements Document (PRD v1.0) sumber spesifikasi proyek. |
+
+---
+
+## Alur Kerja Sistem (End-to-End Pipeline)
+
+```mermaid
+flowchart LR
+    subgraph L1["Layer 1: Data Ingestion"]
+        XAU["XAU/USD Feed\n(TwelveData)"]
+        BTC["BTC/USDT Feed\n(OKX / ccxt / cryptofeed)"]
+        MACRO["FRED / ALFRED\n(DFII10, DXY, Net Liquidity)"]
+        COT["CFTC COT & On-Chain\n(ETF Flows, MVRV, Netflow)"]
+        NEWS["RSS News & Macro Calendar\n(FOMC, CPI, PCE, NFP)"]
+    end
+
+    subgraph L2["Layer 2: Bus & Time-Series Store"]
+        BUS["Redis 7 Streams\n(In-Memory Fallback)"]
+        DB["TimescaleDB / SQLite\n(Upsert Anti-Duplikat & PIT)"]
+    end
+
+    subgraph L3["Layer 3: Quant, NLP & ML Engine"]
+        IND["TA-Lib / NumPy Indicators\n(EMA, SuperTrend, VWAP, Squeeze)"]
+        OF["Order Flow Engine\n(VWAP/VP vs CVD/OI/Funding)"]
+        NLP["FinBERT / Financial-VADER\n(6h Exponential Decay)"]
+        KRONOS["Kronos K-Line Model\n(L=256 -> H=12 Forecast)"]
+        SCORER["Composite Signal Scorer\n(& HTF / Blackout Hard Gates)"]
+    end
+
+    subgraph L45["Layer 4 & 5: Multi-Agent & Risk"]
+        AGENT["Multi-Agent Bull vs. Bear\n(Gemini / Deterministic ±10 pts)"]
+        RISK["ATR Position Sizer & skfolio HRP\n(SL, TP1/TP2/TP3 & Corr Cap)"]
+    end
+
+    subgraph L6["Layer 6: Delivery & Verification"]
+        API["FastAPI REST + WS /ws/signals"]
+        UI["Real-Time Operator Dashboard"]
+        TG["Telegram Alert Bot"]
+        BT["Zero-Lookahead Backtest Runner"]
+    end
+
+    L1 --> L2 --> L3 --> L45 --> L6
+```
+
+---
+
+## Fitur Utama
+
+1. **Disiplin Multi-Timeframe Top-Down:** Bias arah utama dikunci oleh `1W` (40%) dan `1D` (60%) memakai `EMA 50/200`, sementara eksekusi taktis dikonfirmasi oleh `SuperTrend(10,3)` pada `4H` dan momentum pada `1H`/`15m`. Khusus `XAU/USD`, bobot likuiditas tertinggi difokuskan pada **London–New York Overlap (`12:00–16:00 UTC`)**.
+2. **Macro Event Blackout Shield (Hard Gate):** Otomatis mengaktifkan `BLACKOUT_MODE = True` dan menahan sinyal ke `NEUTRAL` pada jendela **`[t_event - 30m, t_event + 15m]`** di sekitar rilis makro berdampak tinggi (`FOMC`, `CPI`, `Core PCE`, `NFP`).
+3. **Analisis Lintas Aset Spesifik Domain:**
+   * **Gold (`XAU/USD`):** 10Y Real Yield (`DFII10`), Broad USD (`DTWEXBGS`), CFTC Managed Money 52-week Percentile (dengan proteksi *crowded* `> 0.90`), Session Anchored VWAP, OBV, dan Volume Profile (`POC/VAH/VAL`).
+   * **Bitcoin (`BTC/USDT`):** Spot ETF 5-day Z-Score, MVRV Z-Score, Exchange Netflow 7-day, US Net Liquidity (`WALCL - WTREGEN - RRPONTSYD`), Taker CVD, Open Interest regime, dan 30-day Funding Rate Z-Score crowding filter.
+4. **ATR Risk Ladder & Cross-Asset Correlation Cap:**
+   * Stop-Loss adaptif (`1.5× ATR` XAU standar / `2.0× ATR` XAU volatilitas NY & BTC).
+   * Target bertahap dengan rasio *blended* `R:R = 1:2.20` (`TP1 40% -> Breakeven`, `TP2 40%`, `TP3 20% trailing SuperTrend`).
+   * Otomatis memangkas risiko per posisi sebesar **30%** apabila korelasi 30-hari $\rho_{30}(\text{XAU}, \text{BTC}) > 0.65$ dan kedua aset searah, dilengkapi bobot **Hierarchical Risk Parity (HRP)** dan **95% CVaR**.
+5. **Multi-Agent Synthesis (TradingAgents Pattern):** Hanya dipicu bila $|S_{\text{total}}| \ge 35$ atau terjadi *regime flip*/*volatility spike* $> 2\sigma$. Output dibatasi $\pm 10$ poin dan **tidak pernah bisa mem-bypass** `BLACKOUT_MODE` atau `HTF Hard Gate`.
+6. **Zero Look-Ahead Backtest & Research-to-Live Parity:** Menggunakan kelas `CompositeSignalScorer` dan `ATRPositionSizer` yang identik 100% dengan mesin live, mengevaluasi **Sharpe Ratio, Sortino Ratio, Max Drawdown, Win Rate, Profit Factor, RankIC, dan ICIR**.
+7. **Signal-First Real-Time Dashboard:** Antarmuka terminal gelap kontras tinggi dengan grafik candlestick + overlay `EMA 50/200`, `SuperTrend`, `VWAP`, dan garis `SL/TP1/TP2`, streaming langsung lewat WebSocket `/ws/signals`.
+
+---
+
+## Struktur Direktori
+
+```text
+rt-market/
+├── config/                    # assets.yaml, weights.yaml, rss_feeds.yaml
+├── docs/                      # ARCHITECTURE.md, QUANT_METHODOLOGY.md, API_AND_OPERATIONS.md
+├── migrations/                # 001_init_timescaledb.{up,down}.sql
+├── vendor/kronos/             # Adapter tokenizer & forecaster K-line Kronos (L=256 -> H=12)
+├── src/
+│   ├── core/                  # schemas.py (Pydantic v2), config.py, redis_bus.py, db.py
+│   ├── ingestion/             # xau_stream, btc_stream, btc_backfill, macro_fred, cot_cftc, onchain_btc, news_calendar
+│   ├── quant/                 # indicators, orderflow, sentiment_finbert, kronos_predictor, signal_scorer
+│   ├── agents/                # graph.py (Bull/Bear Debate), prompts.py, tools.py (sandboxed reader)
+│   ├── risk/                  # position_sizer.py (ATR ladder), portfolio_skfolio.py (HRP & CVaR)
+│   ├── backtest/              # nautilus_runner.py (causal bar-by-bar backtest + RankIC)
+│   └── api/                   # main.py (FastAPI + WS), engine_service.py, worker.py, notifier_telegram.py
+├── dashboard/                 # TypeScript + CSS Design Tokens UI + build/lint/typecheck/test scripts
+├── tests/                     # test_indicators, test_signal_scorer, test_no_lookahead, test_api_and_e2e
+├── docker-compose.yml         # Redis 7 + TimescaleDB + API + Worker + Dashboard
+├── pyproject.toml             # Dependensi Python 3.11+ & konfigurasi pytest/ruff
+└── .env.example               # Template kredensial (JANGAN pernah commit .env!)
+```
+
+---
+
+## Quickstart
+
+### 1. Konfigurasi Environment
+```bash
+cp .env.example .env
+# Isi minimal TWELVEDATA_API_KEY (gratis) dan FRED_API_KEY (gratis) untuk data XAU & Makro live.
+# Opsional: GEMINI_API_KEY, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, CRYPTOQUANT_API_KEY.
+```
+
+### 2. Build Dashboard & Jalankan Server Lokal
+```bash
+# Build bundle produksi dashboard (dashboard/dist/)
+npm --prefix dashboard run build
+
+# Jalankan FastAPI REST + WebSocket + Dashboard di http://localhost:8000
+uvicorn src.api.main:app --host 0.0.0.0 --port 8000
+```
+*(Opsional)* Jalankan worker evaluasi berkala di terminal terpisah:
+```bash
+python3 -m src.api.worker
+```
+
+### 3. Jalankan Stack Penuh dengan Docker Compose
+```bash
+docker compose up -d --build
+```
+* **Dashboard UI:** `http://localhost:8000` (atau `http://localhost:3000` di Docker)
+* **Swagger OpenAPI Docs:** `http://localhost:8000/docs`
+* **Live WebSocket Stream:** `ws://localhost:8000/ws/signals`
+
+### 4. Jalankan Pengujian, Linter & Coverage
+```bash
+ruff check src vendor tests
+pytest tests --cov=src --cov=vendor --cov-report=term-missing
+npm --prefix dashboard run typecheck && npm --prefix dashboard run lint && npm --prefix dashboard test
+```
+
+---
+
+## Catatan Keamanan & Operasional
+* **Jangan pernah meng-commit `.env`** (sudah tercantum di `.gitignore`). Logger `httpx`/`httpcore` secara otomatis dibungkam ke level `WARNING` agar parameter `apikey` / `api_key` tidak tercetak di log terminal.
+* **Perlindungan Rate-Limit TwelveData:** `engine_service.py` menyimpan *freshness TTL* per timeframe di penyimpanan time-series sehingga proses `uvicorn` dan `worker` tidak menabrak batas 8 request/menit paket gratis dan tidak pernah menimpa candle live dengan data *fallback* saat terjadi `HTTP 429`.
+* **Mode Default `signal_only`:** Sistem hanya menerbitkan sinyal & rencana risiko (*Human-in-the-Loop*); tidak ada order otomatis yang dikirim ke bursa/broker tanpa integrasi eksekusi terpisah yang diotorisasi eksplisit.

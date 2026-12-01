@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>XAU/USD &amp; BTC/USDT Real-Time Signal Intelligence Terminal</title>
+    <meta
+      name="description"
+      content="Real-time multi-factor quantitative confluence engine for Spot Gold (XAU/USD) and Bitcoin (BTC/USDT) with ATR risk sizing, Kronos forecasting, FinBERT sentiment, and macro blackout protection."
+    />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2310151d'/%3E%3Cpath d='M6 22 L13 14 L18 18 L26 9' stroke='%23e5b84b' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="/assets/styles.css" />
+  </head>
+  <body>
+    <div id="live-announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand-row">
+          <div>
+            <h1 class="brand-title">XAU &amp; BTC Signal Intelligence Engine</h1>
+            <p class="brand-subtitle">
+              Multi-Factor Confluence • HTF EMA &amp; SuperTrend • Order Flow • Kronos • FinBERT • skfolio HRP
+            </p>
+          </div>
+          <div class="status-pills">
+            <span id="ws-status-pill" class="pill tabular">CONNECTING...</span>
+            <span class="pill tabular">MODE: SIGNAL-FIRST</span>
+          </div>
+        </div>
+
+        <div class="toolbar-row">
+          <div class="asset-tabs" role="tablist" aria-label="Target Market Asset">
+            <button
+              type="button"
+              role="tab"
+              id="tab-xau"
+              class="asset-tab"
+              data-asset="XAU/USD"
+              aria-selected="true"
+              aria-controls="signal-workspace"
+            >
+              <span>XAU/USD • Spot Gold</span>
+              <span class="tab-score tabular">LOADING</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="tab-btc"
+              class="asset-tab"
+              data-asset="BTC/USDT"
+              aria-selected="false"
+              aria-controls="signal-workspace"
+            >
+              <span>BTC/USDT • Perp &amp; Spot</span>
+              <span class="tab-score tabular">LOADING</span>
+            </button>
+          </div>
+
+          <form id="risk-controls-form" class="controls-group" aria-label="Execution &amp; Risk Sizing Controls">
+            <div class="field-group">
+              <label for="timeframe-select">Timeframe</label>
+              <select id="timeframe-select" class="field-input">
+                <option value="15m">15m</option>
+                <option value="1H" selected>1H</option>
+                <option value="4H">4H</option>
+                <option value="1D">1D</option>
+              </select>
+            </div>
+
+            <div class="field-group">
+              <label for="equity-input">Equity (USD)</label>
+              <input
+                id="equity-input"
+                type="number"
+                class="field-input"
+                min="100"
+                step="any"
+                value="100000"
+                required
+              />
+            </div>
+
+            <div class="field-group">
+              <label for="risk-pct-input">Risk % (0.5–1.0)</label>
+              <input
+                id="risk-pct-input"
+                type="number"
+                class="field-input"
+                min="0.50"
+                max="1.00"
+                step="0.01"
+                value="0.75"
+                required
+              />
+            </div>
+
+            <button type="submit" id="recalc-btn" class="btn-action">Recalculate</button>
+            <button type="button" id="blackout-toggle-btn" class="btn-action" aria-pressed="false">
+              Simulate Blackout
+            </button>
+          </form>
+        </div>
+      </header>
+
+      <div id="blackout-banner" class="blackout-banner" role="alert" hidden>
+        <strong>HARD GATE ACTIVE — MACRO BLACKOUT PROTECTION</strong>
+        <span id="blackout-reason-text"></span>
+      </div>
+
+      <main id="signal-workspace" class="workspace-grid">
+        <!-- Panel 1: Signal Verdict & 6-Factor Breakdown -->
+        <section class="panel col-desk-4" aria-labelledby="heading-verdict">
+          <div class="panel-header">
+            <h2 id="heading-verdict" class="panel-title">Composite Signal &amp; Hard Gates</h2>
+            <span id="kv-updated" class="panel-meta tabular">--:--:-- UTC</span>
+          </div>
+
+          <div class="verdict-header">
+            <span id="verdict-direction" class="direction-badge dir-neutral">NEUTRAL</span>
+            <span id="verdict-score" class="score-display tabular">0.00</span>
+          </div>
+
+          <div class="score-meter-track" aria-hidden="true">
+            <div id="score-meter-fill" class="score-meter-fill"></div>
+          </div>
+
+          <div class="kv-grid">
+            <div class="kv-item">
+              <span class="kv-label">HTF EMA Bias</span>
+              <span id="kv-htf-bias" class="kv-val tabular">0.00</span>
+            </div>
+            <div class="kv-item">
+              <span class="kv-label">Liquidity Session</span>
+              <span id="kv-session" class="kv-val tabular">GLOBAL</span>
+            </div>
+            <div class="kv-item">
+              <span class="kv-label">Exec Timeframe</span>
+              <span id="kv-timeframe" class="kv-val tabular">1H</span>
+            </div>
+            <div class="kv-item">
+              <span class="kv-label">Entry Gate Threshold</span>
+              <span class="kv-val tabular">±35 / ±60</span>
+            </div>
+          </div>
+
+          <div id="factor-bars-container" class="factor-list" aria-label="Six-Factor Confluence Scores"></div>
+        </section>
+
+        <!-- Panel 2: Interactive K-Line + Overlays + ATR Ladder -->
+        <section class="panel col-desk-8 span-tablet-2" aria-labelledby="heading-chart">
+          <div class="panel-header">
+            <h2 id="heading-chart" class="panel-title">K-Line Price Action, SuperTrend &amp; ATR Execution Ladder</h2>
+            <div class="chart-legend">
+              <span><i class="legend-dot" style="background: var(--accent-gold)"></i>Session VWAP</span>
+              <span><i class="legend-dot" style="background: var(--accent-btc)"></i>EMA 50</span>
+              <span><i class="legend-dot" style="background: var(--ema-slow)"></i>EMA 200</span>
+              <span><i class="legend-dot" style="background: var(--signal-buy)"></i>SuperTrend / TP</span>
+              <span><i class="legend-dot" style="background: var(--signal-sell)"></i>SL Gate</span>
+            </div>
+          </div>
+          <div class="chart-wrapper">
+            <canvas
+              id="kline-canvas"
+              role="img"
+              aria-label="Candlestick chart displaying OHLCV price bars, EMA 50, EMA 200, SuperTrend(10,3), Anchored VWAP, and ATR Stop-Loss and Take-Profit levels"
+            ></canvas>
+          </div>
+        </section>
+
+        <!-- Panel 3: ATR Risk Plan & skfolio Allocation -->
+        <section class="panel col-desk-4" aria-labelledby="heading-risk">
+          <div class="panel-header">
+            <h2 id="heading-risk" class="panel-title">ATR Risk &amp; Position Sizing</h2>
+            <span class="panel-meta tabular">R:R ≥ 1:2</span>
+          </div>
+          <div id="risk-kv-grid" class="kv-grid"></div>
+        </section>
+
+        <!-- Panel 4: Multi-Agent Bull vs Bear Debate -->
+        <section class="panel col-desk-8 span-tablet-2" aria-labelledby="heading-agents">
+          <div class="panel-header">
+            <h2 id="heading-agents" class="panel-title">Multi-Agent Bull vs. Bear Synthesis</h2>
+            <span id="agent-adjustment-meta" class="panel-meta tabular">Bounded ±10 pts</span>
+          </div>
+          <p id="agent-regime-summary" class="regime-callout"></p>
+          <div id="debate-columns-box" class="debate-columns">
+            <div>
+              <h3 class="thesis-heading-bull">Bull Confluence Thesis</h3>
+              <ul id="agent-bull-list" class="thesis-list"></ul>
+            </div>
+            <div>
+              <h3 class="thesis-heading-bear">Bear Counter-Thesis &amp; Risk</h3>
+              <ul id="agent-bear-list" class="thesis-list"></ul>
+            </div>
+          </div>
+        </section>
+
+        <!-- Panel 5: Macro FRED, CFTC COT & On-Chain Snapshot -->
+        <section class="panel col-desk-6" aria-labelledby="heading-macro">
+          <div class="panel-header">
+            <h2 id="heading-macro" class="panel-title">Macro FRED, CFTC COT &amp; On-Chain</h2>
+            <span class="panel-meta tabular">Point-in-Time ALFRED</span>
+          </div>
+          <div id="macro-context-grid" class="kv-grid"></div>
+        </section>
+
+        <!-- Panel 6: FinBERT Decayed News Feed -->
+        <section class="panel col-desk-6" aria-labelledby="heading-news">
+          <div class="panel-header">
+            <h2 id="heading-news" class="panel-title">Real-Time FinBERT Scored Headlines</h2>
+            <span class="panel-meta tabular">λ = 6h Decay</span>
+          </div>
+          <ul id="news-feed-list" class="feed-list"></ul>
+        </section>
+
+        <!-- Panel 7: 48h High-Impact Macro Blackout Schedule -->
+        <section class="panel col-desk-6" aria-labelledby="heading-calendar">
+          <div class="panel-header">
+            <h2 id="heading-calendar" class="panel-title">48h Macro Event Blackout Windows</h2>
+            <span class="panel-meta tabular">USD High Impact</span>
+          </div>
+          <div class="data-table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Event</th>
+                  <th scope="col">Scheduled (UTC)</th>
+                  <th scope="col">Blackout Gate</th>
+                </tr>
+              </thead>
+              <tbody id="calendar-table-body"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Panel 8: Deterministic Backtest Tearsheet -->
+        <section class="panel col-desk-6" aria-labelledby="heading-backtest">
+          <div class="panel-header">
+            <h2 id="heading-backtest" class="panel-title">Deterministic Backtest Tearsheet</h2>
+            <span class="panel-meta tabular">Zero Look-Ahead Verified</span>
+          </div>
+          <div class="data-table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Asset</th>
+                  <th scope="col">Sharpe</th>
+                  <th scope="col">Sortino</th>
+                  <th scope="col">Max DD</th>
+                  <th scope="col">Win Rate</th>
+                  <th scope="col">PF</th>
+                  <th scope="col">RankIC</th>
+                </tr>
+              </thead>
+              <tbody id="backtest-table-body"></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script type="module" src="/assets/app.js"></script>
+  </body>
+</html>

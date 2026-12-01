@@ -1,0 +1,37 @@
+feeds:
+  xau:
+    - name: "Kitco Gold News"
+      url: "https://www.kitco.com/rss/kitco_news.xml"
+      weight: 1.00
+    - name: "FXStreet Gold & Macro"
+      url: "https://www.fxstreet.com/rss/news"
+      weight: 0.90
+    - name: "TradingView Commodities"
+      url: "https://www.tradingview.com/feed/"
+      weight: 0.85
+
+  btc:
+    - name: "CoinDesk"
+      url: "https://www.coindesk.com/arc/outboundfeeds/rss/"
+      weight: 1.00
+    - name: "The Block"
+      url: "https://www.theblock.co/rss.xml"
+      weight: 0.95
+    - name: "Cointelegraph"
+      url: "https://cointelegraph.com/rss"
+      weight: 0.85
+    - name: "Bitcoin Magazine"
+      url: "https://bitcoinmagazine.com/.rss/full/"
+      weight: 0.85
+
+high_impact_events:
+  - "FOMC"
+  - "Federal Funds Rate"
+  - "Powell Speech"
+  - "CPI"
+  - "Core CPI"
+  - "Core PCE"
+  - "PCE Price Index"
+  - "Non-Farm Payrolls"
+  - "NFP"
+  - "US GDP"
