@@ -1,4 +1,5 @@
 import { renderCandlestickChart } from "./chart.ts";
+import { renderEquityCurveChart, renderHistoricalReplayChart } from "./backtest_lab.ts";
 import type {
   AssetSymbol,
   BacktestSummary,
@@ -6,7 +7,9 @@ import type {
   CompositeSignal,
   MacroCalendarEvent,
   MacroOnChainContext,
+  MultiYearBacktestResponse,
   ScoredNewsItem,
+  TradeRecord,
 } from "./types.ts";
 
 interface AppState {
@@ -22,6 +25,8 @@ interface AppState {
   news: ScoredNewsItem[];
   calendarEvents: MacroCalendarEvent[];
   backtests: Partial<Record<AssetSymbol, BacktestSummary>>;
+  labResult: MultiYearBacktestResponse | null;
+  selectedLabTrade: TradeRecord | null;
 }
 
 const FACTOR_WEIGHTS: Record<AssetSymbol, Record<string, number>> = {
@@ -68,6 +73,8 @@ const state: AppState = {
   news: [],
   calendarEvents: [],
   backtests: {},
+  labResult: null,
+  selectedLabTrade: null,
 };
 
 let isEvaluating = false;
@@ -662,6 +669,202 @@ function renderBacktestTable(): void {
   }
 }
 
+function formatIdr(val: number): string {
+  const sign = val < 0 ? "-" : "";
+  return `${sign}Rp${Math.abs(val).toLocaleString("id-ID", { maximumFractionDigits: 0 })}`;
+}
+
+function renderBacktestLab(): void {
+  const res = state.labResult;
+  const kpiGrid = document.getElementById("lab-kpi-grid");
+  const yearlyBody = document.getElementById("lab-yearly-body");
+  const tradesBody = document.getElementById("lab-trades-body");
+  const sourceMeta = document.getElementById("lab-data-source-meta");
+  const eqCanvas = document.getElementById("lab-equity-canvas") as HTMLCanvasElement | null;
+  const replayCanvas = document.getElementById("lab-replay-canvas") as HTMLCanvasElement | null;
+  const replayMeta = document.getElementById("lab-replay-meta");
+
+  if (!res) {
+    if (eqCanvas) renderEquityCurveChart(eqCanvas, [], "IDR");
+    if (replayCanvas) renderHistoricalReplayChart(replayCanvas, [], [], null);
+    return;
+  }
+
+  const s = res.summary;
+  if (sourceMeta) {
+    sourceMeta.textContent = `${s.asset} ${s.timeframe} • ${s.data_source} • ${s.bars_evaluated.toLocaleString()} bars • ${s.period}`;
+  }
+
+  if (kpiGrid) {
+    kpiGrid.replaceChildren();
+    const kpis: Array<[string, string]> = [
+      ["Initial -> Final (IDR)", `${formatIdr(s.initial_balance_idr)} -> ${formatIdr(s.final_balance_idr)}`],
+      ["Final Balance (USD)", `$${formatPrice(s.final_balance_usd)}`],
+      ["Net Return / CAGR", `${formatSigned(s.net_return_pct, 2)}% / ${formatSigned(s.cagr_pct, 2)}%`],
+      ["Win Rate / BEP Rate", `${s.win_rate_pct.toFixed(1)}% / ${s.bep_rate_pct.toFixed(1)}%`],
+      ["Profit Factor / E[R]", `${s.profit_factor.toFixed(2)} / ${formatSigned(s.expectancy_r, 3)}R`],
+      ["Sharpe / Sortino", `${s.sharpe_ratio.toFixed(2)} / ${s.sortino_ratio.toFixed(2)}`],
+      ["Max Drawdown", `${s.max_drawdown_pct.toFixed(2)}%`],
+      ["OOS RankIC", formatSigned(s.oos_rank_ic, 4)],
+      ["Total Trades", `${s.total_trades}`],
+      ["Capital Guard Blocked", `${s.blocked_by_capital_guard}`],
+    ];
+    for (const [k, v] of kpis) {
+      const box = document.createElement("div");
+      box.className = "kv-item";
+      const lbl = document.createElement("span");
+      lbl.className = "kv-label";
+      lbl.textContent = k;
+      const val = document.createElement("span");
+      val.className = "kv-val tabular";
+      val.textContent = v;
+      box.append(lbl, val);
+      kpiGrid.appendChild(box);
+    }
+  }
+
+  if (eqCanvas) {
+    renderEquityCurveChart(eqCanvas, res.equity_curve, s.currency);
+  }
+  if (replayCanvas) {
+    renderHistoricalReplayChart(replayCanvas, res.chart_bars, res.trades, state.selectedLabTrade);
+  }
+  if (replayMeta && state.selectedLabTrade) {
+    const t = state.selectedLabTrade;
+    replayMeta.textContent = `#${t.trade_id} ${t.side} (${t.exit_reason}) • Entry ${t.entry_price} • SL ${t.sl_price}${t.bep_price ? ` • BEP ${t.bep_price}` : ""}`;
+  }
+
+  if (yearlyBody) {
+    yearlyBody.replaceChildren();
+    for (const [yr, m] of Object.entries(s.yearly_breakdown)) {
+      const tr = document.createElement("tr");
+      const cells = [
+        yr,
+        `${m.trades}`,
+        `${m.win_rate_pct.toFixed(1)}%`,
+        `${m.bep_count}`,
+        formatIdr(m.net_pnl_idr),
+        `${formatSigned(m.net_return_pct, 2)}%`,
+        m.profit_factor.toFixed(2),
+        `${m.max_drawdown_pct.toFixed(2)}%`,
+      ];
+      cells.forEach((txt, idx) => {
+        const td = document.createElement("td");
+        td.className = "tabular";
+        if (idx === 4 || idx === 5) {
+          td.style.color = m.net_return_pct >= 0 ? "var(--signal-buy)" : "var(--signal-sell)";
+        }
+        td.textContent = txt;
+        tr.appendChild(td);
+      });
+      yearlyBody.appendChild(tr);
+    }
+  }
+
+  if (tradesBody) {
+    tradesBody.replaceChildren();
+    const recentTrades = res.trades.slice(-60).reverse();
+    for (const t of recentTrades) {
+      const tr = document.createElement("tr");
+      tr.className =
+        state.selectedLabTrade?.trade_id === t.trade_id
+          ? "trade-row-clickable trade-row-selected"
+          : "trade-row-clickable";
+      tr.addEventListener("click", () => {
+        state.selectedLabTrade = t;
+        renderBacktestLab();
+      });
+
+      const cells = [
+        `#${t.trade_id}`,
+        t.entry_time.slice(0, 16).replace("T", " "),
+        t.side,
+        t.regime,
+        t.exit_reason,
+        `${formatSigned(t.r_multiple, 2)}R`,
+        formatIdr(t.net_pnl_idr),
+      ];
+      cells.forEach((txt, idx) => {
+        const td = document.createElement("td");
+        td.className = "tabular";
+        if (idx === 5 || idx === 6) {
+          td.style.color = t.net_pnl_usd >= 0 ? "var(--signal-buy)" : "var(--signal-sell)";
+        }
+        td.textContent = txt;
+        tr.appendChild(td);
+      });
+      tradesBody.appendChild(tr);
+    }
+  }
+}
+
+async function runMultiYearBacktestLab(): Promise<void> {
+  const btn = document.getElementById("lab-run-btn") as HTMLButtonElement | null;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Running 2020–2026...";
+  }
+  try {
+    const assetEl = document.getElementById("lab-asset-select") as HTMLSelectElement | null;
+    const tfEl = document.getElementById("lab-tf-select") as HTMLSelectElement | null;
+    const curEl = document.getElementById("lab-currency-select") as HTMLSelectElement | null;
+    const balEl = document.getElementById("lab-balance-input") as HTMLInputElement | null;
+    const fxEl = document.getElementById("lab-fx-input") as HTMLInputElement | null;
+    const riskEl = document.getElementById("lab-risk-input") as HTMLInputElement | null;
+    const startEl = document.getElementById("lab-start-input") as HTMLInputElement | null;
+    const endEl = document.getElementById("lab-end-input") as HTMLInputElement | null;
+    const bepEl = document.getElementById("lab-bep-toggle") as HTMLInputElement | null;
+    const wfaEl = document.getElementById("lab-wfa-toggle") as HTMLInputElement | null;
+    const nanoEl = document.getElementById("lab-nano-toggle") as HTMLInputElement | null;
+
+    const payload = {
+      asset: (assetEl?.value ?? "XAU/USD") as AssetSymbol,
+      timeframe: (tfEl?.value ?? "4h") as "15m" | "1h" | "4h",
+      start_date: startEl?.value || "2020-01-01",
+      end_date: endEl?.value || "2026-12-01",
+      capital: {
+        initial_balance: Math.max(100, Number.parseFloat(balEl?.value || "10000000") || 10_000_000),
+        currency: (curEl?.value === "USD" ? "USD" : "IDR") as "IDR" | "USD",
+        usd_idr_rate: Math.max(1000, Number.parseFloat(fxEl?.value || "16000") || 16_000),
+        risk_per_trade_pct: Math.min(2.0, Math.max(0.25, Number.parseFloat(riskEl?.value || "1.0") || 1.0)),
+        max_daily_loss_pct: 2.0,
+        max_trades_per_day: 3,
+        max_leverage: 20.0,
+        allow_micro_lot_override: Boolean(nanoEl?.checked ?? true),
+      },
+      bep_rules: {
+        enabled: Boolean(bepEl?.checked ?? true),
+        trigger_r_multiple: 1.0,
+        partial_close_tp1_pct: 0.4,
+        partial_close_tp2_pct: 0.4,
+        tp2_r_multiple: 2.2,
+        bep_atr_buffer: 0.1,
+        trailing_enabled: Boolean(bepEl?.checked ?? true),
+        time_stop_bars: 16,
+      },
+      walk_forward: Boolean(wfaEl?.checked ?? true),
+    };
+
+    const res = await fetch(`${apiBase()}/api/v1/backtest/run`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) return;
+    const data = (await res.json()) as MultiYearBacktestResponse;
+    state.labResult = data;
+    state.selectedLabTrade = data.trades.length > 0 ? data.trades[data.trades.length - 1] : null;
+    renderBacktestLab();
+  } catch {
+    // Keep existing UI state on transient error
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Run Multi-Year Backtest";
+    }
+  }
+}
+
 function renderAll(): void {
   renderConnectionBadge();
   renderTabs();
@@ -679,6 +882,7 @@ function renderAll(): void {
   renderMacroContext();
   renderNewsAndCalendar();
   renderBacktestTable();
+  renderBacktestLab();
 }
 
 function bindEvents(): void {
@@ -741,12 +945,55 @@ function bindEvents(): void {
     void runOnDemandDeepAnalysis();
   });
 
+  // Capital & Backtest Lab bindings (v3)
+  const labForm = document.getElementById("backtest-lab-form") as HTMLFormElement | null;
+  labForm?.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    void runMultiYearBacktestLab();
+  });
+
+  const labRiskSlider = document.getElementById("lab-risk-input") as HTMLInputElement | null;
+  const labRiskLabel = document.getElementById("lab-risk-label");
+  labRiskSlider?.addEventListener("input", () => {
+    if (labRiskLabel) {
+      labRiskLabel.textContent = `${Number.parseFloat(labRiskSlider.value).toFixed(1)}%`;
+    }
+  });
+
+  const labCurSelect = document.getElementById("lab-currency-select") as HTMLSelectElement | null;
+  const labBalInput = document.getElementById("lab-balance-input") as HTMLInputElement | null;
+  labCurSelect?.addEventListener("change", () => {
+    if (!labBalInput) return;
+    if (labCurSelect.value === "USD" && Number.parseFloat(labBalInput.value) >= 100_000) {
+      labBalInput.value = "1000";
+    } else if (labCurSelect.value === "IDR" && Number.parseFloat(labBalInput.value) < 100_000) {
+      labBalInput.value = "10000000";
+    }
+  });
+
+  const presetBtns = Array.from(document.querySelectorAll<HTMLButtonElement>(".lab-preset-btn"));
+  presetBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const startEl = document.getElementById("lab-start-input") as HTMLInputElement | null;
+      const endEl = document.getElementById("lab-end-input") as HTMLInputElement | null;
+      if (!startEl || !endEl) return;
+      const rng = btn.dataset.range;
+      endEl.value = "2026-12-01";
+      if (rng === "1Y") startEl.value = "2025-12-01";
+      else if (rng === "3Y") startEl.value = "2023-12-01";
+      else if (rng === "5Y") startEl.value = "2021-12-01";
+      else startEl.value = "2020-01-01";
+      void runMultiYearBacktestLab();
+    });
+  });
+
   window.addEventListener("resize", () => {
     const sig = state.signals[state.selectedAsset];
     const canvas = document.getElementById("kline-canvas") as HTMLCanvasElement | null;
     if (canvas && sig) {
       renderCandlestickChart(canvas, state.bars, sig.risk_plan, sig.smc);
     }
+    renderBacktestLab();
   });
 }
 
@@ -754,5 +1001,6 @@ document.addEventListener("DOMContentLoaded", () => {
   bindEvents();
   void loadInitialDashboard().then(() => {
     connectWebSocket();
+    void runMultiYearBacktestLab();
   });
 });

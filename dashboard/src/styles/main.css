@@ -596,6 +596,87 @@ body {
   background-color: var(--bg-elevated);
 }
 
+/* Capital & Multi-Year Backtest Lab (v3) */
+.lab-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.lab-controls-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2) var(--space-3);
+  align-items: end;
+}
+
+.lab-toggle-row {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding-top: var(--space-1);
+}
+
+.lab-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--ink-secondary);
+  cursor: pointer;
+}
+
+.lab-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.lab-charts-grid,
+.lab-tables-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.lab-charts-grid > *,
+.lab-tables-grid > * {
+  min-width: 0;
+}
+
+.lab-chart-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.lab-chart-box {
+  height: 240px;
+}
+
+.lab-subhead {
+  margin-bottom: var(--space-2);
+}
+
+.lab-ledger-scroll {
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.trade-row-clickable {
+  cursor: pointer;
+}
+
+.trade-row-clickable:hover {
+  background-color: var(--bg-elevated);
+}
+
+.trade-row-selected {
+  background-color: var(--signal-neutral-bg);
+}
+
 /* Breakpoint: 768px (Tablet 2-column grid) */
 @media (min-width: 768px) {
   .app-shell {
@@ -645,6 +726,23 @@ body {
 
   .col-desk-8 {
     grid-column: span 8;
+  }
+
+  .col-desk-12 {
+    grid-column: span 12;
+  }
+
+  .lab-controls-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .lab-kpi-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .lab-charts-grid,
+  .lab-tables-grid {
+    grid-template-columns: 1fr 1fr;
   }
 
   .chart-wrapper {

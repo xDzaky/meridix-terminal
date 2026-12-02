@@ -278,6 +278,148 @@
             </table>
           </div>
         </section>
+
+        <!-- Panel 9: Capital & Multi-Year Backtest Lab (v3) -->
+        <section class="panel col-desk-12 span-tablet-2" aria-labelledby="heading-backtest-lab">
+          <div class="panel-header">
+            <div>
+              <h2 id="heading-backtest-lab" class="panel-title">Capital &amp; Multi-Year Backtest Lab (2020–2026)</h2>
+              <span id="lab-data-source-meta" class="panel-meta tabular">True BEP • Partial TP • Walk-Forward 12m IS / 3m OOS</span>
+            </div>
+            <div class="lab-preset-row" role="group" aria-label="Multi-Year Date Presets">
+              <button type="button" class="btn-action lab-preset-btn" data-range="1Y">1Y</button>
+              <button type="button" class="btn-action lab-preset-btn" data-range="3Y">3Y</button>
+              <button type="button" class="btn-action lab-preset-btn" data-range="5Y">5Y</button>
+              <button type="button" class="btn-action lab-preset-btn" data-range="ALL">2020–2026</button>
+            </div>
+          </div>
+
+          <form id="backtest-lab-form" class="lab-controls-grid" aria-label="Capital and Backtest Lab Controls">
+            <div class="control-group">
+              <label for="lab-asset-select">Asset</label>
+              <select id="lab-asset-select" class="input-control">
+                <option value="XAU/USD" selected>XAU/USD (Gold)</option>
+                <option value="BTC/USDT">BTC/USDT (Bitcoin)</option>
+              </select>
+            </div>
+
+            <div class="control-group">
+              <label for="lab-tf-select">Timeframe</label>
+              <select id="lab-tf-select" class="input-control">
+                <option value="4h" selected>4H (Multi-Year)</option>
+                <option value="1h">1H (Intraday)</option>
+                <option value="15m">15m (Tactical)</option>
+              </select>
+            </div>
+
+            <div class="control-group">
+              <label for="lab-currency-select">Currency</label>
+              <select id="lab-currency-select" class="input-control">
+                <option value="IDR" selected>IDR (Rupiah)</option>
+                <option value="USD">USD (Dollar)</option>
+              </select>
+            </div>
+
+            <div class="control-group">
+              <label for="lab-balance-input">Initial Balance</label>
+              <input id="lab-balance-input" type="number" class="input-control tabular" min="100" step="any" value="10000000" />
+            </div>
+
+            <div class="control-group">
+              <label for="lab-fx-input">FX USD/IDR</label>
+              <input id="lab-fx-input" type="number" class="input-control tabular" min="1000" step="any" value="16000" />
+            </div>
+
+            <div class="control-group">
+              <label for="lab-risk-input">Risk % (<span id="lab-risk-label" class="tabular">1.0%</span>)</label>
+              <input id="lab-risk-input" type="range" class="input-control" min="0.5" max="1.5" step="0.1" value="1.0" />
+            </div>
+
+            <div class="control-group">
+              <label for="lab-start-input">Start Date</label>
+              <input id="lab-start-input" type="date" class="input-control tabular" value="2020-01-01" />
+            </div>
+
+            <div class="control-group">
+              <label for="lab-end-input">End Date</label>
+              <input id="lab-end-input" type="date" class="input-control tabular" value="2026-12-01" />
+            </div>
+
+            <div class="lab-toggle-row">
+              <label class="lab-checkbox"><input id="lab-bep-toggle" type="checkbox" checked /> True BEP + Partial TP</label>
+              <label class="lab-checkbox"><input id="lab-wfa-toggle" type="checkbox" checked /> Walk-Forward (12m/3m)</label>
+              <label class="lab-checkbox"><input id="lab-nano-toggle" type="checkbox" checked /> XAU Nano-Lot (Cent Acct)</label>
+              <button type="submit" id="lab-run-btn" class="btn-action">Run Multi-Year Backtest</button>
+            </div>
+          </form>
+
+          <div id="lab-kpi-grid" class="lab-kpi-grid" aria-live="polite"></div>
+
+          <div class="lab-charts-grid">
+            <div class="lab-chart-card">
+              <div class="panel-header">
+                <h3 class="panel-title">Equity Curve (IDR &amp; USD)</h3>
+                <span id="lab-equity-meta" class="panel-meta tabular">Compounding + DD Throttle</span>
+              </div>
+              <div class="chart-wrapper lab-chart-box">
+                <canvas id="lab-equity-canvas" role="img" aria-label="Multi-year compounding equity curve in IDR and USD"></canvas>
+              </div>
+            </div>
+
+            <div class="lab-chart-card">
+              <div class="panel-header">
+                <h3 class="panel-title">Historical Replay (Entry / SL / BEP / TP)</h3>
+                <span id="lab-replay-meta" class="panel-meta tabular">Click any trade row below</span>
+              </div>
+              <div class="chart-wrapper lab-chart-box">
+                <canvas id="lab-replay-canvas" role="img" aria-label="Historical price chart with trade entry, stop-loss, breakeven, and take-profit markers"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <div class="lab-tables-grid">
+            <div>
+              <h3 class="panel-title lab-subhead">Yearly Performance Breakdown (2020–2026)</h3>
+              <div class="data-table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Year</th>
+                      <th scope="col">Trades</th>
+                      <th scope="col">Win %</th>
+                      <th scope="col">BEP</th>
+                      <th scope="col">Net PnL (IDR)</th>
+                      <th scope="col">Return</th>
+                      <th scope="col">PF</th>
+                      <th scope="col">Max DD</th>
+                    </tr>
+                  </thead>
+                  <tbody id="lab-yearly-body"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div>
+              <h3 class="panel-title lab-subhead">Trade Ledger (Click Row to Highlight on Chart)</h3>
+              <div class="data-table-wrap lab-ledger-scroll">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">#</th>
+                      <th scope="col">Entry UTC</th>
+                      <th scope="col">Side</th>
+                      <th scope="col">Regime</th>
+                      <th scope="col">Exit</th>
+                      <th scope="col">R</th>
+                      <th scope="col">Net PnL (IDR)</th>
+                    </tr>
+                  </thead>
+                  <tbody id="lab-trades-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
       </main>
     </div>
 

@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from src.api.engine_service import SignalIntelligenceService
+from src.backtest.multiyear_engine import MultiYearBacktestEngine
 from src.core.config import PROJECT_ROOT, get_settings
 from src.core.redis_bus import SIGNALS_LIVE_STREAM
 from src.core.schemas import (
@@ -27,8 +28,11 @@ from src.core.schemas import (
     ChartOverlayBar,
     CompositeSignal,
     MacroOnChainContext,
+    MultiYearBacktestRequest,
+    MultiYearBacktestResponse,
     ScoredNewsItem,
 )
+from src.data_lake.loader_duckdb import get_data_lake
 
 DASHBOARD_DIST_DIR = PROJECT_ROOT / "dashboard" / "dist"
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -192,6 +196,19 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
         return {
             AssetSymbol.XAUUSD.value: xau_bt,
             AssetSymbol.BTCUSDT.value: btc_bt,
+        }
+
+    @app.post("/api/v1/backtest/run", response_model=MultiYearBacktestResponse)
+    async def run_multiyear_backtest(body: MultiYearBacktestRequest) -> MultiYearBacktestResponse:
+        bt_engine = MultiYearBacktestEngine()
+        return await asyncio.to_thread(bt_engine.run, body)
+
+    @app.get("/api/v1/data-lake/status")
+    async def get_data_lake_status() -> dict[str, Any]:
+        lake = get_data_lake()
+        return {
+            "engine": lake.engine_name,
+            "datasets": lake.available_datasets(),
         }
 
     @app.get("/api/v1/autopilot/status")

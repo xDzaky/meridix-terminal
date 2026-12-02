@@ -10,15 +10,19 @@ const assetsDir = join(distDir, "assets");
 
 mkdirSync(assetsDir, { recursive: true });
 
-// Compile chart.ts and app.ts into a single clean ES module bundle using Node 26 stripTypeScriptTypes
+// Compile chart.ts, backtest_lab.ts, and app.ts into a single clean ES module bundle using Node 26 stripTypeScriptTypes
 const chartTs = readFileSync(join(srcDir, "chart.ts"), "utf-8")
+  .replace(/^import type .*$/gm, "")
+  .replace(/^export function /gm, "function ");
+const labTs = readFileSync(join(srcDir, "backtest_lab.ts"), "utf-8")
   .replace(/^import type .*$/gm, "")
   .replace(/^export function /gm, "function ");
 const appTs = readFileSync(join(srcDir, "app.ts"), "utf-8")
   .replace(/^import \{ renderCandlestickChart \}.*$/gm, "")
+  .replace(/^import \{ renderEquityCurveChart, renderHistoricalReplayChart \}.*$/gm, "")
   .replace(/^import type [\s\S]*?from "\.\/types\.ts";$/gm, "");
 
-const combinedTs = `${chartTs}\n\n${appTs}`;
+const combinedTs = `${chartTs}\n\n${labTs}\n\n${appTs}`;
 const compiledJs = stripTypeScriptTypes(combinedTs, { mode: "strip" });
 writeFileSync(join(assetsDir, "app.js"), compiledJs, "utf-8");
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -259,3 +260,156 @@ class BacktestSummary(BaseModel):
     icir: float
     factor_ablation: list[FactorDiagnosticItem] = Field(default_factory=list)
     zero_lookahead_verified: bool = True
+
+
+# ---------------------------------------------------------------------------
+# v3 Institutional Investor Workflow, True BEP & Multi-Year Backtester Schemas
+# ---------------------------------------------------------------------------
+
+
+class MarketRegime(StrEnum):
+    TRENDING = "TRENDING"
+    RANGING = "RANGING"
+    HIGH_VOL = "HIGH_VOL"
+
+
+class PositionLifecycleState(StrEnum):
+    OPEN_INITIAL = "OPEN_INITIAL"
+    BEP_ARMED = "BEP_ARMED"
+    TP2_PARTIAL = "TP2_PARTIAL"
+    RUNNER_TRAIL = "RUNNER_TRAIL"
+    TIME_STOP = "TIME_STOP"
+    CLOSED = "CLOSED"
+
+
+class CapitalConfig(BaseModel):
+    initial_balance: float = Field(10_000_000.0, gt=0.0)
+    currency: Literal["IDR", "USD"] = "IDR"
+    usd_idr_rate: float = Field(16_000.0, gt=0.0)
+    risk_per_trade_pct: float = Field(1.0, ge=0.25, le=2.0)
+    max_daily_loss_pct: float = Field(2.0, ge=0.5, le=5.0)
+    max_trades_per_day: int = Field(3, ge=1, le=10)
+    max_leverage: float = Field(20.0, ge=1.0, le=100.0)
+    allow_micro_lot_override: bool = False  # False = block if 0.01 lot XAU > 2% risk
+
+
+class BEPConfig(BaseModel):
+    enabled: bool = True
+    trigger_r_multiple: float = Field(1.0, ge=0.5, le=3.0)
+    ranging_trigger_r_multiple: float = Field(0.8, ge=0.4, le=2.5)
+    partial_close_tp1_pct: float = Field(0.40, ge=0.0, le=0.8)
+    partial_close_tp2_pct: float = Field(0.40, ge=0.0, le=0.8)
+    tp2_r_multiple: float = Field(2.2, ge=1.2, le=5.0)
+    ranging_tp2_r_multiple: float = Field(2.0, ge=1.0, le=4.0)
+    bep_atr_buffer: float = Field(0.10, ge=0.0, le=0.5)
+    trailing_enabled: bool = True
+    trailing_atr_mult: float = Field(2.0, ge=0.8, le=4.0)
+    time_stop_bars: int = Field(16, ge=4, le=120)
+
+
+class MultiYearBacktestRequest(BaseModel):
+    asset: Literal["XAU/USD", "BTC/USDT"] = "XAU/USD"
+    timeframe: Literal["15m", "1h", "4h", "1H", "4H"] = "1h"
+    start_date: str = "2020-01-01"
+    end_date: str = "2026-12-01"
+    capital: CapitalConfig = Field(default_factory=CapitalConfig)
+    bep_rules: BEPConfig = Field(default_factory=BEPConfig)
+    walk_forward: bool = True
+
+
+class CapitalSizingResult(BaseModel):
+    allowed: bool
+    status: str  # "OK" | "CAPITAL_GUARD_WARNING" | "DAILY_LOSS_BLOCKED" | "MAX_TRADES_BLOCKED"
+    warning: str | None = None
+    equity_usd: float
+    equity_idr: float
+    effective_risk_pct: float
+    drawdown_throttle_active: bool = False
+    risk_usd: float
+    units: float
+    lots: float
+    min_lot_risk_pct: float
+
+
+class TradeRecord(BaseModel):
+    trade_id: int
+    entry_time: datetime
+    exit_time: datetime
+    side: Literal["LONG", "SHORT"]
+    regime: Literal["TRENDING", "RANGING", "HIGH_VOL"]
+    entry_price: float
+    exit_price: float
+    sl_price: float
+    bep_price: float | None = None
+    tp1_price: float
+    tp2_price: float
+    bep_triggered: bool
+    tp1_hit: bool = False
+    tp2_hit: bool = False
+    exit_reason: Literal["SL", "BEP", "TP1_TP2", "TRAILING_STOP", "TIME_STOP"]
+    units: float
+    gross_pnl_usd: float
+    fees_usd: float
+    net_pnl_usd: float
+    net_pnl_idr: float
+    r_multiple: float
+    equity_after_usd: float
+    equity_after_idr: float
+
+
+class EquityPoint(BaseModel):
+    timestamp_utc: datetime
+    equity_usd: float
+    equity_idr: float
+    drawdown_pct: float
+    close_price: float
+
+
+class WalkForwardWindowResult(BaseModel):
+    window_id: int
+    is_start: str
+    is_end: str
+    oos_start: str
+    oos_end: str
+    oos_trades: int
+    oos_net_return_pct: float
+    oos_win_rate_pct: float
+    oos_profit_factor: float
+    oos_rank_ic: float
+
+
+class MultiYearBacktestSummary(BaseModel):
+    asset: str
+    timeframe: str
+    period: str
+    data_source: str
+    bars_evaluated: int
+    initial_balance_idr: float
+    final_balance_idr: float
+    initial_balance_usd: float
+    final_balance_usd: float
+    currency: Literal["IDR", "USD"] = "IDR"
+    usd_idr_rate: float = 16_000.0
+    net_return_pct: float
+    cagr_pct: float
+    total_trades: int
+    win_rate_pct: float
+    bep_rate_pct: float
+    profit_factor: float
+    expectancy_r: float
+    sharpe_ratio: float
+    sortino_ratio: float
+    calmar_ratio: float
+    max_drawdown_pct: float
+    oos_rank_ic: float
+    blocked_by_capital_guard: int = 0
+    yearly_breakdown: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    factor_ablation: list[FactorDiagnosticItem] = Field(default_factory=list)
+    walk_forward_windows: list[WalkForwardWindowResult] = Field(default_factory=list)
+
+
+class MultiYearBacktestResponse(BaseModel):
+    summary: MultiYearBacktestSummary
+    equity_curve: list[EquityPoint]
+    trades: list[TradeRecord]
+    chart_bars: list[dict[str, Any]] = Field(default_factory=list)
