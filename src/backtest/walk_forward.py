@@ -15,6 +15,7 @@ import numpy as np
 from src.backtest.diagnostics import run_factor_ablation_diagnostics
 from src.backtest.multiyear_engine import (
     PrecomputedFeatures,
+    _build_loss_autopsy_summary,
     _downsample_chart_bars,
     compute_rank_ic,
     simulate_slice,
@@ -200,4 +201,5 @@ def run_walk_forward_backtest(
         equity_curve=all_oos_equity,
         trades=all_oos_trades,
         chart_bars=_downsample_chart_bars(bars[warmup:]),
+        loss_autopsy_summary=_build_loss_autopsy_summary(asset, all_oos_trades, features),
     )

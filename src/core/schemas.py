@@ -290,6 +290,7 @@ class CapitalConfig(BaseModel):
     max_daily_loss_pct: float = Field(2.0, ge=0.5, le=5.0)
     max_trades_per_day: int = Field(3, ge=1, le=10)
     max_leverage: float = Field(20.0, ge=1.0, le=100.0)
+    account_type: Literal["STANDARD", "CENT_NANO"] = "STANDARD"
     allow_micro_lot_override: bool = False  # False = block if 0.01 lot XAU > 2% risk
 
 
@@ -413,3 +414,50 @@ class MultiYearBacktestResponse(BaseModel):
     equity_curve: list[EquityPoint]
     trades: list[TradeRecord]
     chart_bars: list[dict[str, Any]] = Field(default_factory=list)
+    loss_autopsy_summary: dict[str, Any] = Field(default_factory=dict)
+
+
+# ---------------------------------------------------------------------------
+# v5 Automated Stop-Loss Autopsy, Meta-Labeling & 6-Gate Certification Schemas
+# ---------------------------------------------------------------------------
+
+
+class LossAutopsyRecord(BaseModel):
+    trade_id: int
+    asset: Literal["XAU/USD", "BTC/USDT"]
+    setup_name: str
+    exit_reason: str
+    realized_r: float
+    mae_r: float
+    mfe_r: float
+    post_sl_mfe_12bars_r: float
+    failure_bucket: Literal[
+        "WIN_OR_BEP",
+        "SL_WICK_STOPHUNT",
+        "SL_PROFIT_GIVEBACK",
+        "SL_ADVERSE_REGIME",
+        "SL_SPREAD_OR_SHOCK",
+    ]
+    entry_features: dict[str, float] = Field(default_factory=dict)
+    actionable_insight: str
+
+
+class MetaLabelPrediction(BaseModel):
+    primary_side: Literal[1, -1]
+    prob_win: float = Field(..., ge=0.0, le=1.0)
+    decision: Literal["VETO", "HALF_SIZE", "FULL_SIZE", "HIGH_CONVICTION"]
+    size_multiplier: float = Field(..., ge=0.0, le=1.25)
+    model_trained_until_utc: datetime
+    oos_brier_score: float
+
+
+class CertificationReport(BaseModel):
+    asset: str
+    passed_all_gates: bool
+    gate_results: dict[str, bool]
+    oos_profit_factor: float
+    oos_expectancy_r: float
+    stress_2x_cost_pf: float
+    param_perturbation_min_pf: float
+    mc_95th_max_dd_pct: float
+    live_ready_verdict: Literal["CERTIFIED_FOR_LIVE", "NEEDS_CALIBRATION", "REJECTED_OVERFIT"]

@@ -315,9 +315,21 @@ export interface HistoricalChartBar {
   volume: number;
 }
 
+export interface LossAutopsySummary {
+  total_trades: number;
+  total_sl_trades: number;
+  wick_stophunt_pct: number;
+  profit_giveback_pct: number;
+  adverse_regime_pct: number;
+  spread_or_shock_pct: number;
+  p85_winning_mae_r: number;
+  recommendations: string[];
+}
+
 export interface MultiYearBacktestResponse {
   summary: MultiYearBacktestSummary;
   equity_curve: EquityPoint[];
   trades: TradeRecord[];
   chart_bars: HistoricalChartBar[];
+  loss_autopsy_summary?: LossAutopsySummary;
 }

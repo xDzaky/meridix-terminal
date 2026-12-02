@@ -723,6 +723,43 @@ function renderBacktestLab(): void {
     }
   }
 
+  // Render Loss Autopsy & Failure Insights (v5)
+  const autopsyGrid = document.getElementById("lab-autopsy-grid");
+  const autopsyRecs = document.getElementById("lab-autopsy-recs");
+  const autopsyMeta = document.getElementById("lab-autopsy-meta");
+  const autopsy = res.loss_autopsy_summary;
+  if (autopsyGrid && autopsyRecs && autopsy) {
+    autopsyGrid.replaceChildren();
+    autopsyRecs.replaceChildren();
+    if (autopsyMeta) {
+      autopsyMeta.textContent = `${autopsy.total_sl_trades} SL trades analyzed of ${autopsy.total_trades} total`;
+    }
+    const aCells: Array<[string, string]> = [
+      ["Wick Stop-Hunt %", `${autopsy.wick_stophunt_pct.toFixed(1)}%`],
+      ["Profit Giveback %", `${autopsy.profit_giveback_pct.toFixed(1)}%`],
+      ["Adverse Regime %", `${autopsy.adverse_regime_pct.toFixed(1)}%`],
+      ["Spread / Shock %", `${autopsy.spread_or_shock_pct.toFixed(1)}%`],
+      ["85th-Pct Win MAE", `${autopsy.p85_winning_mae_r.toFixed(2)} R`],
+    ];
+    for (const [k, v] of aCells) {
+      const box = document.createElement("div");
+      box.className = "kv-item";
+      const lbl = document.createElement("span");
+      lbl.className = "kv-label";
+      lbl.textContent = k;
+      const val = document.createElement("span");
+      val.className = "kv-val tabular";
+      val.textContent = v;
+      box.append(lbl, val);
+      autopsyGrid.appendChild(box);
+    }
+    for (const rec of autopsy.recommendations) {
+      const li = document.createElement("li");
+      li.textContent = rec;
+      autopsyRecs.appendChild(li);
+    }
+  }
+
   if (eqCanvas) {
     renderEquityCurveChart(eqCanvas, res.equity_curve, s.currency);
   }

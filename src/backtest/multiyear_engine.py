@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import spearmanr
 
+from src.analytics.loss_autopsy import analyze_trade_excursion, summarize_loss_autopsy
 from src.backtest.diagnostics import run_factor_ablation_diagnostics
 from src.backtest.report_metrics import compute_backtest_summary
 from src.core.schemas import (
@@ -433,6 +434,41 @@ def compute_rank_ic(scores: np.ndarray, closes: np.ndarray, horizon: int = 12) -
     return 0.0 if np.isnan(corr) else float(corr)
 
 
+def _build_loss_autopsy_summary(
+    asset: AssetSymbol,
+    trades: list[TradeRecord],
+    features: PrecomputedFeatures,
+) -> dict[str, Any]:
+    if not trades:
+        return summarize_loss_autopsy([])
+    ts_epochs = np.array([b.timestamp_utc.timestamp() for b in features.bars], dtype=np.float64)
+    records = []
+    n = len(features.bars)
+    for t in trades:
+        i_in = int(np.searchsorted(ts_epochs, t.entry_time.timestamp()))
+        i_out = int(np.searchsorted(ts_epochs, t.exit_time.timestamp()))
+        i_in = min(max(0, i_in), n - 1)
+        i_out = min(max(i_in, i_out), n - 1)
+        records.append(
+            analyze_trade_excursion(
+                trade_id=t.trade_id,
+                asset=asset.value,  # type: ignore[arg-type]
+                setup_name=t.regime,
+                side=t.side,
+                exit_reason=t.exit_reason,
+                entry_price=t.entry_price,
+                sl_price=t.sl_price,
+                realized_r=t.r_multiple,
+                highs_during=features.highs[i_in : i_out + 1],
+                lows_during=features.lows[i_in : i_out + 1],
+                highs_post_12=features.highs[i_out + 1 : min(n, i_out + 13)],
+                lows_post_12=features.lows[i_out + 1 : min(n, i_out + 13)],
+                spread_multiple=3.0 if (asset == AssetSymbol.XAUUSD and t.exit_time.hour == 21) else 1.0,
+            )
+        )
+    return summarize_loss_autopsy(records)
+
+
 def _downsample_chart_bars(bars: list[OHLCVBar], max_points: int = 240) -> list[dict[str, Any]]:
     if not bars:
         return []
@@ -520,4 +556,5 @@ class MultiYearBacktestEngine:
             equity_curve=equity_curve,
             trades=trades,
             chart_bars=_downsample_chart_bars(features.bars[warmup:]),
+            loss_autopsy_summary=_build_loss_autopsy_summary(asset, trades, features),
         )

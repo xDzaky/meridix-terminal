@@ -165,7 +165,8 @@ class CapitalSizer:
 
             if units < min_micro_oz:
                 max_allowed_micro_risk = max(2.0, self.config.risk_per_trade_pct)
-                if not self.config.allow_micro_lot_override:
+                use_nano = self.config.allow_micro_lot_override or self.config.account_type == "CENT_NANO"
+                if not use_nano:
                     if min_lot_risk_pct > max_allowed_micro_risk:
                         self.blocked_by_capital_guard += 1
                         return CapitalSizingResult(
