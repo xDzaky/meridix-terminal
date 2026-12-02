@@ -204,3 +204,49 @@ async def test_autopilot_single_cycle_and_notifier_dedupe(tmp_path: Path) -> Non
     assert await notifier.notify_if_actionable(sig) is True
     assert await notifier.notify_if_actionable(sig) is False
     assert await notifier.send_text("Autopilot health check") is True
+
+
+@pytest.mark.asyncio
+async def test_yahoo_feed_parser_and_4h_resample(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    from src.ingestion import yahoo_feed
+
+    sample_timestamps = [int((datetime(2026, 12, 1, 0, 0, tzinfo=UTC) + timedelta(hours=i)).timestamp()) for i in range(12)]
+    payload = {
+        "chart": {
+            "result": [
+                {
+                    "meta": {"regularMarketPrice": 3632.4},
+                    "timestamp": sample_timestamps,
+                    "indicators": {
+                        "quote": [
+                            {
+                                "open": [3620.0 + i for i in range(12)],
+                                "high": [3624.0 + i for i in range(12)],
+                                "low": [3618.0 + i for i in range(12)],
+                                "close": [3622.0 + i for i in range(12)],
+                                "volume": [100.0 for _ in range(12)],
+                            }
+                        ]
+                    },
+                }
+            ]
+        }
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=payload)
+
+    orig_client = httpx.AsyncClient
+
+    def mocked_client(*args: object, **kwargs: object) -> httpx.AsyncClient:
+        kwargs["transport"] = httpx.MockTransport(handler)  # type: ignore[index]
+        return orig_client(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(yahoo_feed.httpx, "AsyncClient", mocked_client)
+    bars_4h = await yahoo_feed.fetch_yahoo_ohlcv(AssetSymbol.XAUUSD, timeframe="4H", limit=10)
+    assert len(bars_4h) == 3
+    assert bars_4h[-1].timeframe == "4H"
+    assert bars_4h[-1].close == 3633.0
+

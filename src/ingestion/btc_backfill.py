@@ -405,6 +405,17 @@ class BTCBackfillClient:
                     return td_bars
             except Exception:
                 pass
+            try:
+                from src.ingestion.yahoo_feed import fetch_yahoo_ohlcv
+
+                yf_bars = await fetch_yahoo_ohlcv(
+                    asset=AssetSymbol.BTCUSDT, timeframe=timeframe, limit=limit
+                )
+                if yf_bars:
+                    self.last_source = "yahoo_btc_live"
+                    return yf_bars
+            except Exception:
+                pass
 
         self.last_source = "deterministic"
         return generate_deterministic_ohlcv(

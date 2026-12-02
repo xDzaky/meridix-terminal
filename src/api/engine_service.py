@@ -52,6 +52,7 @@ from src.ingestion.onchain_btc import (
     compute_btc_onchain_subscores,
 )
 from src.ingestion.xau_stream import XAUStreamClient
+from src.ingestion.yahoo_feed import fetch_yahoo_gold_silver_ratio
 from src.quant.indicators import anchored_vwap, ema, supertrend
 from src.quant.kronos_predictor import KronosPredictor
 from src.quant.orderflow import (
@@ -167,9 +168,11 @@ class SignalIntelligenceService:
                 eff_limit = 12 if (now_utc is None and len(existing) >= 55) else lim
                 bars = await client.fetch_ohlcv_history(timeframe=tf, limit=eff_limit, end_utc=now_utc)
                 is_live = client.last_source != "deterministic"
+                if now_utc is None:
+                    # Always mark attempt timestamp so failed/offline providers wait until next bar boundary
+                    self._last_fetch[key] = ref
                 if is_live:
                     self._live_source[asset] = client.last_source
-                    self._last_fetch[key] = ref
                 if is_live or not existing:
                     await self.store.upsert_bars(bars)
 
@@ -228,6 +231,8 @@ class SignalIntelligenceService:
         latest_btc_oi = btc_exec[-1].open_interest if (btc_exec and btc_exec[-1].open_interest is not None) else 19_000_000_000.0
         annualized_basis_pct = round(float(latest_btc_fr) * 3.0 * 365.0 * 100.0, 2)
         coinbase_prem_bps = round(float(np.clip(onchain_state.etf_5d_zscore * 9.5, -35.0, 45.0)), 1)
+        live_gs_ratio = await fetch_yahoo_gold_silver_ratio() if now_utc is None else None
+        gs_ratio = live_gs_ratio if live_gs_ratio is not None else macro_state.gold_silver_ratio
 
         self._latest_context = MacroOnChainContext(
             timestamp_utc=ref,
@@ -238,7 +243,7 @@ class SignalIntelligenceService:
             fed_funds_rate=round(macro_state.fed_funds_rate, 2),
             yield_curve_10y2y=round(macro_state.yield_curve_10y2y, 3),
             cme_fedwatch_cut_prob_pct=round(macro_state.cme_fedwatch_cut_prob_pct, 1),
-            gold_silver_ratio=round(macro_state.gold_silver_ratio, 2),
+            gold_silver_ratio=round(gs_ratio, 2),
             cpi_yoy=round(macro_state.cpi_yoy, 2),
             core_pce_yoy=round(macro_state.core_pce_yoy, 2),
             breakeven_10y=round(macro_state.breakeven_10y, 2),

@@ -10,6 +10,7 @@ from src.core.ratelimit import TWELVEDATA_LIMITER
 from src.core.redis_bus import RedisStreamBus, ohlcv_stream_key
 from src.core.schemas import AssetSymbol, OHLCVBar
 from src.ingestion.btc_backfill import deduplicate_and_fill_bars, generate_deterministic_ohlcv
+from src.ingestion.yahoo_feed import fetch_yahoo_ohlcv
 
 try:
     from twelvedata import TDClient  # type: ignore[import-not-found]
@@ -103,6 +104,17 @@ class XAUStreamClient:
                             )
                         self.last_source = "twelvedata_live"
                         return deduplicate_and_fill_bars(bars, timeframe)
+            except Exception:
+                pass
+
+        if end_utc is None:
+            try:
+                yf_bars = await fetch_yahoo_ohlcv(
+                    asset=AssetSymbol.XAUUSD, timeframe=timeframe, limit=limit
+                )
+                if yf_bars:
+                    self.last_source = "yahoo_comex_live"
+                    return yf_bars
             except Exception:
                 pass
 
