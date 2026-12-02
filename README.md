@@ -8,6 +8,7 @@ Sistem analisis dan generator sinyal pasar *real-time* lintas aset untuk **Spot 
 
 | Dokumen | Isi & Cakupan |
 | :--- | :--- |
+| **[docs/USER_GUIDE_AND_ROADMAP.md](docs/USER_GUIDE_AND_ROADMAP.md)** | **Panduan lengkap alur user (UI / AFK / Docker), peta semua fitur, daftar seluruh knowledge & 20+ sumber referensi open-source, serta SOP testing & kalibrasi profitabilitas.** |
 | **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** | Arsitektur 6-Layer *event-driven*, alur data *hot/warm/cold path*, skema TimescaleDB & Redis Streams, strategi *fallback* & anti-overwrite `429`, serta isolasi keamanan. |
 | **[docs/QUANT_METHODOLOGY.md](docs/QUANT_METHODOLOGY.md)** | Seluruh rumus matematika faktor (HTF EMA, SuperTrend, RSI/MACD/Divergence, TTM Squeeze, VWAP/VP, CVD/OI/Funding, FRED Net Liquidity, CFTC COT, ETF/MVRV, FinBERT Decay, Kronos), bobot komposit, *Hard Gates*, ATR Sizing, dan HRP/CVaR. |
 | **[docs/API_AND_OPERATIONS.md](docs/API_AND_OPERATIONS.md)** | Referensi lengkap REST API & WebSocket `/ws/signals`, konfigurasi `.env`, panduan menjalankan lokal & Docker Compose, alur eksekusi *Signal-First*, dan notifikasi Telegram. |
@@ -22,8 +23,8 @@ Sistem analisis dan generator sinyal pasar *real-time* lintas aset untuk **Spot 
 ```mermaid
 flowchart LR
     subgraph L1["Layer 1: Data Ingestion"]
-        XAU["XAU/USD Feed\n(TwelveData)"]
-        BTC["BTC/USDT Feed\n(OKX / ccxt / cryptofeed)"]
+        XAU["XAU/USD Feed\n(TwelveData / Yahoo GC=F)"]
+        BTC["BTC/USDT Feed\n(ccxt / OKX / Yahoo BTC-USD)"]
         MACRO["FRED / ALFRED\n(DFII10, DXY, Net Liquidity)"]
         COT["CFTC COT & On-Chain\n(ETF Flows, MVRV, Netflow)"]
         NEWS["RSS News & Macro Calendar\n(FOMC, CPI, PCE, NFP)"]
@@ -85,13 +86,13 @@ rt-market/
 ├── migrations/                # 001_init_timescaledb.{up,down}.sql
 ├── vendor/kronos/             # Adapter tokenizer & forecaster K-line Kronos (L=256 -> H=12)
 ├── src/
-│   ├── core/                  # schemas.py (Pydantic v2), config.py, redis_bus.py, db.py
-│   ├── ingestion/             # xau_stream, btc_stream, btc_backfill, macro_fred, cot_cftc, onchain_btc, news_calendar
-│   ├── quant/                 # indicators, orderflow, sentiment_finbert, kronos_predictor, signal_scorer
+│   ├── core/                  # schemas.py, config.py, ratelimit.py, feed_guard.py, redis_bus.py, db.py
+│   ├── ingestion/             # xau_stream, btc_stream, btc_backfill, yahoo_feed, macro_fred, cot_cftc, onchain_btc, news_calendar
+│   ├── quant/                 # indicators, levels, smc, orderflow, sentiment_finbert, kronos_predictor, timemachine, signal_scorer
 │   ├── agents/                # graph.py (Bull/Bear Debate), prompts.py, tools.py (sandboxed reader)
-│   ├── risk/                  # position_sizer.py (ATR ladder), portfolio_skfolio.py (HRP & CVaR)
-│   ├── backtest/              # nautilus_runner.py (causal bar-by-bar backtest + RankIC)
-│   └── api/                   # main.py (FastAPI + WS), engine_service.py, worker.py, notifier_telegram.py
+│   ├── risk/                  # position_sizer.py (ATR ladder), portfolio_skfolio.py (HRP & CVaR), firewall.py
+│   ├── backtest/              # nautilus_runner.py (causal bar-by-bar backtest), diagnostics.py (RankIC ablation)
+│   └── api/                   # main.py (FastAPI + WS), engine_service.py, autopilot.py (AFK), worker.py, notifier_telegram.py
 ├── dashboard/                 # TypeScript + CSS Design Tokens UI + build/lint/typecheck/test scripts
 ├── tests/                     # test_indicators, test_signal_scorer, test_no_lookahead, test_api_and_e2e
 ├── docker-compose.yml         # Redis 7 + TimescaleDB + API + Worker + Dashboard
