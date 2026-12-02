@@ -19,7 +19,7 @@ const labTs = readFileSync(join(srcDir, "backtest_lab.ts"), "utf-8")
   .replace(/^export function /gm, "function ");
 const appTs = readFileSync(join(srcDir, "app.ts"), "utf-8")
   .replace(/^import \{ renderCandlestickChart \}.*$/gm, "")
-  .replace(/^import \{ renderEquityCurveChart, renderHistoricalReplayChart \}.*$/gm, "")
+  .replace(/^import \{ renderAutopsyScatterChart, renderEquityCurveChart, renderHistoricalReplayChart \}.*$/gm, "")
   .replace(/^import type [\s\S]*?from "\.\/types\.ts";$/gm, "");
 
 const combinedTs = `${chartTs}\n\n${labTs}\n\n${appTs}`;

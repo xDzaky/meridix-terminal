@@ -296,16 +296,16 @@ class CapitalConfig(BaseModel):
 
 class BEPConfig(BaseModel):
     enabled: bool = True
-    trigger_r_multiple: float = Field(1.0, ge=0.5, le=3.0)
-    ranging_trigger_r_multiple: float = Field(0.8, ge=0.4, le=2.5)
-    partial_close_tp1_pct: float = Field(0.40, ge=0.0, le=0.8)
-    partial_close_tp2_pct: float = Field(0.40, ge=0.0, le=0.8)
-    tp2_r_multiple: float = Field(2.2, ge=1.2, le=5.0)
-    ranging_tp2_r_multiple: float = Field(2.0, ge=1.0, le=4.0)
+    trigger_r_multiple: float = Field(1.5, ge=0.5, le=3.0)       # v7 Delayed BEP (+1.5R)
+    ranging_trigger_r_multiple: float = Field(1.2, ge=0.4, le=2.5)
+    partial_close_tp1_pct: float = Field(0.20, ge=0.0, le=0.8)   # v7 20% TP1
+    partial_close_tp2_pct: float = Field(0.40, ge=0.0, le=0.8)   # v7 40% TP2 (40% Runner)
+    tp2_r_multiple: float = Field(3.0, ge=1.2, le=5.0)
+    ranging_tp2_r_multiple: float = Field(2.2, ge=1.0, le=4.0)
     bep_atr_buffer: float = Field(0.10, ge=0.0, le=0.5)
     trailing_enabled: bool = True
-    trailing_atr_mult: float = Field(2.0, ge=0.8, le=4.0)
-    time_stop_bars: int = Field(16, ge=4, le=120)
+    trailing_atr_mult: float = Field(2.5, ge=0.8, le=4.0)
+    time_stop_bars: int = Field(28, ge=4, le=120)
 
 
 class MultiYearBacktestRequest(BaseModel):

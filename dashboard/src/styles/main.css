@@ -677,6 +677,77 @@ body {
   background-color: var(--signal-neutral-bg);
 }
 
+/* Dark native inputs & selects (BUG-07 Fix: zero white native inputs) */
+.input-control {
+  color-scheme: dark;
+  background-color: var(--bg-elevated);
+  color: var(--ink-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-xs);
+  min-height: 36px;
+}
+
+.input-control option {
+  background-color: var(--bg-surface);
+  color: var(--ink-primary);
+}
+
+/* 4-Tab Institutional Navigation Bar (v7) */
+.main-nav-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  background-color: var(--bg-canvas);
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: var(--space-3);
+}
+
+.nav-tab-btn {
+  appearance: none;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  color: var(--ink-secondary);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  cursor: pointer;
+  min-height: 38px;
+}
+
+.nav-tab-btn:hover {
+  color: var(--ink-primary);
+  border-color: var(--accent-blue);
+}
+
+.nav-tab-btn[aria-selected="true"] {
+  background-color: var(--bg-elevated);
+  color: var(--accent-blue);
+  border-color: var(--accent-blue);
+}
+
+.tab-panel[hidden] {
+  display: none;
+}
+
+.ledger-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+
+.ledger-filter-btn[aria-pressed="true"] {
+  border-color: var(--accent-blue);
+  color: var(--accent-blue);
+}
+
 /* Breakpoint: 768px (Tablet 2-column grid) */
 @media (min-width: 768px) {
   .app-shell {

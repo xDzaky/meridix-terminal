@@ -118,7 +118,24 @@
         <span id="feed-warning-text"></span>
       </div>
 
-      <main id="signal-workspace" class="workspace-grid">
+      <!-- Sticky 4-Tab Institutional Navigation (v7) -->
+      <nav class="main-nav-tabs" role="tablist" aria-label="Workspace Sections">
+        <button type="button" role="tab" class="nav-tab-btn" id="nav-tab-live" data-view="live" aria-selected="true" aria-controls="view-live">
+          1. Live Terminal
+        </button>
+        <button type="button" role="tab" class="nav-tab-btn" id="nav-tab-lab" data-view="lab" aria-selected="false" aria-controls="view-lab">
+          2. Backtest &amp; Capital Lab
+        </button>
+        <button type="button" role="tab" class="nav-tab-btn" id="nav-tab-autopsy" data-view="autopsy" aria-selected="false" aria-controls="view-autopsy">
+          3. Loss Autopsy &amp; Meta-ML
+        </button>
+        <button type="button" role="tab" class="nav-tab-btn" id="nav-tab-ops" data-view="ops" aria-selected="false" aria-controls="view-ops">
+          4. Macro, News &amp; 24/7 Ops
+        </button>
+      </nav>
+
+      <!-- TAB 1: Live Terminal -->
+      <main id="view-live" class="workspace-grid tab-panel" role="tabpanel" aria-labelledby="nav-tab-live">
         <!-- Panel 1: Signal Verdict & 6-Factor Breakdown -->
         <section class="panel col-desk-4" aria-labelledby="heading-verdict">
           <div class="panel-header">
@@ -216,75 +233,15 @@
             </div>
           </div>
         </section>
+      </main>
 
-        <!-- Panel 5: Macro FRED, CFTC COT & On-Chain Snapshot -->
-        <section class="panel col-desk-6" aria-labelledby="heading-macro">
-          <div class="panel-header">
-            <h2 id="heading-macro" class="panel-title">Macro FRED, CFTC COT &amp; On-Chain</h2>
-            <span class="panel-meta tabular">Point-in-Time ALFRED</span>
-          </div>
-          <div id="macro-context-grid" class="kv-grid"></div>
-        </section>
-
-        <!-- Panel 6: FinBERT Decayed News Feed -->
-        <section class="panel col-desk-6" aria-labelledby="heading-news">
-          <div class="panel-header">
-            <h2 id="heading-news" class="panel-title">Real-Time FinBERT Scored Headlines</h2>
-            <span class="panel-meta tabular">λ = 6h Decay</span>
-          </div>
-          <ul id="news-feed-list" class="feed-list"></ul>
-        </section>
-
-        <!-- Panel 7: 48h High-Impact Macro Blackout Schedule -->
-        <section class="panel col-desk-6" aria-labelledby="heading-calendar">
-          <div class="panel-header">
-            <h2 id="heading-calendar" class="panel-title">48h Macro Event Blackout Windows</h2>
-            <span class="panel-meta tabular">USD High Impact</span>
-          </div>
-          <div class="data-table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th scope="col">Event</th>
-                  <th scope="col">Scheduled (UTC)</th>
-                  <th scope="col">Blackout Gate</th>
-                </tr>
-              </thead>
-              <tbody id="calendar-table-body"></tbody>
-            </table>
-          </div>
-        </section>
-
-        <!-- Panel 8: Deterministic Backtest Tearsheet -->
-        <section class="panel col-desk-6" aria-labelledby="heading-backtest">
-          <div class="panel-header">
-            <h2 id="heading-backtest" class="panel-title">Deterministic Backtest Tearsheet</h2>
-            <span class="panel-meta tabular">Zero Look-Ahead Verified</span>
-          </div>
-          <div class="data-table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th scope="col">Asset</th>
-                  <th scope="col">Sharpe</th>
-                  <th scope="col">Sortino</th>
-                  <th scope="col">Max DD</th>
-                  <th scope="col">Win Rate</th>
-                  <th scope="col">PF</th>
-                  <th scope="col">RankIC</th>
-                </tr>
-              </thead>
-              <tbody id="backtest-table-body"></tbody>
-            </table>
-          </div>
-        </section>
-
-        <!-- Panel 9: Capital & Multi-Year Backtest Lab (v3) -->
+      <!-- TAB 2: Backtest & Capital Lab (Unified — Duplicate Tearsheet Removed) -->
+      <section id="view-lab" class="workspace-grid tab-panel" role="tabpanel" aria-labelledby="nav-tab-lab" hidden>
         <section class="panel col-desk-12 span-tablet-2" aria-labelledby="heading-backtest-lab">
           <div class="panel-header">
             <div>
               <h2 id="heading-backtest-lab" class="panel-title">Capital &amp; Multi-Year Backtest Lab (2020–2026)</h2>
-              <span id="lab-data-source-meta" class="panel-meta tabular">True BEP • Partial TP • Walk-Forward 12m IS / 3m OOS</span>
+              <span id="lab-data-source-meta" class="panel-meta tabular">Delayed BEP (+1.5R) • 20/40/40 Split • Pyramiding • Walk-Forward</span>
             </div>
             <div class="lab-preset-row" role="group" aria-label="Multi-Year Date Presets">
               <button type="button" class="btn-action lab-preset-btn" data-range="1Y">1Y</button>
@@ -307,8 +264,8 @@
               <label for="lab-tf-select">Timeframe Mode</label>
               <select id="lab-tf-select" class="input-control">
                 <option value="15m">15m (Intraday Sniper)</option>
-                <option value="1h" selected>1H (Multi-Day Swing)</option>
-                <option value="4h">4H (Macro Structure)</option>
+                <option value="1h">1H (Multi-Day Swing)</option>
+                <option value="4h" selected>4H (Macro Structure)</option>
               </select>
             </div>
 
@@ -355,7 +312,7 @@
 
             <div class="control-group">
               <label for="lab-start-input">Start Date</label>
-              <input id="lab-start-input" type="date" class="input-control tabular" value="2020-01-01" />
+              <input id="lab-start-input" type="date" class="input-control tabular" value="2021-12-01" />
             </div>
 
             <div class="control-group">
@@ -364,23 +321,14 @@
             </div>
 
             <div class="lab-toggle-row">
-              <label class="lab-checkbox"><input id="lab-bep-toggle" type="checkbox" checked /> True BEP + Partial TP</label>
+              <label class="lab-checkbox"><input id="lab-bep-toggle" type="checkbox" checked /> Delayed BEP (+1.5R) + 40% Runner</label>
               <label class="lab-checkbox"><input id="lab-wfa-toggle" type="checkbox" checked /> Walk-Forward (12m/3m)</label>
-              <label class="lab-checkbox"><input id="lab-nano-toggle" type="checkbox" checked /> XAU Nano-Lot (Cent Acct)</label>
+              <label class="lab-checkbox"><input id="lab-nano-toggle" type="checkbox" checked /> XAU Cent/Nano-Lot</label>
               <button type="submit" id="lab-run-btn" class="btn-action">Run Multi-Year Backtest</button>
             </div>
           </form>
 
           <div id="lab-kpi-grid" class="lab-kpi-grid" aria-live="polite"></div>
-
-          <div class="lab-autopsy-card">
-            <div class="panel-header">
-              <h3 class="panel-title">Loss Autopsy &amp; Failure Insights (MAE / MFE / Post-SL)</h3>
-              <span id="lab-autopsy-meta" class="panel-meta tabular">4-Bucket SL Taxonomy</span>
-            </div>
-            <div id="lab-autopsy-grid" class="lab-kpi-grid"></div>
-            <ul id="lab-autopsy-recs" class="thesis-list"></ul>
-          </div>
 
           <div class="lab-charts-grid">
             <div class="lab-chart-card">
@@ -395,7 +343,7 @@
 
             <div class="lab-chart-card">
               <div class="panel-header">
-                <h3 class="panel-title">Historical Replay (Entry / SL / BEP / TP)</h3>
+                <h3 class="panel-title">Historical Replay (Right-Axis Entry/SL/BEP/TP)</h3>
                 <span id="lab-replay-meta" class="panel-meta tabular">Click any trade row below</span>
               </div>
               <div class="chart-wrapper lab-chart-box">
@@ -406,7 +354,7 @@
 
           <div class="lab-tables-grid">
             <div>
-              <h3 class="panel-title lab-subhead">Yearly Performance Breakdown (2020–2026)</h3>
+              <h3 class="panel-title lab-subhead">Yearly Performance Breakdown</h3>
               <div class="data-table-wrap">
                 <table class="data-table">
                   <thead>
@@ -427,7 +375,15 @@
             </div>
 
             <div>
-              <h3 class="panel-title lab-subhead">Trade Ledger (Click Row to Highlight on Chart)</h3>
+              <h3 class="panel-title lab-subhead">Filterable Trade Ledger (Click Row to Highlight)</h3>
+              <div class="ledger-filter-row" role="group" aria-label="Trade Ledger Filters">
+                <button type="button" class="btn-action ledger-filter-btn" data-filter="ALL" aria-pressed="true">ALL</button>
+                <button type="button" class="btn-action ledger-filter-btn" data-filter="WIN" aria-pressed="false">WIN</button>
+                <button type="button" class="btn-action ledger-filter-btn" data-filter="BEP" aria-pressed="false">BEP</button>
+                <button type="button" class="btn-action ledger-filter-btn" data-filter="SL" aria-pressed="false">SL</button>
+                <button type="button" class="btn-action ledger-filter-btn" data-filter="LONG" aria-pressed="false">LONG</button>
+                <button type="button" class="btn-action ledger-filter-btn" data-filter="SHORT" aria-pressed="false">SHORT</button>
+              </div>
               <div class="data-table-wrap lab-ledger-scroll">
                 <table class="data-table">
                   <thead>
@@ -447,7 +403,76 @@
             </div>
           </div>
         </section>
-      </main>
+      </section>
+
+      <!-- TAB 3: Loss Autopsy & Meta-ML -->
+      <section id="view-autopsy" class="workspace-grid tab-panel" role="tabpanel" aria-labelledby="nav-tab-autopsy" hidden>
+        <section class="panel col-desk-6" aria-labelledby="heading-autopsy">
+          <div class="panel-header">
+            <h2 id="heading-autopsy" class="panel-title">Loss Autopsy &amp; 4-Bucket SL Taxonomy</h2>
+            <span id="lab-autopsy-meta" class="panel-meta tabular">MAE / MFE / Post-SL Counterfactual</span>
+          </div>
+          <div id="lab-autopsy-grid" class="lab-kpi-grid"></div>
+          <h3 class="panel-title lab-subhead">Actionable Calibration Insights</h3>
+          <ul id="lab-autopsy-recs" class="thesis-list"></ul>
+        </section>
+
+        <section class="panel col-desk-6" aria-labelledby="heading-scatter">
+          <div class="panel-header">
+            <h2 id="heading-scatter" class="panel-title">MAE vs. MFE Excursion Scatter Plot</h2>
+            <span class="panel-meta tabular">Green = Win/BEP • Amber = Giveback • Red = SL</span>
+          </div>
+          <div class="chart-wrapper lab-chart-box">
+            <canvas id="lab-autopsy-scatter-canvas" role="img" aria-label="Scatter plot comparing Maximum Adverse Excursion against Maximum Favorable Excursion"></canvas>
+          </div>
+        </section>
+      </section>
+
+      <!-- TAB 4: Macro, News & 24/7 Ops -->
+      <section id="view-ops" class="workspace-grid tab-panel" role="tabpanel" aria-labelledby="nav-tab-ops" hidden>
+        <section class="panel col-desk-6" aria-labelledby="heading-macro">
+          <div class="panel-header">
+            <h2 id="heading-macro" class="panel-title">Macro FRED, CFTC COT &amp; On-Chain</h2>
+            <span class="panel-meta tabular">Point-in-Time ALFRED</span>
+          </div>
+          <div id="macro-context-grid" class="kv-grid"></div>
+        </section>
+
+        <section class="panel col-desk-6" aria-labelledby="heading-news">
+          <div class="panel-header">
+            <h2 id="heading-news" class="panel-title">Filtered Real-Time FinBERT Headlines</h2>
+            <span class="panel-meta tabular">Strict XAU/BTC Regex • λ = 6h</span>
+          </div>
+          <ul id="news-feed-list" class="feed-list"></ul>
+        </section>
+
+        <section class="panel col-desk-6" aria-labelledby="heading-calendar">
+          <div class="panel-header">
+            <h2 id="heading-calendar" class="panel-title">48h Macro Event Blackout Windows</h2>
+            <span class="panel-meta tabular">USD High Impact</span>
+          </div>
+          <div class="data-table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Event</th>
+                  <th scope="col">Scheduled (UTC)</th>
+                  <th scope="col">Blackout Gate</th>
+                </tr>
+              </thead>
+              <tbody id="calendar-table-body"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel col-desk-6" aria-labelledby="heading-ops">
+          <div class="panel-header">
+            <h2 id="heading-ops" class="panel-title">24/7 Autonomous Daemon &amp; Real-Money Guard</h2>
+            <span id="ops-mode-pill" class="pill tabular">PAPER MODE</span>
+          </div>
+          <div id="ops-status-grid" class="kv-grid"></div>
+        </section>
+      </section>
     </div>
 
     <script type="module" src="/assets/app.js"></script>

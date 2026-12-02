@@ -110,15 +110,20 @@ def compute_backtest_summary(
 
     all_years = sorted(set(trades_by_year.keys()) | set(eq_by_year.keys()))
     yearly_breakdown: dict[str, dict[str, Any]] = {}
+    prev_year_end_eq = initial_balance_usd
     for yr in all_years:
         y_trades = trades_by_year.get(yr, [])
         y_eq = eq_by_year.get(yr, [])
-        y_start = y_eq[0].equity_usd if y_eq else initial_balance_usd
-        y_end = y_eq[-1].equity_usd if y_eq else y_start
-        y_ret_pct = ((y_end - y_start) / max(y_start, 1e-6)) * 100.0
+        # BUG-04 Fix: Always measure yearly return against prior year's ending equity (never mid-year point)
+        y_base = prev_year_end_eq
+        y_pnl_usd = sum(t.net_pnl_usd for t in y_trades)
+        y_pnl_idr = sum(t.net_pnl_idr for t in y_trades)
+        y_end = y_base + y_pnl_usd
+        y_ret_pct = (y_pnl_usd / max(y_base, 1e-6)) * 100.0
+        prev_year_end_eq = max(1.0, y_end)
 
         # Intra-year Max DD
-        y_peak = y_start
+        y_peak = y_base
         y_max_dd = 0.0
         for pt in y_eq:
             y_peak = max(y_peak, pt.equity_usd)
@@ -127,8 +132,6 @@ def compute_backtest_summary(
 
         y_wins = sum(1 for t in y_trades if t.net_pnl_usd > 0.0)
         y_bep = sum(1 for t in y_trades if t.bep_triggered)
-        y_pnl_idr = sum(t.net_pnl_idr for t in y_trades)
-        y_pnl_usd = sum(t.net_pnl_usd for t in y_trades)
         y_gross_w = sum(t.net_pnl_usd for t in y_trades if t.net_pnl_usd > 0.0)
         y_gross_l = abs(sum(t.net_pnl_usd for t in y_trades if t.net_pnl_usd < 0.0))
         y_pf = (y_gross_w / y_gross_l) if y_gross_l > 1e-6 else (3.0 if y_gross_w > 0 else 0.0)

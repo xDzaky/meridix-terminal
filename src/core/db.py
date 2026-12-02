@@ -225,30 +225,21 @@ class TimeSeriesStore:
                 funding_rate = excluded.funding_rate,
                 is_closed = excluded.is_closed
         """
-        rows = [
-            (
-                _iso_utc(b.timestamp_utc),
-                b.asset.value,
-                b.timeframe,
-                b.open,
-                b.high,
-                b.low,
-                b.close,
-                b.volume,
-                b.taker_buy_volume,
-                b.taker_sell_volume,
-                b.open_interest,
-                b.funding_rate,
-                1 if b.is_closed else 0,
-            )
-            for b in bars
-        ]
         async with self._lock:
-            # Auto-purge stale synthetic bars if a canonical live series arrives with >12% regime discontinuity
-            if len(bars) >= 10:
-                asset_val = bars[0].asset.value
-                tf_val = bars[0].timeframe
-                incoming_med = sorted(b.close for b in bars)[len(bars) // 2]
+            # BUG-01 Single-Bar Outlier Jump Guard (> 15% single-bar discontinuity) & Stale Purge
+            cleaned_bars: list[OHLCVBar] = []
+            for b in bars:
+                if cleaned_bars and abs(b.close / max(cleaned_bars[-1].close, 1e-6) - 1.0) > 0.15:
+                    # Drop corrupted cross-source splice outlier
+                    continue
+                cleaned_bars.append(b)
+            if not cleaned_bars:
+                return 0
+
+            if len(cleaned_bars) >= 10:
+                asset_val = cleaned_bars[0].asset.value
+                tf_val = cleaned_bars[0].timeframe
+                incoming_med = sorted(b.close for b in cleaned_bars)[len(cleaned_bars) // 2]
                 cur = self._sqlite_conn.execute(
                     "SELECT close FROM ohlcv_bars WHERE asset = ? AND timeframe = ? ORDER BY timestamp_utc DESC LIMIT 20",
                     (asset_val, tf_val),
@@ -261,9 +252,27 @@ class TimeSeriesStore:
                             "DELETE FROM ohlcv_bars WHERE asset = ? AND timeframe = ?",
                             (asset_val, tf_val),
                         )
-            self._sqlite_conn.executemany(sql, rows)
+            clean_rows = [
+                (
+                    _iso_utc(b.timestamp_utc),
+                    b.asset.value,
+                    b.timeframe,
+                    b.open,
+                    b.high,
+                    b.low,
+                    b.close,
+                    b.volume,
+                    b.taker_buy_volume,
+                    b.taker_sell_volume,
+                    b.open_interest,
+                    b.funding_rate,
+                    1 if b.is_closed else 0,
+                )
+                for b in cleaned_bars
+            ]
+            self._sqlite_conn.executemany(sql, clean_rows)
             self._sqlite_conn.commit()
-        return len(rows)
+        return len(clean_rows)
 
     async def get_bars(
         self,

@@ -39,6 +39,8 @@ from src.execution.capital_sizer import CapitalSizer
 from src.execution.position_manager import ManagedPosition, PositionManager
 from src.quant.indicators import atr, ema, macd, rsi, supertrend
 from src.quant.levels import adx
+from src.quant.quant_alpha_v4 import load_fred_macro_pit
+from src.quant.regime import chandelier_exit, kaufman_efficiency_ratio
 
 
 @dataclass
@@ -53,6 +55,11 @@ class PrecomputedFeatures:
     st_line: np.ndarray
     st_dir: np.ndarray
     htf_bias: np.ndarray
+    macro_pit: np.ndarray
+    secular_bull_1d: np.ndarray
+    ker_20: np.ndarray
+    ce_long: np.ndarray
+    ce_short: np.ndarray
     regimes: list[MarketRegime]
     composite_scores: np.ndarray
     factor_scores: dict[str, np.ndarray]
@@ -135,10 +142,27 @@ def precompute_features(df: pd.DataFrame, asset: AssetSymbol, timeframe: str) ->
     _, _, macd_hist = macd(closes, 12, 26, 9)
     vol_sma20 = _sma_causal(volumes, 20)
 
-    # Strictly causal HTF directional bias (1D + 4H)
+    # Strictly causal HTF directional bias (1D + 4H) + Point-in-Time FRED Macro + Secular Bull Guard
     bias_1d = _align_htf_bias_causal(df, "1D")
     bias_4h = _align_htf_bias_causal(df, "4h")
     htf_bias = np.clip(0.60 * bias_1d + 0.40 * bias_4h, -1.0, 1.0)
+    macro_pit = load_fred_macro_pit(df["timestamp_utc"], asset)
+    ker_20 = kaufman_efficiency_ratio(closes, 20)
+    ce_long, ce_short = chandelier_exit(highs, lows, closes, period=22, multiplier=3.0)
+
+    # Causal 1D Secular Bull Flag (1D Close > EMA50 > EMA200 and rising EMA50 slope)
+    work_1d = df.set_index("timestamp_utc").resample("1D", label="left", closed="left").agg({"close": "last"}).dropna()
+    if len(work_1d) >= 25:
+        c1d = work_1d["close"].to_numpy(dtype=np.float64)
+        e50_1d = ema(c1d, 50)
+        e200_1d = ema(c1d, 200)
+        slope_1d = np.zeros(len(c1d), dtype=np.float64)
+        slope_1d[15:] = e50_1d[15:] - e50_1d[:-15]
+        sec_bull_raw = ((c1d > e50_1d) & (e50_1d > e200_1d) & (slope_1d > 0.0)).astype(np.float64)
+        sec_bull_s = pd.Series(sec_bull_raw, index=work_1d.index).shift(1).fillna(0.0)
+        secular_bull_1d = sec_bull_s.reindex(pd.DatetimeIndex(df["timestamp_utc"]), method="ffill").fillna(0.0).to_numpy(dtype=np.float64)
+    else:
+        secular_bull_1d = np.zeros(n, dtype=np.float64)
 
     # Rolling 10-bar Donchian BOS (strictly using prior bars [i-10 : i])
     ltf_bos_dir = np.zeros(n, dtype=np.int32)
@@ -245,6 +269,11 @@ def precompute_features(df: pd.DataFrame, asset: AssetSymbol, timeframe: str) ->
         st_line=st_line,
         st_dir=st_dir,
         htf_bias=htf_bias,
+        macro_pit=macro_pit,
+        secular_bull_1d=secular_bull_1d,
+        ker_20=ker_20,
+        ce_long=ce_long,
+        ce_short=ce_short,
         regimes=regimes,
         composite_scores=composite,
         factor_scores={
@@ -284,17 +313,38 @@ def simulate_slice(
 
         # 1. Step active position first
         if active_pos is not None:
-            ltf_bos_aligned = (
-                (active_pos.side == "LONG" and features.ltf_bos_dir[i] == 1)
-                or (active_pos.side == "SHORT" and features.ltf_bos_dir[i] == -1)
+            # PRD v7 BUG-02 Fix: Only trigger BEP on delayed +1.5R (do NOT prematurely arm BEP on noisy LTF BOS!)
+            trail_lvl = (
+                float(features.ce_long[i] if active_pos.side == "LONG" else features.ce_short[i])
+                if asset == AssetSymbol.BTCUSDT
+                else cur_st
             )
             closed = pos_mgr.step_bar(
                 active_pos,
                 bar=bar,
                 atr_14=cur_atr,
-                supertrend_line=cur_st,
-                ltf_bos_aligned=ltf_bos_aligned,
+                supertrend_line=trail_lvl,
+                ltf_bos_aligned=False,
             )
+            # PRD v7 Section 3.2: Risk-Free Trend Pyramiding (+0.5x add-on once core is BEP_ARMED & trend continues)
+            if (
+                not closed
+                and active_pos.bep_triggered
+                and active_pos.remaining_units > 0.0
+                and "PYRAMID_ADDED" not in active_pos.events
+                and active_pos.max_favorable_r >= 1.8
+            ):
+                aligned_pyr = (
+                    (active_pos.side == "LONG" and features.composite_scores[i] >= entry_threshold and features.htf_bias[i] >= 0.25)
+                    or (active_pos.side == "SHORT" and features.composite_scores[i] <= -entry_threshold and features.htf_bias[i] <= -0.25)
+                )
+                if aligned_pyr:
+                    add_u = active_pos.initial_units * 0.50
+                    tot_u = active_pos.remaining_units + add_u
+                    active_pos.entry_price = round((active_pos.entry_price * active_pos.remaining_units + bar.close * add_u) / tot_u, 2)
+                    active_pos.remaining_units = tot_u
+                    active_pos.realized_fees_usd += bar.close * add_u * active_pos.fee_rate_per_side
+                    active_pos.events.append("PYRAMID_ADDED")
             if closed:
                 net_pnl_usd = (
                     active_pos.realized_gross_usd
@@ -325,25 +375,31 @@ def simulate_slice(
                     htf = float(features.htf_bias[i])
                     regime = features.regimes[i]
 
-                    # Tahap 2 & 3: HTF Directional Bias + Regime Confluence Filter
-                    # BTC is prone to ranging fakeouts (PRD 2.1): require ADX >= 20 for BTC entries
-                    if asset == AssetSymbol.BTCUSDT and features.adx_14[i] < 20.0:
+                    # Tahap 2 & 3: HTF Directional Bias + KER Chop Filter (BTC) + Secular Bull Guard (XAU)
+                    if asset == AssetSymbol.BTCUSDT and (features.adx_14[i] < 20.0 or features.ker_20[i] < 0.22):
                         continue
                     req_thresh = entry_threshold + (0.14 if regime == MarketRegime.RANGING else 0.0)
                     side: str | None = None
                     regime_risk_mult = 1.0
                     if score >= req_thresh and htf >= 0.25 and features.st_dir[i] >= 0:
                         side = "LONG"
+                        if asset == AssetSymbol.XAUUSD and features.secular_bull_1d[i] > 0.5:
+                            regime_risk_mult = 1.15
                     elif score <= -req_thresh and htf <= -0.25 and features.st_dir[i] <= 0:
-                        side = "SHORT"
+                        # PRD v7 BUG-03 Fix: Secular Bull Counter-Trend SHORT Guard on XAU/USD
+                        if asset == AssetSymbol.XAUUSD and features.secular_bull_1d[i] > 0.5 and features.macro_pit[i] > -0.25:
+                            side = None
+                        else:
+                            side = "SHORT"
                     elif (
                         regime == MarketRegime.TRENDING
                         and abs(score) >= req_thresh + 0.16
                         and abs(htf) < 0.25
                     ):
-                        # Transitional HTF: allow only in trending expansion with 50% size
-                        side = "LONG" if score > 0 else "SHORT"
-                        regime_risk_mult = 0.50
+                        cand_s = "LONG" if score > 0 else "SHORT"
+                        if not (asset == AssetSymbol.XAUUSD and cand_s == "SHORT" and features.secular_bull_1d[i] > 0.5):
+                            side = cand_s
+                            regime_risk_mult = 0.50
 
                     if side is not None:
                         sl_mult = base_sl_mult * (1.30 if regime == MarketRegime.HIGH_VOL else 1.0)
@@ -466,7 +522,18 @@ def _build_loss_autopsy_summary(
                 spread_multiple=3.0 if (asset == AssetSymbol.XAUUSD and t.exit_time.hour == 21) else 1.0,
             )
         )
-    return summarize_loss_autopsy(records)
+    summary = summarize_loss_autopsy(records)
+    summary["scatter_points"] = [
+        {
+            "trade_id": r.trade_id,
+            "mae_r": r.mae_r,
+            "mfe_r": r.mfe_r,
+            "realized_r": r.realized_r,
+            "bucket": r.failure_bucket,
+        }
+        for r in records[-150:]
+    ]
+    return summary
 
 
 def _downsample_chart_bars(bars: list[OHLCVBar], max_points: int = 240) -> list[dict[str, Any]]:

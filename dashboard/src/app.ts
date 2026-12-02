@@ -1,5 +1,5 @@
 import { renderCandlestickChart } from "./chart.ts";
-import { renderEquityCurveChart, renderHistoricalReplayChart } from "./backtest_lab.ts";
+import { renderAutopsyScatterChart, renderEquityCurveChart, renderHistoricalReplayChart } from "./backtest_lab.ts";
 import type {
   AssetSymbol,
   BacktestSummary,
@@ -27,6 +27,8 @@ interface AppState {
   backtests: Partial<Record<AssetSymbol, BacktestSummary>>;
   labResult: MultiYearBacktestResponse | null;
   selectedLabTrade: TradeRecord | null;
+  ledgerFilter: "ALL" | "WIN" | "BEP" | "SL" | "LONG" | "SHORT";
+  activeView: "live" | "lab" | "autopsy" | "ops";
 }
 
 const FACTOR_WEIGHTS: Record<AssetSymbol, Record<string, number>> = {
@@ -75,6 +77,8 @@ const state: AppState = {
   backtests: {},
   labResult: null,
   selectedLabTrade: null,
+  ledgerFilter: "ALL",
+  activeView: "live",
 };
 
 let isEvaluating = false;
@@ -338,6 +342,11 @@ function renderSignalVerdict(sig: CompositeSignal): void {
   setKv("kv-htf-bias", formatSigned(sig.htf_bias, 2));
   setKv("kv-session", sig.session_tag.replaceAll("_", " "));
   setKv("kv-timeframe", sig.timeframe);
+  const headerTfSelect = document.getElementById("timeframe-select") as HTMLSelectElement | null;
+  if (headerTfSelect && headerTfSelect.value !== sig.timeframe) {
+    headerTfSelect.value = sig.timeframe;
+    state.timeframe = sig.timeframe;
+  }
   setKv("kv-updated", sig.timestamp_utc.slice(11, 19) + " UTC");
 
   const container = document.getElementById("factor-bars-container");
@@ -758,6 +767,10 @@ function renderBacktestLab(): void {
       li.textContent = rec;
       autopsyRecs.appendChild(li);
     }
+    const scatterCanvas = document.getElementById("lab-autopsy-scatter-canvas") as HTMLCanvasElement | null;
+    if (scatterCanvas) {
+      renderAutopsyScatterChart(scatterCanvas, autopsy.scatter_points ?? []);
+    }
   }
 
   if (eqCanvas) {
@@ -800,7 +813,15 @@ function renderBacktestLab(): void {
 
   if (tradesBody) {
     tradesBody.replaceChildren();
-    const recentTrades = res.trades.slice(-60).reverse();
+    const filtered = res.trades.filter((t) => {
+      if (state.ledgerFilter === "WIN") return t.net_pnl_usd > 0;
+      if (state.ledgerFilter === "BEP") return t.bep_triggered || t.exit_reason === "BEP";
+      if (state.ledgerFilter === "SL") return t.exit_reason === "SL";
+      if (state.ledgerFilter === "LONG") return t.side === "LONG";
+      if (state.ledgerFilter === "SHORT") return t.side === "SHORT";
+      return true;
+    });
+    const recentTrades = filtered.slice(-60).reverse();
     for (const t of recentTrades) {
       const tr = document.createElement("tr");
       tr.className =
@@ -876,13 +897,13 @@ async function runMultiYearBacktestLab(): Promise<void> {
       },
       bep_rules: {
         enabled: Boolean(bepEl?.checked ?? true),
-        trigger_r_multiple: 1.0,
-        partial_close_tp1_pct: 0.4,
+        trigger_r_multiple: 1.5,
+        partial_close_tp1_pct: 0.2,
         partial_close_tp2_pct: 0.4,
-        tp2_r_multiple: 2.2,
+        tp2_r_multiple: 3.0,
         bep_atr_buffer: 0.1,
         trailing_enabled: Boolean(bepEl?.checked ?? true),
-        time_stop_bars: 16,
+        time_stop_bars: 28,
       },
       walk_forward: Boolean(wfaEl?.checked ?? true),
     };
@@ -1028,6 +1049,76 @@ function bindEvents(): void {
       void runMultiYearBacktestLab();
     });
   });
+
+  // 4-Tab Institutional Navigation bindings (v7)
+  const navTabBtns = Array.from(document.querySelectorAll<HTMLButtonElement>(".nav-tab-btn"));
+  navTabBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const view = (btn.dataset.view ?? "live") as "live" | "lab" | "autopsy" | "ops";
+      state.activeView = view;
+      navTabBtns.forEach((b) => b.setAttribute("aria-selected", String(b.dataset.view === view)));
+      (["live", "lab", "autopsy", "ops"] as const).forEach((v) => {
+        const panel = document.getElementById(`view-${v}`);
+        if (panel) panel.hidden = v !== view;
+      });
+      requestAnimationFrame(() => renderAll());
+    });
+  });
+
+  // Trade Ledger Filter buttons
+  const filterBtns = Array.from(document.querySelectorAll<HTMLButtonElement>(".ledger-filter-btn"));
+  filterBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const f = (btn.dataset.filter ?? "ALL") as AppState["ledgerFilter"];
+      state.ledgerFilter = f;
+      filterBtns.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.filter === f)));
+      renderBacktestLab();
+    });
+  });
+
+  // Populate 24/7 Ops panel
+  void (async () => {
+    try {
+      const [hRes, aRes] = await Promise.all([
+        fetch(`${apiBase()}/api/v1/health`),
+        fetch(`${apiBase()}/api/v1/autopilot/status`),
+      ]);
+      const health = hRes.ok ? ((await hRes.json()) as Record<string, unknown>) : {};
+      const auto = aRes.ok ? ((await aRes.json()) as Record<string, unknown>) : {};
+      const pill = document.getElementById("ops-mode-pill");
+      const grid = document.getElementById("ops-status-grid");
+      if (pill) {
+        pill.textContent = String(health.execution_mode ?? "PAPER_MODE").toUpperCase();
+        pill.className = "pill pill-live tabular";
+      }
+      if (grid) {
+        grid.replaceChildren();
+        const st = (auto.status ?? {}) as Record<string, unknown>;
+        const rows: Array<[string, string]> = [
+          ["Execution Engine", String(health.execution_mode ?? "SIGNAL_FIRST / PAPER")],
+          ["DB / Bus Backend", `${String(health.db_backend ?? "sqlite")} / ${String(health.bus_backend ?? "memory")}`],
+          ["Autopilot Heartbeat", auto.running ? `ACTIVE (${String(st.uptime_min ?? 0)}m)` : "STANDBY"],
+          ["Circuit Breakers", "Daily -2% • Weekly -5% • Monthly -10%"],
+          ["HWM De-Risking", "Auto 0.5% Risk when DD > 4%"],
+          ["Real-Money Lock", "Requires EXECUTION_MODE=LIVE & CONFIRMED=YES"],
+        ];
+        for (const [k, v] of rows) {
+          const box = document.createElement("div");
+          box.className = "kv-item";
+          const lbl = document.createElement("span");
+          lbl.className = "kv-label";
+          lbl.textContent = k;
+          const val = document.createElement("span");
+          val.className = "kv-val tabular";
+          val.textContent = v;
+          box.append(lbl, val);
+          grid.appendChild(box);
+        }
+      }
+    } catch {
+      // Ignore transient ops poll errors
+    }
+  })();
 
   window.addEventListener("resize", () => {
     const sig = state.signals[state.selectedAsset];

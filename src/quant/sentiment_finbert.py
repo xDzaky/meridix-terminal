@@ -143,6 +143,8 @@ class FinancialSentimentEngine:
         numerator = 0.0
         denominator = 0.0
         for item in items:
+            if not item.is_live_source and "Offline Fallback" in item.source:
+                continue  # BUG-06 Fix: Offline fallback headlines contribute 0.0 weight to S_news
             pub = (
                 item.published_utc.astimezone(UTC)
                 if item.published_utc.tzinfo

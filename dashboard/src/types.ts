@@ -315,6 +315,14 @@ export interface HistoricalChartBar {
   volume: number;
 }
 
+export interface AutopsyScatterPoint {
+  trade_id: number;
+  mae_r: number;
+  mfe_r: number;
+  realized_r: number;
+  bucket: string;
+}
+
 export interface LossAutopsySummary {
   total_trades: number;
   total_sl_trades: number;
@@ -324,6 +332,7 @@ export interface LossAutopsySummary {
   spread_or_shock_pct: number;
   p85_winning_mae_r: number;
   recommendations: string[];
+  scatter_points?: AutopsyScatterPoint[];
 }
 
 export interface MultiYearBacktestResponse {

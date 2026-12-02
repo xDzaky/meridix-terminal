@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import calendar
 import hashlib
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
@@ -109,12 +110,23 @@ GOOGLE_NEWS_QUERIES: dict[AssetSymbol, str] = {
 YAHOO_NEWS_URL = "https://query1.finance.yahoo.com/v1/finance/search"
 
 
+XAU_ENTITY_REGEX = re.compile(
+    r"\b(gold|xau|bullion|comex|fed|fomc|powell|cpi|pce|nfp|real yield|treasury|dxy|dollar|central bank|geopolitic|silver|inflation|rates?)\b",
+    re.IGNORECASE,
+)
+BTC_ENTITY_REGEX = re.compile(
+    r"\b(bitcoin|btc|crypto|etf|sec|binance|coinbase|halving|on-chain|funding rate|liquidation|microstrategy|tether|stablecoin|ethereum|blockchain)\b",
+    re.IGNORECASE,
+)
+
+
 def is_relevant_headline(headline: str, asset: AssetSymbol) -> bool:
-    """Filter out non-market tutorials and off-topic articles before FinBERT scoring."""
+    """Strict PRD v7 Section 3.3 domain regex filter (drops general tech/stock/tutorial noise)."""
     low = headline.lower()
     if any(noise in low for noise in NOISE_PATTERNS):
         return False
-    return any(kw in low for kw in ASSET_RELEVANCE_KEYWORDS[asset])
+    regex = XAU_ENTITY_REGEX if asset == AssetSymbol.XAUUSD else BTC_ENTITY_REGEX
+    return bool(regex.search(headline))
 
 
 def extract_event_tags(headline: str) -> list[str]:

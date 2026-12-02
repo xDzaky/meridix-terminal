@@ -1,4 +1,4 @@
-import type { EquityPoint, HistoricalChartBar, TradeRecord } from "./types.ts";
+import type { AutopsyScatterPoint, EquityPoint, HistoricalChartBar, TradeRecord } from "./types.ts";
 
 function readCssToken(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -212,31 +212,44 @@ export function renderHistoricalReplayChart(
     ctx.fill();
   }
 
-  // Selected trade horizontal levels: Entry, SL, BEP, TP1, TP2
+  // Selected trade horizontal levels with non-overlapping Right-Axis Pill Badges (PRD v7 BUG-07 Fix)
   if (selectedTrade) {
-    const drawLevel = (price: number, label: string, color: string, dashed: boolean): void => {
-      const y = yOf(price);
+    const levels: Array<{ price: number; label: string; color: string; dashed: boolean }> = [
+      { price: selectedTrade.tp2_price, label: `TP2`, color: buyCol, dashed: true },
+      { price: selectedTrade.tp1_price, label: `TP1`, color: buyCol, dashed: true },
+      { price: selectedTrade.entry_price, label: `#${selectedTrade.trade_id}`, color: blueCol, dashed: false },
+      { price: selectedTrade.sl_price, label: `SL`, color: sellCol, dashed: true },
+    ];
+    if (selectedTrade.bep_price !== null) {
+      levels.push({ price: selectedTrade.bep_price, label: `BEP`, color: goldCol, dashed: true });
+    }
+    levels.sort((a, b) => b.price - a.price);
+    let lastLabelY = -999;
+
+    for (const lv of levels) {
+      const y = yOf(lv.price);
       ctx.save();
-      if (dashed) ctx.setLineDash([4, 3]);
-      ctx.strokeStyle = color;
+      if (lv.dashed) ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = lv.color;
       ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.moveTo(padL, y);
       ctx.lineTo(padL + plotW, y);
       ctx.stroke();
-      ctx.fillStyle = color;
-      ctx.font = "10px monospace";
-      ctx.fillText(`${label} ${price.toFixed(2)}`, padL + 6, Math.max(padT + 10, y - 3));
-      ctx.restore();
-    };
 
-    drawLevel(selectedTrade.entry_price, `#${selectedTrade.trade_id} ${selectedTrade.side}`, blueCol, false);
-    drawLevel(selectedTrade.sl_price, "SL", sellCol, true);
-    if (selectedTrade.bep_price !== null) {
-      drawLevel(selectedTrade.bep_price, "BEP", goldCol, true);
+      // Right-axis pill badge (spaced >= 14px vertically to guarantee zero overlap)
+      const pillY = Math.max(padT + 8, Math.min(height - padB - 8, Math.max(y, lastLabelY + 14)));
+      lastLabelY = pillY;
+      ctx.fillStyle = bg;
+      ctx.fillRect(padL + plotW + 2, pillY - 7, padR - 4, 13);
+      ctx.strokeStyle = lv.color;
+      ctx.setLineDash([]);
+      ctx.strokeRect(padL + plotW + 2, pillY - 7, padR - 4, 13);
+      ctx.fillStyle = lv.color;
+      ctx.font = "9px monospace";
+      ctx.fillText(`${lv.label} ${lv.price.toFixed(0)}`, padL + plotW + 4, pillY + 3);
+      ctx.restore();
     }
-    drawLevel(selectedTrade.tp1_price, "TP1", buyCol, true);
-    drawLevel(selectedTrade.tp2_price, "TP2", buyCol, true);
   }
 
   // Bottom date ticks (4 cleanly spaced ticks)
@@ -247,5 +260,80 @@ export function renderHistoricalReplayChart(
     const idx = tickCount <= 1 ? 0 : Math.floor((k * (bars.length - 1)) / (tickCount - 1));
     const clampedX = Math.min(padL + plotW - 44, Math.max(padL, xOfIdx(idx) - 18));
     ctx.fillText(bars[idx].timestamp_utc.slice(0, 7), clampedX, height - 6);
+  }
+}
+
+export function renderAutopsyScatterChart(
+  canvas: HTMLCanvasElement,
+  points: AutopsyScatterPoint[],
+): void {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
+  const width = Math.max(280, Math.floor(rect.width));
+  const height = Math.max(220, Math.floor(rect.height));
+  canvas.width = Math.floor(width * dpr);
+  canvas.height = Math.floor(height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const bg = readCssToken("--bg-canvas");
+  const grid = readCssToken("--border-subtle");
+  const inkMuted = readCssToken("--ink-muted");
+  const buyCol = readCssToken("--signal-buy");
+  const sellCol = readCssToken("--signal-sell");
+  const goldCol = readCssToken("--accent-gold");
+
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, width, height);
+
+  if (!points.length) {
+    ctx.fillStyle = inkMuted;
+    ctx.font = "12px monospace";
+    ctx.fillText("Run Backtest Lab to populate MAE vs. MFE scatter plot...", 16, height / 2);
+    return;
+  }
+
+  const padL = 40;
+  const padR = 16;
+  const padT = 16;
+  const padB = 28;
+  const plotW = Math.max(80, width - padL - padR);
+  const plotH = Math.max(80, height - padT - padB);
+
+  const maxMae = Math.max(1.5, ...points.map((p) => p.mae_r));
+  const maxMfe = Math.max(3.0, ...points.map((p) => p.mfe_r));
+
+  const xOf = (mae: number): number => padL + (Math.min(mae, maxMae) / maxMae) * plotW;
+  const yOf = (mfe: number): number => padT + (1 - Math.min(mfe, maxMfe) / maxMfe) * plotH;
+
+  ctx.strokeStyle = grid;
+  ctx.lineWidth = 1;
+  ctx.fillStyle = inkMuted;
+  ctx.font = "10px monospace";
+  for (let g = 0; g <= 4; g += 1) {
+    const mfe = (maxMfe * g) / 4;
+    const y = yOf(mfe);
+    ctx.beginPath();
+    ctx.moveTo(padL, y);
+    ctx.lineTo(padL + plotW, y);
+    ctx.stroke();
+    ctx.fillText(`${mfe.toFixed(1)}R`, 4, y + 3);
+  }
+  ctx.fillText("MAE (Adverse R) ->", padL + plotW / 2 - 48, height - 6);
+
+  for (const pt of points) {
+    const x = xOf(pt.mae_r);
+    const y = yOf(pt.mfe_r);
+    ctx.fillStyle =
+      pt.bucket === "WIN_OR_BEP"
+        ? buyCol
+        : pt.bucket === "SL_PROFIT_GIVEBACK"
+          ? goldCol
+          : sellCol;
+    ctx.beginPath();
+    ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+    ctx.fill();
   }
 }
