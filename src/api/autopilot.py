@@ -258,6 +258,9 @@ class Autopilot:
         self.poll_seconds = poll_seconds
         self.status_path = status_path
         self.events_path = events_path
+        self.initial_balance_idr = 10_000_000.0
+        self.usd_idr_rate = 16_000.0
+        self.risk_pct = 0.75
         self.started = datetime.now(UTC)
         self.cycles = 0
         self.evaluations = 0
@@ -292,9 +295,14 @@ class Autopilot:
                 self.last_closed_ts[asset] = ts
 
         if new_bar:
+            eq_usd = max(100.0, self.initial_balance_idr / self.usd_idr_rate)
             for asset in (AssetSymbol.XAUUSD, AssetSymbol.BTCUSDT):
                 self.service.risk_state[asset] = self.journal.risk_state(asset, now)
-            signals = await self.service.evaluate_all_assets(timeframe=self.tf)
+            signals = await self.service.evaluate_all_assets(
+                timeframe=self.tf,
+                account_equity_usd=eq_usd,
+                risk_pct=min(max(self.risk_pct, 0.5), 1.0),
+            )
             self.evaluations += 1
             for asset, sig in signals.items():
                 await self._process_signal(asset, sig, now)
@@ -515,6 +523,9 @@ async def _amain(args: argparse.Namespace) -> None:
 
     journal = PaperJournal(DATA_DIR / "paper_journal.sqlite3")
     pilot = Autopilot(service, journal, timeframe=args.timeframe, poll_seconds=args.poll)
+    pilot.usd_idr_rate = args.fx
+    pilot.initial_balance_idr = args.balance if args.currency == "IDR" else args.balance * args.fx
+    pilot.risk_pct = args.risk
 
     loop = asyncio.get_running_loop()
     for sig_name in ("SIGINT", "SIGTERM"):
@@ -530,6 +541,10 @@ def main() -> None:
     parser.add_argument("--hours", type=float, default=5.0, help="Run duration (default 5h)")
     parser.add_argument("--timeframe", default="15m", choices=["5m", "15m", "1H"], help="Execution timeframe")
     parser.add_argument("--poll", type=int, default=45, help="Seconds between polls")
+    parser.add_argument("--balance", type=float, default=10_000_000.0, help="Demo starting balance (default 10,000,000)")
+    parser.add_argument("--currency", default="IDR", choices=["IDR", "USD"], help="Demo balance currency")
+    parser.add_argument("--fx", type=float, default=16_000.0, help="USD/IDR exchange rate")
+    parser.add_argument("--risk", type=float, default=0.75, help="Risk per trade %% (0.5-1.0)")
     parser.add_argument("--resume", action="store_true", help="Keep previous market DB instead of re-fetching")
     asyncio.run(_amain(parser.parse_args()))
 

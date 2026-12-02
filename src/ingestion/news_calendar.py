@@ -46,6 +46,77 @@ TAG_KEYWORDS: dict[str, tuple[str, ...]] = {
 }
 
 
+NOISE_PATTERNS: tuple[str, ...] = (
+    "how-to:",
+    "how to:",
+    "check-in panel",
+    "scaling a stop",
+    "tutorial",
+    "sponsored",
+    "webinar",
+)
+
+ASSET_RELEVANCE_KEYWORDS: dict[AssetSymbol, tuple[str, ...]] = {
+    AssetSymbol.XAUUSD: (
+        "gold",
+        "xau",
+        "bullion",
+        "comex",
+        "fed",
+        "fomc",
+        "powell",
+        "inflation",
+        "cpi",
+        "pce",
+        "treasury",
+        "yield",
+        "dollar",
+        "dxy",
+        "central bank",
+        "safe haven",
+        "precious",
+        "silver",
+        "payroll",
+        "tariff",
+        "geopolit",
+    ),
+    AssetSymbol.BTCUSDT: (
+        "bitcoin",
+        "btc",
+        "crypto",
+        "etf",
+        "blackrock",
+        "ibit",
+        "sec ",
+        "coinbase",
+        "binance",
+        "halving",
+        "miner",
+        "on-chain",
+        "blockchain",
+        "stablecoin",
+        "microstrategy",
+        "strategy",
+        "liquidity",
+    ),
+}
+
+GOOGLE_NEWS_QUERIES: dict[AssetSymbol, str] = {
+    AssetSymbol.XAUUSD: "https://news.google.com/rss/search?q=gold+price+XAUUSD+OR+Federal+Reserve&hl=en-US&gl=US&ceid=US:en",
+    AssetSymbol.BTCUSDT: "https://news.google.com/rss/search?q=Bitcoin+BTC+ETF+crypto+market&hl=en-US&gl=US&ceid=US:en",
+}
+
+YAHOO_NEWS_URL = "https://query1.finance.yahoo.com/v1/finance/search"
+
+
+def is_relevant_headline(headline: str, asset: AssetSymbol) -> bool:
+    """Filter out non-market tutorials and off-topic articles before FinBERT scoring."""
+    low = headline.lower()
+    if any(noise in low for noise in NOISE_PATTERNS):
+        return False
+    return any(kw in low for kw in ASSET_RELEVANCE_KEYWORDS[asset])
+
+
 def extract_event_tags(headline: str) -> list[str]:
     lowered = headline.lower()
     return [tag for tag, kws in TAG_KEYWORDS.items() if any(kw in lowered for kw in kws)]
@@ -182,18 +253,35 @@ class NewsAndCalendarMonitor:
         feed_group = "xau" if asset == AssetSymbol.XAUUSD else "btc"
         feeds = self._cfg.get("feeds", {}).get(feed_group, [])
 
-        if self._enable_network and feeds:
+        if self._enable_network:
             collected: list[RawHeadline] = []
-            async with httpx.AsyncClient(timeout=4.5, follow_redirects=True) as client:
-                for feed_meta in feeds:
+            seen_ids: set[str] = set()
+            all_rss_feeds = list(feeds) + [
+                {
+                    "name": "Google News Gold/Macro" if asset == AssetSymbol.XAUUSD else "Google News BTC/Crypto",
+                    "url": GOOGLE_NEWS_QUERIES[asset],
+                    "weight": 0.95,
+                }
+            ]
+            async with httpx.AsyncClient(
+                timeout=5.0,
+                follow_redirects=True,
+                headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) rt-market/3.0"},
+            ) as client:
+                # 1. RSS & Google News Feeds
+                for feed_meta in all_rss_feeds:
                     try:
                         resp = await client.get(feed_meta["url"])
                         resp.raise_for_status()
                         parsed = feedparser.parse(resp.text)
-                        for entry in parsed.entries[:4]:
+                        for entry in parsed.entries[:8]:
                             title = str(entry.get("title", "")).strip()
-                            if not title:
+                            if not title or not is_relevant_headline(title, asset):
                                 continue
+                            eid = hashlib.sha1(f"{asset.value}:{title}".encode()).hexdigest()[:16]
+                            if eid in seen_ids:
+                                continue
+                            seen_ids.add(eid)
                             pub_raw = entry.get("published") or entry.get("updated")
                             try:
                                 pub_dt = parsedate_to_datetime(pub_raw).astimezone(UTC) if pub_raw else ref
@@ -201,7 +289,6 @@ class NewsAndCalendarMonitor:
                                 pub_dt = ref
                             if pub_dt > ref:
                                 pub_dt = ref
-                            eid = hashlib.sha1(f"{asset.value}:{title}".encode()).hexdigest()[:16]
                             collected.append(
                                 RawHeadline(
                                     event_id=eid,
@@ -217,8 +304,46 @@ class NewsAndCalendarMonitor:
                             )
                     except Exception:
                         continue
+
+                # 2. Yahoo Finance Live Ticker News API (GC=F / BTC-USD)
+                try:
+                    y_sym = "GC=F" if asset == AssetSymbol.XAUUSD else "BTC-USD"
+                    y_resp = await client.get(YAHOO_NEWS_URL, params={"q": y_sym, "newsCount": 8})
+                    if y_resp.status_code == 200:
+                        for item in y_resp.json().get("news") or []:
+                            title = str(item.get("title", "")).strip()
+                            if not title or not is_relevant_headline(title, asset):
+                                continue
+                            eid = hashlib.sha1(f"{asset.value}:{title}".encode()).hexdigest()[:16]
+                            if eid in seen_ids:
+                                continue
+                            seen_ids.add(eid)
+                            raw_epoch = item.get("providerPublishTime")
+                            pub_dt = (
+                                datetime.fromtimestamp(int(raw_epoch), tz=UTC)
+                                if raw_epoch
+                                else ref
+                            )
+                            if pub_dt > ref:
+                                pub_dt = ref
+                            collected.append(
+                                RawHeadline(
+                                    event_id=eid,
+                                    published_utc=pub_dt,
+                                    asset=asset,
+                                    source=str(item.get("publisher") or "Yahoo Finance"),
+                                    source_weight=0.92,
+                                    headline=title,
+                                    url=str(item.get("link", "")) or None,
+                                    tags=extract_event_tags(title),
+                                    is_live_source=True,
+                                )
+                            )
+                except Exception:
+                    pass
+
             if collected:
-                return sorted(collected, key=lambda h: h.published_utc, reverse=True)
+                return sorted(collected, key=lambda h: h.published_utc, reverse=True)[:12]
 
         return self._seed_headlines(asset=asset, ref_utc=ref)
 

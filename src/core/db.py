@@ -244,6 +244,23 @@ class TimeSeriesStore:
             for b in bars
         ]
         async with self._lock:
+            # Auto-purge stale synthetic bars if a canonical live series arrives with >12% regime discontinuity
+            if len(bars) >= 10:
+                asset_val = bars[0].asset.value
+                tf_val = bars[0].timeframe
+                incoming_med = sorted(b.close for b in bars)[len(bars) // 2]
+                cur = self._sqlite_conn.execute(
+                    "SELECT close FROM ohlcv_bars WHERE asset = ? AND timeframe = ? ORDER BY timestamp_utc DESC LIMIT 20",
+                    (asset_val, tf_val),
+                )
+                existing_closes = [float(r["close"]) for r in cur.fetchall()]
+                if existing_closes:
+                    existing_med = sorted(existing_closes)[len(existing_closes) // 2]
+                    if existing_med > 0 and abs(incoming_med - existing_med) / existing_med > 0.12:
+                        self._sqlite_conn.execute(
+                            "DELETE FROM ohlcv_bars WHERE asset = ? AND timeframe = ?",
+                            (asset_val, tf_val),
+                        )
             self._sqlite_conn.executemany(sql, rows)
             self._sqlite_conn.commit()
         return len(rows)

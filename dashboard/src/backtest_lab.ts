@@ -96,13 +96,16 @@ export function renderEquityCurveChart(
   });
   ctx.stroke();
 
-  // Bottom year labels
+  // Bottom year labels (4 cleanly spaced ticks)
   ctx.fillStyle = inkMuted;
   ctx.font = "10px monospace";
-  const step = Math.max(1, Math.floor(points.length / 5));
-  for (let i = 0; i < points.length; i += step) {
-    const x = xOf(i);
-    ctx.fillText(points[i].timestamp_utc.slice(0, 7), Math.max(padL, x - 20), height - 6);
+  const tickCount = Math.min(4, points.length);
+  for (let k = 0; k < tickCount; k += 1) {
+    const idx = tickCount <= 1 ? 0 : Math.floor((k * (points.length - 1)) / (tickCount - 1));
+    const x = xOf(idx);
+    const label = points[idx].timestamp_utc.slice(0, 7);
+    const clampedX = Math.min(padL + plotW - 44, Math.max(padL, x - 18));
+    ctx.fillText(label, clampedX, height - 6);
   }
 }
 
@@ -236,11 +239,13 @@ export function renderHistoricalReplayChart(
     drawLevel(selectedTrade.tp2_price, "TP2", buyCol, true);
   }
 
-  // Bottom date ticks
+  // Bottom date ticks (4 cleanly spaced ticks)
   ctx.fillStyle = inkMuted;
   ctx.font = "10px monospace";
-  const step = Math.max(1, Math.floor(bars.length / 5));
-  for (let i = 0; i < bars.length; i += step) {
-    ctx.fillText(bars[i].timestamp_utc.slice(0, 7), Math.max(padL, xOfIdx(i) - 20), height - 6);
+  const tickCount = Math.min(4, bars.length);
+  for (let k = 0; k < tickCount; k += 1) {
+    const idx = tickCount <= 1 ? 0 : Math.floor((k * (bars.length - 1)) / (tickCount - 1));
+    const clampedX = Math.min(padL + plotW - 44, Math.max(padL, xOfIdx(idx) - 18));
+    ctx.fillText(bars[idx].timestamp_utc.slice(0, 7), clampedX, height - 6);
   }
 }
