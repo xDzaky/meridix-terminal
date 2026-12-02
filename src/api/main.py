@@ -203,6 +203,73 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
         bt_engine = MultiYearBacktestEngine()
         return await asyncio.to_thread(bt_engine.run, body)
 
+    @app.post("/api/v1/backtest/v9")
+    async def run_v9_sniper_backtest(
+        asset: str = "XAU/USD",
+        strategy_mode: str = "BALANCED_V8",
+        start_date: str = "2025-01-01",
+        end_date: str = "2026-12-02",
+    ) -> dict[str, Any]:
+        from src.backtest.v9_sniper_runner import _load_pure_real_1h_dataframe, run_v9_simulation
+        from src.quant.quant_alpha_v4 import load_fred_macro_pit
+
+        sym = AssetSymbol.BTCUSDT if "BTC" in asset.upper() else AssetSymbol.XAUUSD
+        mode = "SNIPER_A_PLUS" if strategy_mode.upper() == "SNIPER_A_PLUS" else "BALANCED_V8"
+
+        def _exec() -> dict[str, Any]:
+            import numpy as np
+            import pandas as pd
+
+            df, src, pure_1h = _load_pure_real_1h_dataframe(sym, start_date, end_date)
+            macro = load_fred_macro_pit(df["timestamp_utc"], sym)
+            s_idx = max(200, int(np.searchsorted(df["timestamp_utc"], pd.Timestamp(start_date, tz="UTC"))))
+            m = run_v9_simulation(
+                df, sym, s_idx, macro, strategy_mode=mode, data_source=src, pure_real_1h=pure_1h
+            )
+            return {
+                "asset": m.asset,
+                "strategy_mode": m.strategy_mode,
+                "period": m.period,
+                "data_source": m.data_source,
+                "pure_real_1h": m.pure_real_1h,
+                "initial_idr": m.initial_idr,
+                "final_idr": m.final_idr,
+                "net_return_pct": m.net_return_pct,
+                "total_trades": m.total_trades,
+                "win_rate_pct": m.win_rate_pct,
+                "non_sl_rate_pct": m.non_sl_rate_pct,
+                "full_sl_rate_pct": m.full_sl_rate_pct,
+                "sl_avoided_by_filters": m.sl_avoided_by_filters,
+                "profit_factor": m.profit_factor,
+                "expectancy_r": m.expectancy_r,
+                "sharpe_ratio": m.sharpe_ratio,
+                "max_drawdown_pct": m.max_drawdown_pct,
+                "yearly_breakdown": m.yearly_breakdown,
+                "sl_lift_report": m.sl_lift_report.model_dump(mode="json") if m.sl_lift_report else None,
+                "evidence_dossiers": [d.model_dump(mode="json") for d in m.evidence_dossiers[-60:]],
+            }
+
+        return await asyncio.to_thread(_exec)
+
+    @app.get("/api/v1/public-intel")
+    async def get_public_institutional_intel() -> dict[str, Any]:
+        from src.ingestion.public_collectors import (
+            fetch_btc_positioning_snapshot,
+            fetch_deribit_btc_options_snapshot,
+            fetch_mempool_onchain_snapshot,
+            fetch_xau_intermarket_snapshot,
+        )
+
+        def _fetch() -> dict[str, Any]:
+            return {
+                "btc_positioning": fetch_btc_positioning_snapshot().model_dump(mode="json"),
+                "deribit_options": fetch_deribit_btc_options_snapshot().model_dump(mode="json"),
+                "mempool_onchain": fetch_mempool_onchain_snapshot().model_dump(mode="json"),
+                "xau_intermarket": fetch_xau_intermarket_snapshot().model_dump(mode="json"),
+            }
+
+        return await asyncio.to_thread(_fetch)
+
     @app.get("/api/v1/data-lake/status")
     async def get_data_lake_status() -> dict[str, Any]:
         lake = get_data_lake()
