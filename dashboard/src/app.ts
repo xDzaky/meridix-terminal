@@ -853,10 +853,14 @@ async function runMultiYearBacktestLab(): Promise<void> {
     const bepEl = document.getElementById("lab-bep-toggle") as HTMLInputElement | null;
     const wfaEl = document.getElementById("lab-wfa-toggle") as HTMLInputElement | null;
     const nanoEl = document.getElementById("lab-nano-toggle") as HTMLInputElement | null;
+    const acctTypeEl = document.getElementById("lab-account-type-select") as HTMLSelectElement | null;
+    const levEl = document.getElementById("lab-leverage-select") as HTMLSelectElement | null;
+    const isCentMicro = (acctTypeEl?.value ?? "CENT_MICRO_1OZ") === "CENT_MICRO_1OZ";
+    const parsedLev = Math.min(100.0, Math.max(1.0, Number.parseFloat(levEl?.value || "20") || 20.0));
 
     const payload = {
       asset: (assetEl?.value ?? "XAU/USD") as AssetSymbol,
-      timeframe: (tfEl?.value ?? "4h") as "15m" | "1h" | "4h",
+      timeframe: (tfEl?.value ?? "1h") as "15m" | "1h" | "4h",
       start_date: startEl?.value || "2020-01-01",
       end_date: endEl?.value || "2026-12-01",
       capital: {
@@ -866,8 +870,9 @@ async function runMultiYearBacktestLab(): Promise<void> {
         risk_per_trade_pct: Math.min(2.0, Math.max(0.25, Number.parseFloat(riskEl?.value || "1.0") || 1.0)),
         max_daily_loss_pct: 2.0,
         max_trades_per_day: 3,
-        max_leverage: 20.0,
-        allow_micro_lot_override: Boolean(nanoEl?.checked ?? true),
+        max_leverage: parsedLev,
+        account_type: isCentMicro ? "CENT_NANO" : "STANDARD",
+        allow_micro_lot_override: Boolean((nanoEl?.checked ?? true) || isCentMicro),
       },
       bep_rules: {
         enabled: Boolean(bepEl?.checked ?? true),

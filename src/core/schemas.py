@@ -461,3 +461,56 @@ class CertificationReport(BaseModel):
     param_perturbation_min_pf: float
     mc_95th_max_dd_pct: float
     live_ready_verdict: Literal["CERTIFIED_FOR_LIVE", "NEEDS_CALIBRATION", "REJECTED_OVERFIT"]
+
+
+# ---------------------------------------------------------------------------
+# v6 Forex/Crypto Leverage, Context Candlestick, SL Recovery & Autonomous Schemas
+# ---------------------------------------------------------------------------
+
+
+class LeverageAccountConfig(BaseModel):
+    initial_balance: float = Field(10_000_000.0, gt=0.0)
+    currency: Literal["IDR", "USD"] = "IDR"
+    usd_idr_rate: float = Field(16_000.0, gt=0.0)
+    xau_account_type: Literal["STANDARD_100OZ", "CENT_MICRO_1OZ"] = "CENT_MICRO_1OZ"
+    xau_account_leverage: int = Field(200, ge=10, le=500)
+    btc_account_leverage: int = Field(10, ge=1, le=50)
+    max_effective_leverage_xau: float = Field(10.0, le=20.0)
+    max_effective_leverage_btc: float = Field(5.0, le=10.0)
+    min_free_margin_pct: float = Field(70.0, ge=50.0, le=95.0)
+    risk_per_trade_pct: float = Field(1.0, ge=0.25, le=1.5)
+
+
+class LeverageSizingResult(BaseModel):
+    allowed: bool
+    status: str  # "OK" | "MARGIN_BLOCKED" | "LIQUIDATION_TOO_CLOSE" | "MIN_LOT_EXCEEDS_RISK"
+    warning: str | None = None
+    equity_usd: float
+    risk_usd: float
+    actual_risk_pct: float
+    units: float
+    lots: float
+    notional_usd: float
+    required_margin_usd: float
+    free_margin_pct: float
+    effective_leverage: float
+    liquidation_distance_multiple: float
+
+
+class CandlestickSignal(BaseModel):
+    pattern: Literal["NONE", "PIN_BAR", "ENGULFING_VOL", "DISPLACEMENT_FVG", "IB_BREAKOUT"]
+    direction: Literal[1, -1, 0]
+    at_key_level: bool
+    key_level_type: str | None = None  # "VWAP", "PDH_PDL", "ASIAN_HL", "ORDER_BLOCK", "EMA20_SWING"
+    rvol: float
+    wick_ratio: float
+    confidence_points: float = Field(..., ge=0.0, le=20.0)
+
+
+class SLRecoveryAction(BaseModel):
+    triggered_by_trade_id: int
+    recovery_type: Literal["NONE", "SECOND_CHANCE_SWEEP", "STRUCTURAL_FLIP"]
+    direction: Literal[1, -1, 0]
+    risk_multiplier: float = Field(0.75, ge=0.0, le=0.75)  # Anti-Martingale hard cap <= 0.75x
+    new_sl_price: float
+    reason: str

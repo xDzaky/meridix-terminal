@@ -304,11 +304,29 @@
             </div>
 
             <div class="control-group">
-              <label for="lab-tf-select">Timeframe</label>
+              <label for="lab-tf-select">Timeframe Mode</label>
               <select id="lab-tf-select" class="input-control">
-                <option value="4h" selected>4H (Multi-Year)</option>
-                <option value="1h">1H (Intraday)</option>
-                <option value="15m">15m (Tactical)</option>
+                <option value="15m">15m (Intraday Sniper)</option>
+                <option value="1h" selected>1H (Multi-Day Swing)</option>
+                <option value="4h">4H (Macro Structure)</option>
+              </select>
+            </div>
+
+            <div class="control-group">
+              <label for="lab-account-type-select">Account Type (XAU)</label>
+              <select id="lab-account-type-select" class="input-control">
+                <option value="CENT_MICRO_1OZ" selected>Cent / Micro (0.01 oz)</option>
+                <option value="STANDARD_100OZ">Standard ECN (100 oz)</option>
+              </select>
+            </div>
+
+            <div class="control-group">
+              <label for="lab-leverage-select">Account Leverage</label>
+              <select id="lab-leverage-select" class="input-control tabular">
+                <option value="10">1:10 (BTC Perp)</option>
+                <option value="100">1:100 (Forex Safe)</option>
+                <option value="200" selected>1:200 (Forex XAU)</option>
+                <option value="500">1:500 (High Margin)</option>
               </select>
             </div>
 
