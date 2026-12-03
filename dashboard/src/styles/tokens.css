@@ -1,26 +1,26 @@
 :root {
-  --bg-canvas: #090c10;
-  --bg-panel: #10151d;
-  --bg-elevated: #161d28;
-  --border-subtle: #222c3c;
-  --border-strong: #33435b;
-  --ink-primary: #edf2f7;
-  --ink-secondary: #a3b3c6;
-  --ink-muted: #78899f;
-  --accent-gold: #e5b84b;
+  --bg-canvas: #13151b;
+  --bg-panel: #1a1d26;
+  --bg-elevated: #222632;
+  --border-subtle: #2a2f3d;
+  --border-strong: #3a4154;
+  --ink-primary: #f3f5fa;
+  --ink-secondary: #a1a7bb;
+  --ink-muted: #6c738a;
+  --accent-gold: #f59e0b;
   --accent-btc: #38bdf8;
   --ema-slow: #fb923c;
-  --signal-buy: #22c55e;
-  --signal-buy-bg: rgba(34, 197, 94, 0.14);
-  --signal-sell: #f43f5e;
-  --signal-sell-bg: rgba(244, 63, 94, 0.14);
+  --signal-buy: #10e598;
+  --signal-buy-bg: rgba(16, 229, 152, 0.14);
+  --signal-sell: #f24e5e;
+  --signal-sell-bg: rgba(242, 78, 94, 0.14);
   --signal-neutral: #94a3b8;
   --signal-neutral-bg: rgba(148, 163, 184, 0.14);
   --signal-warn: #f59e0b;
   --signal-warn-bg: rgba(245, 158, 11, 0.16);
-  --focus-ring: #38bdf8;
+  --focus-ring: #10e598;
 
-  --font-sans: 'IBM Plex Sans', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --text-xs: 0.75rem;
@@ -38,11 +38,11 @@
   --space-6: 1.5rem;
   --space-8: 2rem;
 
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
 
-  --shadow-panel: 0 8px 24px rgba(0, 0, 0, 0.32);
+  --shadow-panel: 0 12px 32px rgba(0, 0, 0, 0.38);
   --duration-fast: 140ms;
   --duration-normal: 220ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);

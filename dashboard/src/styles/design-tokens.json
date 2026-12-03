@@ -1,28 +1,28 @@
 {
   "color": {
-    "bgCanvas": "#090c10",
-    "bgPanel": "#10151d",
-    "bgElevated": "#161d28",
-    "borderSubtle": "#222c3c",
-    "borderStrong": "#33435b",
-    "inkPrimary": "#edf2f7",
-    "inkSecondary": "#a3b3c6",
-    "inkMuted": "#78899f",
-    "accentGold": "#e5b84b",
+    "bgCanvas": "#13151b",
+    "bgPanel": "#1a1d26",
+    "bgElevated": "#222632",
+    "borderSubtle": "#2a2f3d",
+    "borderStrong": "#3a4154",
+    "inkPrimary": "#f3f5fa",
+    "inkSecondary": "#a1a7bb",
+    "inkMuted": "#6c738a",
+    "accentGold": "#f59e0b",
     "accentBtc": "#38bdf8",
     "emaSlow": "#fb923c",
-    "signalBuy": "#22c55e",
-    "signalBuyBg": "rgba(34, 197, 94, 0.14)",
-    "signalSell": "#f43f5e",
-    "signalSellBg": "rgba(244, 63, 94, 0.14)",
+    "signalBuy": "#10e598",
+    "signalBuyBg": "rgba(16, 229, 152, 0.14)",
+    "signalSell": "#f24e5e",
+    "signalSellBg": "rgba(242, 78, 94, 0.14)",
     "signalNeutral": "#94a3b8",
     "signalNeutralBg": "rgba(148, 163, 184, 0.14)",
     "signalWarn": "#f59e0b",
     "signalWarnBg": "rgba(245, 158, 11, 0.16)",
-    "focusRing": "#38bdf8"
+    "focusRing": "#10e598"
   },
   "typography": {
-    "fontSans": "'IBM Plex Sans', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
+    "fontSans": "'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
     "fontMono": "'JetBrains Mono', 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
     "sizeXs": "0.75rem",
     "sizeSm": "0.8125rem",
@@ -41,12 +41,12 @@
     "8": "2rem"
   },
   "radius": {
-    "sm": "6px",
-    "md": "10px",
-    "lg": "14px"
+    "sm": "8px",
+    "md": "12px",
+    "lg": "16px"
   },
   "shadow": {
-    "panel": "0 8px 24px rgba(0, 0, 0, 0.32)"
+    "panel": "0 12px 32px rgba(0, 0, 0, 0.38)"
   },
   "motion": {
     "durationFast": "140ms",

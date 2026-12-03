@@ -816,3 +816,85 @@ export function renderTradingViewChart(
   requestAnimationFrame(() => redrawTradingViewOverlay());
   return true;
 }
+
+export function renderMeridixEquityGlowChart(
+  canvas: HTMLCanvasElement,
+  points: Array<{ label: string; value: number }>,
+): void {
+  const ctx = canvas.getContext("2d");
+  if (!ctx || points.length < 2) return;
+  const rect = canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.max(Math.floor(rect.width), 220);
+  const h = Math.max(Math.floor(rect.height), 150);
+  if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const colors = readThemeTokens();
+  ctx.clearRect(0, 0, w, h);
+
+  const padL = 8;
+  const padR = 12;
+  const padT = 18;
+  const padB = 22;
+  const plotW = Math.max(w - padL - padR, 60);
+  const plotH = Math.max(h - padT - padB, 60);
+  const vals = points.map((p) => p.value);
+  const minV = Math.min(...vals) * 0.92;
+  const maxV = Math.max(...vals) * 1.06;
+  const rng = Math.max(maxV - minV, 1);
+
+  const xOf = (i: number): number => padL + (i / (points.length - 1)) * plotW;
+  const yOf = (v: number): number => padT + ((maxV - v) / rng) * plotH;
+
+  // Glowing Mint gradient fill under curve (Crypsell "Your Assets" aesthetic)
+  const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+  grad.addColorStop(0, colors.signalBuyBg);
+  grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+
+  ctx.beginPath();
+  ctx.moveTo(xOf(0), padT + plotH);
+  points.forEach((p, idx) => ctx.lineTo(xOf(idx), yOf(p.value)));
+  ctx.lineTo(xOf(points.length - 1), padT + plotH);
+  ctx.closePath();
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Mint glowing stroke
+  ctx.save();
+  ctx.strokeStyle = colors.buy;
+  ctx.lineWidth = 2.4;
+  ctx.shadowColor = colors.buy;
+  ctx.shadowBlur = 12;
+  ctx.beginPath();
+  points.forEach((p, idx) => {
+    const x = xOf(idx);
+    const y = yOf(p.value);
+    if (idx === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+  ctx.restore();
+
+  // Glowing white terminal node
+  const lastIdx = points.length - 1;
+  const lx = xOf(lastIdx);
+  const ly = yOf(points[lastIdx].value);
+  ctx.beginPath();
+  ctx.arc(lx, ly, 4.5, 0, Math.PI * 2);
+  ctx.fillStyle = colors.inkPrimary;
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = colors.buy;
+  ctx.stroke();
+
+  // X-axis labels
+  ctx.fillStyle = colors.inkMuted;
+  ctx.font = `10px ${colors.fontMono}`;
+  const step = Math.max(1, Math.floor(points.length / 4));
+  for (let i = 0; i < points.length; i += step) {
+    ctx.fillText(points[i].label, Math.max(padL, xOf(i) - 10), h - 6);
+  }
+}

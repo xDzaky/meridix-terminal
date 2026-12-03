@@ -529,6 +529,89 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
 
         return await asyncio.to_thread(_load)
 
+    @app.get("/api/v1/meridix/overview")
+    async def get_meridix_overview(user_id: str = Query(default="owner-super-admin")) -> dict[str, Any]:
+        """Return MERIDIX platform overview, wallet/bot status, builder fee, and recent executions."""
+        from src.analytics.knowledge_archive import KnowledgeArchive
+        from src.meridix.platform_store import MeridixPlatformStore
+
+        def _load() -> dict[str, Any]:
+            ov = MeridixPlatformStore().get_platform_overview(user_id=user_id)
+            arch = KnowledgeArchive().get_summary(limit=8)
+            ov["recent_lessons"] = arch.get("recent_lessons", [])
+            ov["recent_analyses"] = arch.get("recent_analyses", [])
+            return ov
+
+        return await asyncio.to_thread(_load)
+
+    @app.post("/api/v1/meridix/wallet/connect")
+    async def connect_meridix_wallet(payload: dict[str, Any]) -> dict[str, Any]:
+        """3-Step Non-Custodial Connect Wizard: wallet -> trade-only AES-256-GCM agent -> ApproveBuilderFee."""
+        from src.meridix.platform_store import MeridixPlatformStore
+
+        uid = str(payload.get("user_id") or "owner-super-admin")
+        addr = str(payload.get("user_main_address") or "").strip()
+        if not addr.startswith("0x") or len(addr) < 10:
+            raise HTTPException(status_code=400, detail="Valid EVM wallet address (0x...) is required.")
+        net = str(payload.get("network") or "HYPERLIQUID_TESTNET")
+        if net not in {"HYPERLIQUID_TESTNET", "HYPERLIQUID_MAINNET"}:
+            net = "HYPERLIQUID_TESTNET"
+        approved = bool(payload.get("builder_fee_approved", True))
+        bps = int(payload.get("approved_max_fee_bps", 50))
+
+        def _exec() -> dict[str, Any]:
+            return MeridixPlatformStore().connect_non_custodial_wallet(
+                user_id=uid,
+                user_main_address=addr,
+                network=net,  # type: ignore[arg-type]
+                builder_fee_approved=approved,
+                approved_max_fee_bps=min(max(bps, 10), 100),
+            )
+
+        return await asyncio.to_thread(_exec)
+
+    @app.post("/api/v1/meridix/bot/config")
+    async def update_meridix_bot_config(payload: dict[str, Any]) -> dict[str, Any]:
+        """Update per-user MERIDIX bot toggle, strategy mode, risk %, and leverage cap."""
+        from src.meridix.platform_store import MeridixPlatformStore
+
+        uid = str(payload.get("user_id") or "owner-super-admin")
+        bot_enabled = bool(payload.get("bot_enabled", True))
+        strategy_mode = str(payload.get("strategy_mode") or "V21_DUAL_MODE_2027")
+        risk_pct = float(payload.get("risk_per_trade_pct", 5.0))
+        max_lev = int(payload.get("max_leverage", 10))
+        assets = payload.get("enabled_assets")
+        enabled_assets = [str(a) for a in assets] if isinstance(assets, list) else ["BTC/USDT", "XAU/USD", "ETH/USDT"]
+
+        def _exec() -> dict[str, Any]:
+            return MeridixPlatformStore().update_bot_config(
+                user_id=uid,
+                bot_enabled=bot_enabled,
+                strategy_mode=strategy_mode,
+                risk_per_trade_pct=min(max(risk_pct, 0.25), 18.0),
+                max_leverage=min(max(max_lev, 1), 20),
+                enabled_assets=enabled_assets,
+            )
+
+        return await asyncio.to_thread(_exec)
+
+    @app.post("/api/v1/meridix/admin/kill-switch")
+    async def toggle_meridix_kill_switch(payload: dict[str, Any]) -> dict[str, Any]:
+        """SUPER_ADMIN Global Emergency Kill-Switch pausing/resuming all user bots."""
+        from src.meridix.platform_store import MeridixPlatformStore
+
+        active = bool(payload.get("active", False))
+        reason = str(payload.get("reason") or ("Manual SUPER_ADMIN emergency halt" if active else "Resumed by SUPER_ADMIN"))
+        actor_role = str(payload.get("actor_role") or "SUPER_ADMIN")
+
+        def _exec() -> dict[str, Any]:
+            return MeridixPlatformStore().set_global_kill_switch(active=active, reason=reason, actor_role=actor_role)
+
+        try:
+            return await asyncio.to_thread(_exec)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+
     @app.get("/api/v1/knowledge-archive")
     async def get_knowledge_archive(limit: int = Query(default=25, ge=5, le=100)) -> dict[str, Any]:
         """Return archived news, market analyses, technical playbooks, and SL self-learning weights."""

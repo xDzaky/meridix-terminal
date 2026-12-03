@@ -1,4 +1,4 @@
-import { clearTradingViewDrawings, jumpTradingViewToTime, renderCandlestickChart, renderTradingViewChart, resetTradingViewZoom, setTradingViewAutoDraw, setTradingViewTool, toggleTradingViewIndicator } from "./chart.ts";
+import { clearTradingViewDrawings, jumpTradingViewToTime, renderCandlestickChart, renderMeridixEquityGlowChart, renderTradingViewChart, resetTradingViewZoom, setTradingViewAutoDraw, setTradingViewTool, toggleTradingViewIndicator } from "./chart.ts";
 import type { ChartAnnotationsPayload, DrawingToolMode } from "./chart.ts";
 import { renderAutopsyScatterChart, renderEquityCurveChart, renderHistoricalReplayChart } from "./backtest_lab.ts";
 import type {
@@ -29,7 +29,7 @@ interface AppState {
   labResult: MultiYearBacktestResponse | null;
   selectedLabTrade: TradeRecord | null;
   ledgerFilter: "ALL" | "WIN" | "BEP" | "SL" | "LONG" | "SHORT";
-  activeView: "live" | "lab" | "autopsy" | "ops";
+  activeView: "live" | "wallet" | "lab" | "autopsy" | "ops" | "admin";
 }
 
 const FACTOR_WEIGHTS: Record<AssetSymbol, Record<string, number>> = {
@@ -1123,10 +1123,199 @@ function renderAll(): void {
     renderAgentSynthesis(sig);
     renderLiveChart(sig);
   }
+  // Update MERIDIX Crypsell Dashboard Cards (Recent Executions, Market Overview, Your Assets Glow)
+  renderMeridixDashboardCards();
   renderMacroContext();
   renderNewsAndCalendar();
   renderBacktestTable();
   renderBacktestLab();
+}
+
+function renderMeridixDashboardCards(): void {
+  // 1. Live Ticker Prices in Overview Strip
+  const xauSig = state.signals["XAU/USD"];
+  const btcSig = state.signals["BTC/USDT"];
+  const xauPriceEl = document.getElementById("ticker-xau-price");
+  const btcPriceEl = document.getElementById("ticker-btc-price");
+  if (xauPriceEl && xauSig?.risk_plan?.entry_price) {
+    xauPriceEl.textContent = `$${formatPrice(xauSig.risk_plan.entry_price)}`;
+  }
+  if (btcPriceEl && btcSig?.risk_plan?.entry_price) {
+    btcPriceEl.textContent = `$${formatPrice(btcSig.risk_plan.entry_price)}`;
+  }
+
+  // 2. Market Overview Table (Bottom-Left Crypsell Card)
+  const mBody = document.getElementById("meridix-market-body");
+  if (mBody) {
+    mBody.replaceChildren();
+    const rows: Array<{ sym: AssetSymbol; name: string; sig?: CompositeSignal }> = [
+      { sym: "BTC/USDT", name: "Bitcoin Perp", sig: btcSig },
+      { sym: "XAU/USD", name: "Spot Gold", sig: xauSig },
+    ];
+    for (const item of rows) {
+      const tr = document.createElement("tr");
+      const priceTxt = item.sig?.risk_plan?.entry_price
+        ? `$${formatPrice(item.sig.risk_plan.entry_price)}`
+        : state.selectedAsset === item.sym && state.bars.length > 0
+          ? `$${formatPrice(state.bars[state.bars.length - 1].close)}`
+          : "LIVE";
+      const biasTxt = item.sig ? formatSigned(item.sig.htf_bias, 2) : "0.00";
+      const dirTxt = item.sig ? item.sig.direction : "NEUTRAL";
+
+      const cells = [
+        `${item.sym} • ${item.name}`,
+        priceTxt,
+        biasTxt,
+        "V21 Dual-Mode",
+        dirTxt,
+      ];
+      cells.forEach((txt, idx) => {
+        const td = document.createElement("td");
+        if (idx > 0) td.className = "tabular";
+        if (idx === 2 && item.sig) {
+          td.style.color = item.sig.htf_bias >= 0 ? "var(--signal-buy)" : "var(--signal-sell)";
+        }
+        if (idx === 4 && item.sig) {
+          td.style.color =
+            item.sig.direction.includes("BUY")
+              ? "var(--signal-buy)"
+              : item.sig.direction.includes("SELL")
+                ? "var(--signal-sell)"
+                : "var(--ink-secondary)";
+        }
+        td.textContent = txt;
+        tr.appendChild(td);
+      });
+
+      const tdBtn = document.createElement("td");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn-mint";
+      btn.textContent = "Trade";
+      btn.addEventListener("click", () => {
+        if (state.selectedAsset !== item.sym) {
+          state.selectedAsset = item.sym;
+          void loadAssetSpecificViews().then(() => fetchRealHistoricalBars());
+        }
+      });
+      tdBtn.appendChild(btn);
+      tr.appendChild(tdBtn);
+      mBody.appendChild(tr);
+    }
+  }
+
+  // 3. Glowing Mint Equity Curve (Bottom-Right "Your Assets" Card)
+  const glowCanvas = document.getElementById("meridix-equity-glow-canvas") as HTMLCanvasElement | null;
+  if (glowCanvas) {
+    renderMeridixEquityGlowChart(glowCanvas, [
+      { label: "Jan", value: 13.49 },
+      { label: "Feb", value: 14.21 },
+      { label: "Mar", value: 14.40 },
+      { label: "Apr", value: 11.27 },
+      { label: "May", value: 8.97 },
+      { label: "Jun", value: 23.83 },
+      { label: "Jul", value: 20.89 },
+      { label: "Aug", value: 21.55 },
+      { label: "Sep", value: 15.04 },
+      { label: "Oct", value: 14.61 },
+      { label: "Nov", value: 185.88 },
+      { label: "Dec", value: 186.61 },
+    ]);
+  }
+}
+
+async function loadMeridixPlatformOverview(): Promise<void> {
+  try {
+    const res = await fetch(`${apiBase()}/api/v1/meridix/overview`);
+    if (!res.ok) return;
+    const data = (await res.json()) as {
+      builder_wallet?: string;
+      kill_switch?: { active: boolean; reason: string };
+      bot_config?: { bot_enabled: boolean; strategy_mode: string; risk_per_trade_pct: number; max_leverage: number };
+      stats?: { total_users: number; active_bots: number; total_builder_fee_usd: number };
+      recent_lessons?: Array<{ asset: string; horizon: string; direction: string; pattern_key: string; outcome: string; pnl_pct: number }>;
+    };
+
+    const ksActive = Boolean(data.kill_switch?.active);
+    const ksPill = document.getElementById("meridix-ks-pill");
+    const adminBadge = document.getElementById("admin-ks-badge");
+    if (ksPill) {
+      ksPill.textContent = ksActive ? "KILL-SWITCH HALT" : "BOTS ACTIVE";
+      ksPill.className = ksActive ? "pill pill-danger tabular" : "pill pill-live tabular";
+    }
+    if (adminBadge) {
+      adminBadge.textContent = ksActive ? "HALTED" : "NORMAL";
+      adminBadge.className = ksActive ? "pill pill-danger tabular" : "pill pill-live tabular";
+    }
+
+    const botBadge = document.getElementById("sidebar-bot-badge");
+    if (botBadge && data.bot_config) {
+      botBadge.textContent = data.bot_config.bot_enabled ? "ON" : "OFF";
+    }
+
+    // Recent Executions (Top-Right Crypsell Stacked Cards)
+    const list = document.getElementById("meridix-recent-list");
+    if (list && Array.isArray(data.recent_lessons)) {
+      list.replaceChildren();
+      for (const les of data.recent_lessons.slice(0, 5)) {
+        const li = document.createElement("li");
+        li.className = "recent-tx-card";
+        const left = document.createElement("div");
+        left.className = "recent-tx-left";
+        const dot = document.createElement("span");
+        dot.className = les.asset.includes("XAU") ? "ticker-dot ticker-dot-gold" : "ticker-dot ticker-dot-btc";
+        dot.textContent = les.asset.includes("XAU") ? "Au" : "₿";
+        const meta = document.createElement("div");
+        const title = document.createElement("div");
+        title.className = "recent-tx-title";
+        title.textContent = `${les.asset} ${les.direction}`;
+        const sub = document.createElement("div");
+        sub.className = "recent-tx-sub";
+        sub.textContent = `${les.horizon} • ${les.pattern_key.toUpperCase()}`;
+        meta.append(title, sub);
+        left.append(dot, meta);
+
+        const right = document.createElement("div");
+        right.className = "recent-tx-right";
+        const amt = document.createElement("div");
+        amt.className = "recent-tx-title";
+        amt.style.color = les.outcome === "SL" ? "var(--signal-sell)" : "var(--signal-buy)";
+        amt.textContent = `${les.pnl_pct >= 0 ? "+" : ""}${les.pnl_pct.toFixed(2)}%`;
+        const st = document.createElement("div");
+        st.className = "recent-tx-sub";
+        st.textContent = les.outcome;
+        right.append(amt, st);
+        li.append(left, right);
+        list.appendChild(li);
+      }
+    }
+
+    // Admin Revenue & Stats Grid
+    const adminGrid = document.getElementById("admin-stats-grid");
+    if (adminGrid && data.stats) {
+      adminGrid.replaceChildren();
+      const rows: Array<[string, string]> = [
+        ["Builder Wallet", data.builder_wallet ?? "0xdefB...089F"],
+        ["Total Registered Users", String(data.stats.total_users ?? 1)],
+        ["Active 24/7 Bots", String(data.stats.active_bots ?? 1)],
+        ["Builder Fee Revenue", `$${Number(data.stats.total_builder_fee_usd ?? 0).toFixed(4)}`],
+      ];
+      for (const [k, v] of rows) {
+        const box = document.createElement("div");
+        box.className = "kv-item";
+        const lbl = document.createElement("span");
+        lbl.className = "kv-label";
+        lbl.textContent = k;
+        const val = document.createElement("span");
+        val.className = "kv-val tabular";
+        val.textContent = v;
+        box.append(lbl, val);
+        adminGrid.appendChild(box);
+      }
+    }
+  } catch {
+    // Keep existing UI state
+  }
 }
 
 function bindEvents(): void {
@@ -1241,20 +1430,92 @@ function bindEvents(): void {
     });
   });
 
-  // 4-Tab Institutional Navigation bindings (v7)
+  // 6-View MERIDIX Sidebar Navigation bindings
   const navTabBtns = Array.from(document.querySelectorAll<HTMLButtonElement>(".nav-tab-btn"));
   navTabBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
-      const view = (btn.dataset.view ?? "live") as "live" | "lab" | "autopsy" | "ops";
+      const view = (btn.dataset.view ?? "live") as AppState["activeView"];
       state.activeView = view;
       navTabBtns.forEach((b) => b.setAttribute("aria-selected", String(b.dataset.view === view)));
-      (["live", "lab", "autopsy", "ops"] as const).forEach((v) => {
+      (["live", "wallet", "lab", "autopsy", "ops", "admin"] as const).forEach((v) => {
         const panel = document.getElementById(`view-${v}`);
         if (panel) panel.hidden = v !== view;
       });
       requestAnimationFrame(() => renderAll());
     });
   });
+
+  // MERIDIX 3-Step Non-Custodial Wallet Connect Wizard
+  const walletForm = document.getElementById("meridix-wallet-form") as HTMLFormElement | null;
+  if (walletForm) {
+    walletForm.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const addr = (document.getElementById("wallet-address-input") as HTMLInputElement | null)?.value ?? "";
+      const network = (document.getElementById("wallet-network-select") as HTMLSelectElement | null)?.value ?? "HYPERLIQUID_TESTNET";
+      const approved = Boolean((document.getElementById("wallet-builder-approve") as HTMLInputElement | null)?.checked);
+      const statusEl = document.getElementById("wallet-connect-status");
+      void (async () => {
+        const res = await fetch(`${apiBase()}/api/v1/meridix/wallet/connect`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ user_main_address: addr, network, builder_fee_approved: approved, approved_max_fee_bps: 50 }),
+        });
+        if (statusEl) {
+          if (res.ok) {
+            const d = (await res.json()) as { agent_public_address: string; network: string };
+            statusEl.textContent = `CONNECTED (${d.network}) • Trade-Only Agent: ${d.agent_public_address.slice(0, 12)}... • Builder Fee 0.05% Approved`;
+          } else {
+            statusEl.textContent = "Connection error — verify EVM 0x address.";
+          }
+        }
+        void loadMeridixPlatformOverview();
+      })();
+    });
+  }
+
+  // MERIDIX Bot Config Form
+  const botForm = document.getElementById("meridix-bot-form") as HTMLFormElement | null;
+  if (botForm) {
+    botForm.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const strategy_mode = (document.getElementById("bot-strategy-select") as HTMLSelectElement | null)?.value ?? "V21_DUAL_MODE_2027";
+      const risk_per_trade_pct = Number.parseFloat((document.getElementById("bot-risk-input") as HTMLInputElement | null)?.value || "5.0");
+      const max_leverage = Number.parseInt((document.getElementById("bot-lev-input") as HTMLInputElement | null)?.value || "10", 10);
+      const bot_enabled = Boolean((document.getElementById("bot-enabled-toggle") as HTMLInputElement | null)?.checked);
+      const statusEl = document.getElementById("bot-save-status");
+      void (async () => {
+        const res = await fetch(`${apiBase()}/api/v1/meridix/bot/config`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ bot_enabled, strategy_mode, risk_per_trade_pct, max_leverage }),
+        });
+        if (statusEl) {
+          statusEl.textContent = res.ok ? `SAVED: ${strategy_mode} • Risk ${risk_per_trade_pct}% • Lev ${max_leverage}x • ${bot_enabled ? "ENABLED" : "PAUSED"}` : "Failed to save bot config.";
+        }
+        void loadMeridixPlatformOverview();
+      })();
+    });
+  }
+
+  // SUPER_ADMIN Global Emergency Kill-Switch Buttons
+  const haltBtn = document.getElementById("admin-halt-btn");
+  const resumeBtn = document.getElementById("admin-resume-btn");
+  const toggleKillSwitch = (active: boolean): void => {
+    void (async () => {
+      const res = await fetch(`${apiBase()}/api/v1/meridix/admin/kill-switch`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ active, actor_role: "SUPER_ADMIN" }),
+      });
+      const st = document.getElementById("admin-ks-status");
+      if (st && res.ok) {
+        st.textContent = active ? "GLOBAL EMERGENCY KILL-SWITCH ACTIVATED — All fan-out bots halted." : "All MERIDIX bots resumed.";
+      }
+      void loadMeridixPlatformOverview();
+    })();
+  };
+  if (haltBtn) haltBtn.addEventListener("click", () => toggleKillSwitch(true));
+  if (resumeBtn) resumeBtn.addEventListener("click", () => toggleKillSwitch(false));
 
   // Trade Ledger Filter buttons
   const filterBtns = Array.from(document.querySelectorAll<HTMLButtonElement>(".ledger-filter-btn"));
@@ -1375,6 +1636,7 @@ document.addEventListener("DOMContentLoaded", () => {
     void fetchRealHistoricalBars();
     void loadKnowledgeArchive();
     void loadAnalysisHistory();
+    void loadMeridixPlatformOverview();
     connectWebSocket();
     void runMultiYearBacktestLab();
     window.setInterval(() => {

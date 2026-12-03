@@ -1,0 +1,28 @@
+# MERIDIX Production Stack — RAM-Optimized for AWS Lightsail (2 vCPU / 2 GB RAM)
+services:
+  redis:
+    image: redis:7-alpine
+    restart: always
+    command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+
+  meridix-api:
+    build: ..
+    restart: always
+    ports:
+      - "8000:8000"
+    env_file:
+      - ../.env
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+      - MERIDIX_BUILDER_ADDRESS=0xdefBde7C8Fbf4b48f940566Cb5fC262347Fa089F
+    depends_on:
+      - redis
+    mem_limit: 512m
+    command: ["uvicorn", "src.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+
+  uptime-kuma:
+    image: louislam/uptime-kuma:1
+    restart: always
+    ports:
+      - "3001:3001"
+    mem_limit: 256m
