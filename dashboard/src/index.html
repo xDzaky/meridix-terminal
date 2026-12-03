@@ -179,21 +179,36 @@
         <!-- Panel 2: Interactive K-Line + Overlays + ATR Ladder -->
         <section class="panel col-desk-8 span-tablet-2" aria-labelledby="heading-chart">
           <div class="panel-header">
-            <h2 id="heading-chart" class="panel-title">Interactive TradingView Chart • Real History &amp; Execution Ladder</h2>
+            <h2 id="heading-chart" class="panel-title">Interactive TradingView Chart • Auto-Draw ICT/OB/BB/VP &amp; Real History</h2>
             <div class="chart-legend">
               <span id="chart-history-badge" class="panel-meta tabular">Drag left for history</span>
               <button type="button" id="tv-reset-zoom-btn" class="btn-action btn-compact">Latest</button>
-              <span><i class="legend-dot" style="background: var(--accent-gold)"></i>VWAP</span>
-              <span><i class="legend-dot" style="background: var(--accent-btc)"></i>EMA 50</span>
-              <span><i class="legend-dot" style="background: var(--ema-slow)"></i>EMA 200</span>
             </div>
           </div>
+
+          <div class="tv-toolbar" role="toolbar" aria-label="TradingView Drawing Tools and Indicator Toggles">
+            <div class="tv-tool-group">
+              <button type="button" id="tv-autodraw-btn" class="btn-action btn-compact btn-active" aria-pressed="true">Auto-Draw: ON</button>
+              <button type="button" class="btn-action btn-compact tv-tool-btn btn-active" data-tool="cursor" aria-pressed="true">Cursor</button>
+              <button type="button" class="btn-action btn-compact tv-tool-btn" data-tool="trendline" aria-pressed="false">Trendline</button>
+              <button type="button" class="btn-action btn-compact tv-tool-btn" data-tool="hline" aria-pressed="false">H-Line</button>
+              <button type="button" class="btn-action btn-compact tv-tool-btn" data-tool="box" aria-pressed="false">Zone Box</button>
+              <button type="button" id="tv-clear-drawings-btn" class="btn-action btn-compact">Clear</button>
+            </div>
+            <div class="tv-tool-group">
+              <button type="button" class="btn-action btn-compact tv-ind-btn btn-active" data-ind="ema50" aria-pressed="true">EMA 50</button>
+              <button type="button" class="btn-action btn-compact tv-ind-btn btn-active" data-ind="ema200" aria-pressed="true">EMA 200</button>
+              <button type="button" class="btn-action btn-compact tv-ind-btn btn-active" data-ind="vwap" aria-pressed="true">VWAP</button>
+              <button type="button" class="btn-action btn-compact tv-ind-btn btn-active" data-ind="bb" aria-pressed="true">BB(20,2)</button>
+            </div>
+          </div>
+
           <div class="chart-wrapper">
             <div
               id="tv-chart-container"
               class="tv-chart-container"
               role="region"
-              aria-label="Interactive TradingView candlestick chart with historical scroll, zoom, EMA 50, EMA 200, VWAP, and ATR SL/TP levels"
+              aria-label="Interactive TradingView candlestick chart with auto-drawn OB, Breaker Block, FVG, BSL, SSL, BOS, R:R boxes, and drawing tools"
             ></div>
             <canvas
               id="kline-canvas"
@@ -201,6 +216,8 @@
               aria-label="Fallback candlestick chart displaying OHLCV price bars and ATR Stop-Loss and Take-Profit levels"
             ></canvas>
           </div>
+
+          <div id="tv-analysis-strip" class="tv-analysis-strip" aria-label="Chart Analysis History (Click to Jump)"></div>
         </section>
 
         <!-- Panel 3: ATR Risk Plan & skfolio Allocation -->

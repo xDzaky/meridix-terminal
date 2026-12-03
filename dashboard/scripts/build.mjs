@@ -13,12 +13,13 @@ mkdirSync(assetsDir, { recursive: true });
 // Compile chart.ts, backtest_lab.ts, and app.ts into a single clean ES module bundle using Node 26 stripTypeScriptTypes
 const chartTs = readFileSync(join(srcDir, "chart.ts"), "utf-8")
   .replace(/^import type .*$/gm, "")
-  .replace(/^export function /gm, "function ");
+  .replace(/^export (function|interface|type) /gm, "$1 ");
 const labTs = readFileSync(join(srcDir, "backtest_lab.ts"), "utf-8")
   .replace(/^import type .*$/gm, "")
   .replace(/^export function /gm, "function ");
 const appTs = readFileSync(join(srcDir, "app.ts"), "utf-8")
-  .replace(/^import \{[^}]*\} from "\.\/chart\.ts";$/gm, "")
+  .replace(/^import \{[\s\S]*?\} from "\.\/chart\.ts";$/gm, "")
+  .replace(/^import type .*from "\.\/chart\.ts";$/gm, "")
   .replace(/^import \{ renderAutopsyScatterChart, renderEquityCurveChart, renderHistoricalReplayChart \}.*$/gm, "")
   .replace(/^import type [\s\S]*?from "\.\/types\.ts";$/gm, "");
 

@@ -1,4 +1,5 @@
-import { renderCandlestickChart, renderTradingViewChart, resetTradingViewZoom } from "./chart.ts";
+import { clearTradingViewDrawings, jumpTradingViewToTime, renderCandlestickChart, renderTradingViewChart, resetTradingViewZoom, setTradingViewAutoDraw, setTradingViewTool, toggleTradingViewIndicator } from "./chart.ts";
+import type { ChartAnnotationsPayload, DrawingToolMode } from "./chart.ts";
 import { renderAutopsyScatterChart, renderEquityCurveChart, renderHistoricalReplayChart } from "./backtest_lab.ts";
 import type {
   AssetSymbol,
@@ -928,18 +929,47 @@ async function runMultiYearBacktestLab(): Promise<void> {
   }
 }
 
+let latestChartAnnotations: ChartAnnotationsPayload = { zones: [], lines: [], positions: [] };
+
+function renderChartAnalysisStrip(): void {
+  const strip = document.getElementById("tv-analysis-strip");
+  if (!strip) return;
+  strip.replaceChildren();
+  const positions = latestChartAnnotations.positions ?? [];
+  if (positions.length === 0) {
+    const empty = document.createElement("span");
+    empty.className = "panel-meta tabular";
+    empty.textContent = "Auto-Draw active: monitoring OB / BB / FVG / BSL / SSL / BOS structures in real time...";
+    strip.appendChild(empty);
+    return;
+  }
+  for (const pos of positions.slice(-6).reverse()) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "tv-signal-chip tabular";
+    const dt = new Date(pos.t_start * 1000).toISOString().slice(5, 16).replace("T", " ");
+    btn.textContent = `${pos.side} @ ${pos.entry} (${dt}) • ${pos.reason}`;
+    btn.style.borderColor = pos.side === "LONG" ? "var(--signal-buy)" : "var(--signal-sell)";
+    btn.addEventListener("click", () => jumpTradingViewToTime(pos.t_start));
+    strip.appendChild(btn);
+  }
+}
+
 function renderLiveChart(sig: CompositeSignal): void {
   const tvContainer = document.getElementById("tv-chart-container");
   const canvas = document.getElementById("kline-canvas") as HTMLCanvasElement | null;
   const badge = document.getElementById("chart-history-badge");
   const datasetKey = `${state.selectedAsset}:${state.timeframe}:${state.bars.length}`;
 
-  if (tvContainer && renderTradingViewChart(tvContainer, state.bars, sig.risk_plan, datasetKey)) {
+  if (tvContainer && renderTradingViewChart(tvContainer, state.bars, sig.risk_plan, datasetKey, latestChartAnnotations)) {
     tvContainer.hidden = false;
     if (canvas) canvas.hidden = true;
     if (badge) {
-      badge.textContent = `${state.bars.length} real bars • Drag left for history`;
+      const zc = latestChartAnnotations.zones.length;
+      const pc = latestChartAnnotations.positions.length;
+      badge.textContent = `${state.bars.length} bars • ${zc} zones • ${pc} setups • Drag left for history`;
     }
+    renderChartAnalysisStrip();
     return;
   }
   if (tvContainer) tvContainer.hidden = true;
@@ -958,9 +988,15 @@ async function fetchRealHistoricalBars(): Promise<void> {
     });
     const res = await fetch(`${apiBase()}/api/v1/chart/history?${q.toString()}`);
     if (!res.ok) return;
-    const data = (await res.json()) as { bars?: ChartOverlayBar[] };
+    const data = (await res.json()) as {
+      bars?: Array<ChartOverlayBar & { bb_upper?: number | null; bb_lower?: number | null }>;
+      annotations?: ChartAnnotationsPayload;
+    };
+    if (data.annotations) {
+      latestChartAnnotations = data.annotations;
+    }
     if (Array.isArray(data.bars) && data.bars.length > 0) {
-      const merged = new Map<string, ChartOverlayBar>();
+      const merged = new Map<string, ChartOverlayBar & { bb_upper?: number | null; bb_lower?: number | null }>();
       for (const b of data.bars) {
         merged.set(b.timestamp_utc, {
           timestamp_utc: b.timestamp_utc,
@@ -972,10 +1008,14 @@ async function fetchRealHistoricalBars(): Promise<void> {
           ema_200: b.ema_200 ?? null,
           supertrend: b.supertrend ?? null,
           vwap: b.vwap ?? null,
+          bb_upper: b.bb_upper ?? null,
+          bb_lower: b.bb_lower ?? null,
         });
       }
       for (const b of state.bars) {
-        merged.set(b.timestamp_utc, b);
+        if (!merged.has(b.timestamp_utc)) {
+          merged.set(b.timestamp_utc, b);
+        }
       }
       state.bars = Array.from(merged.values()).sort((a, b) => a.timestamp_utc.localeCompare(b.timestamp_utc));
       const sig = state.signals[state.selectedAsset];
@@ -1286,6 +1326,48 @@ function bindEvents(): void {
       resetTradingViewZoom();
     });
   }
+
+  // TradingView Auto-Draw, Drawing Toolbar, and Indicator Toggles
+  const autoDrawBtn = document.getElementById("tv-autodraw-btn");
+  if (autoDrawBtn) {
+    autoDrawBtn.addEventListener("click", () => {
+      const next = autoDrawBtn.getAttribute("aria-pressed") !== "true";
+      autoDrawBtn.setAttribute("aria-pressed", String(next));
+      autoDrawBtn.classList.toggle("btn-active", next);
+      autoDrawBtn.textContent = next ? "Auto-Draw: ON" : "Auto-Draw: OFF";
+      setTradingViewAutoDraw(next);
+    });
+  }
+
+  const toolBtns = Array.from(document.querySelectorAll<HTMLButtonElement>(".tv-tool-btn"));
+  toolBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const mode = (btn.dataset.tool ?? "cursor") as DrawingToolMode;
+      setTradingViewTool(mode);
+      toolBtns.forEach((b) => {
+        const active = b === btn;
+        b.setAttribute("aria-pressed", String(active));
+        b.classList.toggle("btn-active", active);
+      });
+    });
+  });
+
+  const clearDrawBtn = document.getElementById("tv-clear-drawings-btn");
+  if (clearDrawBtn) {
+    clearDrawBtn.addEventListener("click", () => clearTradingViewDrawings());
+  }
+
+  const indBtns = Array.from(document.querySelectorAll<HTMLButtonElement>(".tv-ind-btn"));
+  indBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const key = btn.dataset.ind as "ema50" | "ema200" | "vwap" | "bb" | undefined;
+      if (!key) return;
+      const next = btn.getAttribute("aria-pressed") !== "true";
+      btn.setAttribute("aria-pressed", String(next));
+      btn.classList.toggle("btn-active", next);
+      toggleTradingViewIndicator(key, next);
+    });
+  });
 
   window.addEventListener("resize", () => {
     const sig = state.signals[state.selectedAsset];

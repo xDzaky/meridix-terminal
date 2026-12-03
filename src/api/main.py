@@ -349,6 +349,7 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
                 )
 
             closes = merged["close"].to_numpy(dtype=float) if not merged.empty else []
+            opens = merged["open"].to_numpy(dtype=float) if not merged.empty else []
             highs = merged["high"].to_numpy(dtype=float) if not merged.empty else []
             lows = merged["low"].to_numpy(dtype=float) if not merged.empty else []
             vols = merged["volume"].to_numpy(dtype=float) if ("volume" in merged.columns and not merged.empty) else []
@@ -356,10 +357,24 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
             e200 = ema(closes, 200) if len(closes) else []
             vw, _ = rolling_vwap(highs, lows, closes, vols, window=24) if len(closes) else ([], [])
 
+            from src.quant.chart_annotations import generate_causal_chart_annotations
+
+            times_unix = [
+                int(row["timestamp_utc"].timestamp()) if hasattr(row["timestamp_utc"], "timestamp") else 0
+                for _, row in merged.iterrows()
+            ]
+            ann = (
+                generate_causal_chart_annotations(times_unix, opens, highs, lows, closes, vols)
+                if len(closes) >= 30
+                else {"zones": [], "lines": [], "positions": [], "bb_upper": [], "bb_lower": []}
+            )
+            bb_hi = ann.get("bb_upper", [])
+            bb_lo = ann.get("bb_lower", [])
+
             bars = []
             for idx, row in merged.iterrows():
                 ts_val = row["timestamp_utc"]
-                unix_sec = int(ts_val.timestamp()) if hasattr(ts_val, "timestamp") else 0
+                unix_sec = times_unix[idx]
                 bars.append(
                     {
                         "time": unix_sec,
@@ -372,6 +387,8 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
                         "ema_50": round(float(e50[idx]), 2),
                         "ema_200": round(float(e200[idx]), 2),
                         "vwap": round(float(vw[idx]), 2),
+                        "bb_upper": round(float(bb_hi[idx]), 2) if idx < len(bb_hi) else None,
+                        "bb_lower": round(float(bb_lo[idx]), 2) if idx < len(bb_lo) else None,
                     }
                 )
             return {
@@ -381,6 +398,11 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
                 "pure_real": pure_real,
                 "total_bars": len(bars),
                 "bars": bars,
+                "annotations": {
+                    "zones": ann.get("zones", []),
+                    "lines": ann.get("lines", []),
+                    "positions": ann.get("positions", []),
+                },
             }
 
         return await asyncio.to_thread(_load_hist)

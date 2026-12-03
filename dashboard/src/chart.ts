@@ -252,20 +252,73 @@ export function renderCandlestickChart(
   }
 }
 
+export interface ChartAnnotationZone {
+  kind: string;
+  label: string;
+  side: string;
+  t_start: number;
+  t_end: number;
+  low: number;
+  high: number;
+}
+
+export interface ChartAnnotationLine {
+  kind: string;
+  label: string;
+  t_start: number;
+  t_end: number;
+  price: number;
+}
+
+export interface ChartAnnotationPosition {
+  side: string;
+  t_start: number;
+  t_end: number;
+  entry: number;
+  sl: number;
+  tp: number;
+  label: string;
+  reason: string;
+}
+
+export interface ChartAnnotationsPayload {
+  zones: ChartAnnotationZone[];
+  lines: ChartAnnotationLine[];
+  positions: ChartAnnotationPosition[];
+}
+
+export type DrawingToolMode = "cursor" | "trendline" | "hline" | "box";
+
+interface UserDrawing {
+  kind: "trendline" | "hline" | "box";
+  t1: number;
+  p1: number;
+  t2: number;
+  p2: number;
+}
+
+interface LightweightChartsSeries {
+  setData: (data: unknown[]) => void;
+  applyOptions: (opts: Record<string, unknown>) => void;
+  createPriceLine: (opts: Record<string, unknown>) => unknown;
+  removePriceLine: (line: unknown) => void;
+  priceToCoordinate: (price: number) => number | null;
+  coordinateToPrice: (coord: number) => number | null;
+}
+
 interface LightweightChartsGlobal {
   createChart: (
     container: HTMLElement,
     options: Record<string, unknown>,
   ) => {
-    addSeries: (seriesType: unknown, options?: Record<string, unknown>) => {
-      setData: (data: unknown[]) => void;
-      createPriceLine: (opts: Record<string, unknown>) => unknown;
-      removePriceLine: (line: unknown) => void;
-    };
+    addSeries: (seriesType: unknown, options?: Record<string, unknown>) => LightweightChartsSeries;
     timeScale: () => {
       fitContent: () => void;
       scrollToRealTime: () => void;
       setVisibleLogicalRange: (range: { from: number; to: number }) => void;
+      timeToCoordinate: (time: number) => number | null;
+      coordinateToTime: (x: number) => number | null;
+      subscribeVisibleLogicalRangeChange: (cb: () => void) => void;
     };
     applyOptions: (opts: Record<string, unknown>) => void;
     remove: () => void;
@@ -275,16 +328,304 @@ interface LightweightChartsGlobal {
 }
 
 let tvChartInstance: ReturnType<LightweightChartsGlobal["createChart"]> | null = null;
-let tvCandleSeries: ReturnType<ReturnType<LightweightChartsGlobal["createChart"]>["addSeries"]> | null = null;
-let tvEma50Series: ReturnType<ReturnType<LightweightChartsGlobal["createChart"]>["addSeries"]> | null = null;
-let tvEma200Series: ReturnType<ReturnType<LightweightChartsGlobal["createChart"]>["addSeries"]> | null = null;
-let tvVwapSeries: ReturnType<ReturnType<LightweightChartsGlobal["createChart"]>["addSeries"]> | null = null;
+let tvCandleSeries: LightweightChartsSeries | null = null;
+let tvEma50Series: LightweightChartsSeries | null = null;
+let tvEma200Series: LightweightChartsSeries | null = null;
+let tvVwapSeries: LightweightChartsSeries | null = null;
+let tvBbUpperSeries: LightweightChartsSeries | null = null;
+let tvBbLowerSeries: LightweightChartsSeries | null = null;
 let tvPriceLines: unknown[] = [];
 let tvLastDatasetKey = "";
+let tvCurrentAnnotations: ChartAnnotationsPayload = { zones: [], lines: [], positions: [] };
+let tvSortedTimes: number[] = [];
+let tvAutoDrawEnabled = true;
+let tvToolMode: DrawingToolMode = "cursor";
+let tvUserDrawings: UserDrawing[] = [];
+let tvDraftDrawing: UserDrawing | null = null;
+let tvOverlayCanvas: HTMLCanvasElement | null = null;
+const tvIndicatorFlags = { ema50: true, ema200: true, vwap: true, bb: true };
+
+function nearestTimeCoord(targetSec: number): number | null {
+  if (!tvChartInstance || tvSortedTimes.length === 0) return null;
+  const ts = tvChartInstance.timeScale();
+  const direct = ts.timeToCoordinate(targetSec);
+  if (direct !== null) return direct;
+  // Extrapolate smoothly if targetSec is beyond the last candle (right-edge projection)
+  const lastSec = tvSortedTimes[tvSortedTimes.length - 1];
+  const prevSec = tvSortedTimes[Math.max(0, tvSortedTimes.length - 2)];
+  const step = Math.max(60, lastSec - prevSec);
+  const lastX = ts.timeToCoordinate(lastSec);
+  const prevX = ts.timeToCoordinate(prevSec);
+  if (lastX !== null && prevX !== null && targetSec > lastSec) {
+    const pxPerBar = Math.max(3, lastX - prevX);
+    return lastX + ((targetSec - lastSec) / step) * pxPerBar;
+  }
+  // Snap to nearest known bar timestamp
+  let best = tvSortedTimes[0];
+  let bestDiff = Math.abs(best - targetSec);
+  for (const t of tvSortedTimes) {
+    const d = Math.abs(t - targetSec);
+    if (d < bestDiff) {
+      bestDiff = d;
+      best = t;
+    }
+  }
+  return ts.timeToCoordinate(best);
+}
+
+function redrawTradingViewOverlay(): void {
+  if (!tvOverlayCanvas || !tvChartInstance || !tvCandleSeries) return;
+  const ctx = tvOverlayCanvas.getContext("2d");
+  if (!ctx) return;
+
+  const rect = tvOverlayCanvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.max(Math.floor(rect.width), 100);
+  const h = Math.max(Math.floor(rect.height), 100);
+  if (tvOverlayCanvas.width !== Math.floor(w * dpr) || tvOverlayCanvas.height !== Math.floor(h * dpr)) {
+    tvOverlayCanvas.width = Math.floor(w * dpr);
+    tvOverlayCanvas.height = Math.floor(h * dpr);
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  const colors = readThemeTokens();
+  const plotRight = w - 68; // Keep right price axis clean
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, plotRight, h - 24);
+  ctx.clip();
+
+  if (tvAutoDrawEnabled) {
+    // 1. Shaded SMC Zones: ADV OB, BB (Breaker Block), FVG, High-VP POC
+    for (const z of tvCurrentAnnotations.zones) {
+      const x1 = nearestTimeCoord(z.t_start);
+      const x2 = nearestTimeCoord(z.t_end);
+      const yTop = tvCandleSeries.priceToCoordinate(z.high);
+      const yBot = tvCandleSeries.priceToCoordinate(z.low);
+      if (x1 === null || x2 === null || yTop === null || yBot === null) continue;
+      const boxX = Math.min(x1, x2);
+      const boxW = Math.max(Math.abs(x2 - x1), 24);
+      const boxY = Math.min(yTop, yBot);
+      const boxH = Math.max(Math.abs(yBot - yTop), 10);
+
+      const strokeCol =
+        z.kind === "POC"
+          ? colors.accentGold
+          : z.kind === "BB" || z.kind === "OB"
+            ? colors.accentBtc
+            : z.side === "LONG"
+              ? colors.buy
+              : colors.sell;
+      ctx.globalAlpha = z.kind === "POC" ? 0.16 : 0.22;
+      ctx.fillStyle = strokeCol;
+      ctx.fillRect(boxX, boxY, boxW, boxH);
+      ctx.globalAlpha = 0.85;
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(boxX, boxY, boxW, boxH);
+
+      ctx.globalAlpha = 0.95;
+      ctx.fillStyle = colors.inkPrimary;
+      ctx.font = `600 10px ${colors.fontMono}`;
+      ctx.fillText(z.label, boxX + 5, boxY + Math.min(boxH - 2, 12));
+    }
+
+    // 2. Structure & Liquidity Lines: BSL, SSL, BOS
+    for (const ln of tvCurrentAnnotations.lines) {
+      const x1 = nearestTimeCoord(ln.t_start);
+      const x2 = nearestTimeCoord(ln.t_end);
+      const y = tvCandleSeries.priceToCoordinate(ln.price);
+      if (x1 === null || x2 === null || y === null) continue;
+
+      ctx.globalAlpha = 0.85;
+      ctx.strokeStyle = ln.kind === "BOS" ? colors.accentGold : colors.inkPrimary;
+      ctx.lineWidth = 1;
+      ctx.setLineDash(ln.kind === "BOS" ? [4, 3] : []);
+      ctx.beginPath();
+      ctx.moveTo(x1, y);
+      ctx.lineTo(x2, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const midX = (x1 + x2) / 2;
+      ctx.fillStyle = colors.bgCanvas;
+      ctx.fillRect(midX - 16, y - 13, 32, 12);
+      ctx.fillStyle = ln.kind === "BOS" ? colors.accentGold : colors.inkPrimary;
+      ctx.font = `600 9px ${colors.fontMono}`;
+      ctx.textAlign = "center";
+      ctx.fillText(ln.label, midX, y - 4);
+      ctx.textAlign = "left";
+    }
+
+    // 3. Historical & Real-Time Signal R:R Position Boxes (Green TP + Red SL + Arrow)
+    for (const pos of tvCurrentAnnotations.positions) {
+      const x1 = nearestTimeCoord(pos.t_start);
+      const x2 = nearestTimeCoord(pos.t_end);
+      const yEnt = tvCandleSeries.priceToCoordinate(pos.entry);
+      const yTp = tvCandleSeries.priceToCoordinate(pos.tp);
+      const ySl = tvCandleSeries.priceToCoordinate(pos.sl);
+      if (x1 === null || x2 === null || yEnt === null || yTp === null || ySl === null) continue;
+      const boxW = Math.max(Math.abs(x2 - x1), 36);
+
+      // TP Green Zone
+      ctx.globalAlpha = 0.24;
+      ctx.fillStyle = colors.buy;
+      ctx.fillRect(x1, Math.min(yEnt, yTp), boxW, Math.abs(yTp - yEnt));
+      // SL Red Zone
+      ctx.fillStyle = colors.sell;
+      ctx.fillRect(x1, Math.min(yEnt, ySl), boxW, Math.abs(ySl - yEnt));
+
+      // Entry Horizontal Divider
+      ctx.globalAlpha = 0.9;
+      ctx.strokeStyle = colors.inkPrimary;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x1, yEnt);
+      ctx.lineTo(x1 + boxW, yEnt);
+      ctx.stroke();
+
+      // Directional Trajectory Arrow inside TP zone (like ICT Entry Method image!)
+      const ax2 = x1 + boxW - 6;
+      const ay2 = yTp + (pos.side === "LONG" ? 8 : -8);
+      ctx.strokeStyle = colors.inkPrimary;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x1 + 4, yEnt);
+      ctx.lineTo(ax2, ay2);
+      ctx.stroke();
+
+      // Label badge
+      ctx.fillStyle = pos.side === "LONG" ? colors.buy : colors.sell;
+      ctx.font = `700 9px ${colors.fontMono}`;
+      ctx.fillText(pos.label, x1 + 4, Math.min(yEnt, yTp) - 4);
+    }
+  }
+
+  // 4. User Manual Drawings (Trendline / H-Line / Zone Box)
+  const allDrawings = tvDraftDrawing ? [...tvUserDrawings, tvDraftDrawing] : tvUserDrawings;
+  for (const d of allDrawings) {
+    const x1 = nearestTimeCoord(d.t1);
+    const x2 = nearestTimeCoord(d.t2);
+    const y1 = tvCandleSeries.priceToCoordinate(d.p1);
+    const y2 = tvCandleSeries.priceToCoordinate(d.p2);
+    if (y1 === null) continue;
+
+    ctx.globalAlpha = 0.92;
+    ctx.strokeStyle = colors.accentGold;
+    ctx.lineWidth = 1.6;
+    if (d.kind === "hline") {
+      ctx.beginPath();
+      ctx.moveTo(0, y1);
+      ctx.lineTo(plotRight, y1);
+      ctx.stroke();
+      ctx.fillStyle = colors.accentGold;
+      ctx.font = `600 10px ${colors.fontMono}`;
+      ctx.fillText(`H-LINE ${d.p1.toFixed(2)}`, 8, y1 - 4);
+    } else if (x1 !== null && x2 !== null && y2 !== null) {
+      if (d.kind === "trendline") {
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+      } else if (d.kind === "box") {
+        ctx.globalAlpha = 0.2;
+        ctx.fillStyle = colors.accentGold;
+        ctx.fillRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
+        ctx.globalAlpha = 0.9;
+        ctx.strokeRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
+      }
+    }
+  }
+
+  ctx.restore();
+  ctx.globalAlpha = 1.0;
+}
+
+function attachOverlayDrawingListeners(overlay: HTMLCanvasElement): void {
+  overlay.addEventListener("pointerdown", (ev) => {
+    if (tvToolMode === "cursor" || !tvChartInstance || !tvCandleSeries) return;
+    const rect = overlay.getBoundingClientRect();
+    const x = ev.clientX - rect.left;
+    const y = ev.clientY - rect.top;
+    const t = tvChartInstance.timeScale().coordinateToTime(x) ?? tvSortedTimes[tvSortedTimes.length - 1] ?? 0;
+    const p = tvCandleSeries.coordinateToPrice(y);
+    if (p === null) return;
+    if (tvToolMode === "hline") {
+      tvUserDrawings.push({ kind: "hline", t1: t, p1: p, t2: t, p2: p });
+      redrawTradingViewOverlay();
+      return;
+    }
+    tvDraftDrawing = { kind: tvToolMode, t1: t, p1: p, t2: t, p2: p };
+    redrawTradingViewOverlay();
+  });
+
+  overlay.addEventListener("pointermove", (ev) => {
+    if (!tvDraftDrawing || !tvChartInstance || !tvCandleSeries) return;
+    const rect = overlay.getBoundingClientRect();
+    const x = ev.clientX - rect.left;
+    const y = ev.clientY - rect.top;
+    const t = tvChartInstance.timeScale().coordinateToTime(x) ?? tvDraftDrawing.t2;
+    const p = tvCandleSeries.coordinateToPrice(y);
+    if (p === null) return;
+    tvDraftDrawing.t2 = t;
+    tvDraftDrawing.p2 = p;
+    redrawTradingViewOverlay();
+  });
+
+  overlay.addEventListener("pointerup", () => {
+    if (!tvDraftDrawing) return;
+    tvUserDrawings.push(tvDraftDrawing);
+    tvDraftDrawing = null;
+    redrawTradingViewOverlay();
+  });
+}
+
+export function setTradingViewTool(mode: DrawingToolMode): void {
+  tvToolMode = mode;
+  if (tvOverlayCanvas) {
+    tvOverlayCanvas.style.pointerEvents = mode === "cursor" ? "none" : "auto";
+    tvOverlayCanvas.style.cursor = mode === "cursor" ? "default" : "crosshair";
+  }
+}
+
+export function setTradingViewAutoDraw(enabled: boolean): void {
+  tvAutoDrawEnabled = enabled;
+  redrawTradingViewOverlay();
+}
+
+export function clearTradingViewDrawings(): void {
+  tvUserDrawings = [];
+  tvDraftDrawing = null;
+  redrawTradingViewOverlay();
+}
+
+export function toggleTradingViewIndicator(key: "ema50" | "ema200" | "vwap" | "bb", visible: boolean): void {
+  tvIndicatorFlags[key] = visible;
+  if (key === "ema50") tvEma50Series?.applyOptions({ visible });
+  if (key === "ema200") tvEma200Series?.applyOptions({ visible });
+  if (key === "vwap") tvVwapSeries?.applyOptions({ visible });
+  if (key === "bb") {
+    tvBbUpperSeries?.applyOptions({ visible });
+    tvBbLowerSeries?.applyOptions({ visible });
+  }
+}
+
+export function jumpTradingViewToTime(unixSec: number): void {
+  if (!tvChartInstance || tvSortedTimes.length === 0) return;
+  let idx = tvSortedTimes.findIndex((t) => t >= unixSec);
+  if (idx < 0) idx = tvSortedTimes.length - 1;
+  tvChartInstance.timeScale().setVisibleLogicalRange({
+    from: Math.max(0, idx - 35),
+    to: Math.min(tvSortedTimes.length + 6, idx + 35),
+  });
+  requestAnimationFrame(() => redrawTradingViewOverlay());
+}
 
 export function resetTradingViewZoom(): void {
   if (tvChartInstance) {
     tvChartInstance.timeScale().scrollToRealTime();
+    requestAnimationFrame(() => redrawTradingViewOverlay());
   }
 }
 
@@ -293,6 +634,7 @@ export function renderTradingViewChart(
   bars: ChartOverlayBar[],
   riskPlan: RiskPlan | null,
   datasetKey = "",
+  annotations: ChartAnnotationsPayload | null = null,
 ): boolean {
   const lwc = (window as unknown as { LightweightCharts?: LightweightChartsGlobal }).LightweightCharts;
   if (!lwc || typeof lwc.createChart !== "function" || bars.length < 2) {
@@ -349,32 +691,64 @@ export function renderTradingViewChart(
       color: colors.accentBtc,
       lineWidth: 1,
       priceLineVisible: false,
+      visible: tvIndicatorFlags.ema50,
     });
     tvEma200Series = tvChartInstance.addSeries(lwc.LineSeries, {
       color: colors.emaSlow,
       lineWidth: 2,
       priceLineVisible: false,
+      visible: tvIndicatorFlags.ema200,
     });
     tvVwapSeries = tvChartInstance.addSeries(lwc.LineSeries, {
       color: colors.accentGold,
       lineWidth: 1,
       lineStyle: 2,
       priceLineVisible: false,
+      visible: tvIndicatorFlags.vwap,
+    });
+    tvBbUpperSeries = tvChartInstance.addSeries(lwc.LineSeries, {
+      color: colors.inkMuted,
+      lineWidth: 1,
+      lineStyle: 3,
+      priceLineVisible: false,
+      visible: tvIndicatorFlags.bb,
+    });
+    tvBbLowerSeries = tvChartInstance.addSeries(lwc.LineSeries, {
+      color: colors.inkMuted,
+      lineWidth: 1,
+      lineStyle: 3,
+      priceLineVisible: false,
+      visible: tvIndicatorFlags.bb,
+    });
+
+    // Mount synchronized overlay canvas for auto-drawn ICT/OB/BB/FVG/BSL/SSL/R:R & manual drawings
+    tvOverlayCanvas = document.createElement("canvas");
+    tvOverlayCanvas.className = "tv-overlay-canvas";
+    tvOverlayCanvas.style.pointerEvents = tvToolMode === "cursor" ? "none" : "auto";
+    container.appendChild(tvOverlayCanvas);
+    attachOverlayDrawingListeners(tvOverlayCanvas);
+
+    tvChartInstance.timeScale().subscribeVisibleLogicalRangeChange(() => {
+      requestAnimationFrame(() => redrawTradingViewOverlay());
     });
   } else {
     tvChartInstance.applyOptions({ width, height });
   }
 
   // Deduplicate and strictly sort by ascending UTC unix timestamp
-  const byTime = new Map<number, ChartOverlayBar>();
+  const byTime = new Map<number, ChartOverlayBar & { bb_upper?: number | null; bb_lower?: number | null }>();
   for (const b of bars) {
     const ms = Date.parse(b.timestamp_utc);
     if (!Number.isFinite(ms)) continue;
     const sec = Math.floor(ms / 1000);
-    byTime.set(sec, b);
+    byTime.set(sec, b as ChartOverlayBar & { bb_upper?: number | null; bb_lower?: number | null });
   }
   const sortedTimes = Array.from(byTime.keys()).sort((a, b) => a - b);
   if (sortedTimes.length < 2 || !tvCandleSeries) return false;
+  tvSortedTimes = sortedTimes;
+  if (annotations) {
+    tvCurrentAnnotations = annotations;
+  }
 
   const candles = sortedTimes.map((t) => {
     const b = byTime.get(t)!;
@@ -389,11 +763,19 @@ export function renderTradingViewChart(
   const vwapData = sortedTimes
     .filter((t) => byTime.get(t)!.vwap !== null)
     .map((t) => ({ time: t, value: byTime.get(t)!.vwap as number }));
+  const bbUpData = sortedTimes
+    .filter((t) => typeof byTime.get(t)!.bb_upper === "number")
+    .map((t) => ({ time: t, value: byTime.get(t)!.bb_upper as number }));
+  const bbLoData = sortedTimes
+    .filter((t) => typeof byTime.get(t)!.bb_lower === "number")
+    .map((t) => ({ time: t, value: byTime.get(t)!.bb_lower as number }));
 
   tvCandleSeries.setData(candles);
   tvEma50Series?.setData(ema50Data);
   tvEma200Series?.setData(ema200Data);
   tvVwapSeries?.setData(vwapData);
+  tvBbUpperSeries?.setData(bbUpData);
+  tvBbLowerSeries?.setData(bbLoData);
 
   for (const line of tvPriceLines) {
     tvCandleSeries.removePriceLine(line);
@@ -430,5 +812,6 @@ export function renderTradingViewChart(
       tvChartInstance.timeScale().fitContent();
     }
   }
+  requestAnimationFrame(() => redrawTradingViewOverlay());
   return true;
 }
