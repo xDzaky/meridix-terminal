@@ -75,35 +75,35 @@
         <!-- Top Utility Bar -->
         <header class="meridix-topbar">
           <form id="risk-controls-form" class="topbar-controls" aria-label="Execution and Timeframe Controls">
-            <div class="field-group">
-              <label for="timeframe-select">Timeframe</label>
-              <select id="timeframe-select" class="field-input">
-                <option value="1m">1m (Live)</option>
-                <option value="5m">5m (Live)</option>
-                <option value="15m">15m (Scalp)</option>
-                <option value="30m">30m (Intraday)</option>
-                <option value="1H" selected>1H (Swing)</option>
-                <option value="4H">4H (Long-Term)</option>
-                <option value="1D">1D (Macro)</option>
+            <div class="topbar-field">
+              <label for="timeframe-select">TF</label>
+              <select id="timeframe-select" class="field-input field-compact">
+                <option value="1m">1m</option>
+                <option value="5m">5m</option>
+                <option value="15m">15m</option>
+                <option value="30m">30m</option>
+                <option value="1H" selected>1H</option>
+                <option value="4H">4H</option>
+                <option value="1D">1D</option>
               </select>
             </div>
 
-            <div class="field-group">
-              <label for="equity-input">Equity (USD)</label>
-              <input id="equity-input" type="number" class="field-input" min="100" step="any" value="100000" required />
+            <div class="topbar-field">
+              <label for="equity-input">Equity</label>
+              <input id="equity-input" type="number" class="field-input field-compact field-equity" min="100" step="any" value="100000" required />
             </div>
 
-            <div class="field-group">
+            <div class="topbar-field">
               <label for="risk-pct-input">Risk %</label>
-              <input id="risk-pct-input" type="number" class="field-input" min="0.50" max="1.00" step="0.01" value="0.75" required />
+              <input id="risk-pct-input" type="number" class="field-input field-compact field-risk" min="0.50" max="1.00" step="0.01" value="0.75" required />
             </div>
 
-            <button type="submit" id="recalc-btn" class="btn-action">Recalculate</button>
-            <button type="button" id="open-calendar-btn" class="btn-action">📅 PnL Calendar</button>
-            <button type="button" id="blackout-toggle-btn" class="btn-action" aria-pressed="false">Blackout</button>
+            <button type="submit" id="recalc-btn" class="btn-mint btn-compact">Apply</button>
           </form>
 
           <div class="topbar-profile">
+            <button type="button" id="open-calendar-btn" class="btn-action btn-compact">📅 PnL Calendar</button>
+            <button type="button" id="blackout-toggle-btn" class="btn-action btn-compact" aria-pressed="false">Blackout</button>
             <span id="meridix-ks-pill" class="pill pill-live tabular">BOTS ACTIVE</span>
             <div class="profile-chip">
               <span class="profile-avatar" aria-hidden="true">M</span>
@@ -251,23 +251,24 @@
               <div id="score-meter-fill" class="score-meter-fill"></div>
             </div>
 
+            <div class="intel-kpi-strip">
+              <div class="intel-kpi-card"><span class="kv-label">HTF Bias</span><span id="kv-htf-bias" class="kv-val tabular">0.00</span></div>
+              <div class="intel-kpi-card"><span class="kv-label">Active Session</span><span id="kv-session" class="kv-val tabular">GLOBAL</span></div>
+              <div class="intel-kpi-card"><span class="kv-label">Timeframe</span><span id="kv-timeframe" class="kv-val tabular">1H</span></div>
+              <div class="intel-kpi-card"><span class="kv-label">Execution Gate</span><span class="kv-val tabular">±35 / ±60</span></div>
+            </div>
+
             <div class="intel-bento-grid">
               <div class="intel-col">
-                <div class="intel-col-title">Signal &amp; 6-Factor Confluence</div>
-                <div class="kv-grid">
-                  <div class="kv-item"><span class="kv-label">HTF Bias</span><span id="kv-htf-bias" class="kv-val tabular">0.00</span></div>
-                  <div class="kv-item"><span class="kv-label">Session</span><span id="kv-session" class="kv-val tabular">GLOBAL</span></div>
-                  <div class="kv-item"><span class="kv-label">Timeframe</span><span id="kv-timeframe" class="kv-val tabular">1H</span></div>
-                  <div class="kv-item"><span class="kv-label">Gate</span><span class="kv-val tabular">±35 / ±60</span></div>
-                </div>
+                <div class="intel-col-title">6-Factor Confluence Matrix</div>
                 <div id="factor-bars-container" class="factor-list" aria-label="Six-Factor Confluence Scores"></div>
               </div>
 
               <div class="intel-col">
                 <div class="intel-col-title">ATR Execution &amp; Firewall</div>
                 <div id="risk-kv-grid" class="kv-grid"></div>
-                <div id="tm-kv-grid" class="kv-grid"></div>
-                <ul id="firewall-list" class="thesis-list"></ul>
+                <div id="timemachine-kv-grid" class="kv-grid"></div>
+                <ul id="firewall-rules-list" class="firewall-list"></ul>
               </div>
 
               <div class="intel-col">

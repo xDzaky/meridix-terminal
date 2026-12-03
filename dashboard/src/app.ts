@@ -54,13 +54,13 @@ const FACTOR_WEIGHTS: Record<AssetSymbol, Record<string, number>> = {
 };
 
 const FACTOR_LABELS: Record<string, string> = {
-  trend_score: "HTF EMA + SuperTrend",
-  smc_score: "SMC (BOS/CHoCH/OB)",
-  fundamental_score: "Macro / COT / On-Chain",
-  orderflow_score: "VWAP-VP / CVD-OI-FR",
-  momentum_score: "RSI + MACD + Squeeze",
-  kronos_score: "Kronos K-Line (12B)",
-  news_score: "FinBERT News (6h)",
+  trend_score: "HTF Trend",
+  smc_score: "SMC Structure",
+  fundamental_score: "Macro / On-Chain",
+  orderflow_score: "VWAP / Orderflow",
+  momentum_score: "RSI / MACD",
+  kronos_score: "Kronos AI",
+  news_score: "FinBERT News",
 };
 
 const state: AppState = {
@@ -372,8 +372,9 @@ function renderSignalVerdict(sig: CompositeSignal): void {
       track.append(center, bar);
 
       const num = document.createElement("span");
-      num.className = "tabular";
-      num.style.textAlign = "right";
+      num.className = "tabular factor-score";
+      num.style.color =
+        val > 0.05 ? "var(--signal-buy)" : val < -0.05 ? "var(--signal-sell)" : "var(--ink-secondary)";
       num.textContent = formatSigned(val, 2);
 
       row.append(label, track, num);
@@ -938,15 +939,15 @@ function renderChartAnalysisStrip(): void {
     strip.appendChild(empty);
     return;
   }
-  for (const pos of positions.slice(-12).reverse()) {
+  for (const pos of positions.slice(-3).reverse()) {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "tv-signal-chip tabular";
+    const isLong = pos.side === "LONG";
+    btn.className = `tv-signal-chip tabular ${isLong ? "tv-chip-long" : "tv-chip-short"}`;
     const dt = new Date(pos.t_start * 1000).toISOString().slice(5, 16).replace("T", " ");
     const stTag = (pos as { status?: string }).status ? ` [${(pos as { status?: string }).status}]` : "";
-    btn.textContent = `${pos.side}${stTag} @ ${pos.entry} (${dt})`;
+    btn.textContent = `${pos.side}${stTag} • ${pos.entry} • ${dt}`;
     btn.title = pos.reason;
-    btn.style.borderColor = pos.side === "LONG" ? "var(--signal-buy)" : "var(--signal-sell)";
     btn.addEventListener("click", () => jumpTradingViewToTime(pos.t_start));
     strip.appendChild(btn);
   }
@@ -1278,9 +1279,6 @@ async function loadMeridixPlatformOverview(): Promise<void> {
         li.className = `recent-tx-card ${isLoss ? "recent-tx-loss" : "recent-tx-win"}`;
         const left = document.createElement("div");
         left.className = "recent-tx-left";
-        const dot = document.createElement("span");
-        dot.className = les.asset.includes("XAU") ? "ticker-dot ticker-dot-gold" : "ticker-dot ticker-dot-btc";
-        dot.textContent = les.asset.includes("XAU") ? "Au" : "₿";
         const meta = document.createElement("div");
         const title = document.createElement("div");
         title.className = "recent-tx-title";
@@ -1289,7 +1287,7 @@ async function loadMeridixPlatformOverview(): Promise<void> {
         sub.className = "recent-tx-sub";
         sub.textContent = `${les.horizon} • ${les.pattern_key.toUpperCase()}`;
         meta.append(title, sub);
-        left.append(dot, meta);
+        left.append(meta);
 
         const right = document.createElement("div");
         right.className = "recent-tx-right";

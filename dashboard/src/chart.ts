@@ -736,7 +736,10 @@ export function renderTradingViewChart(
         horzLines: { color: colors.gridLine },
       },
       crosshair: { mode: 0 },
-      rightPriceScale: { borderColor: colors.gridLine },
+      rightPriceScale: {
+        borderColor: colors.gridLine,
+        scaleMargins: { top: 0.06, bottom: 0.22 },
+      },
       timeScale: {
         borderColor: colors.gridLine,
         timeVisible: true,
@@ -777,11 +780,14 @@ export function renderTradingViewChart(
     if (lwc.HistogramSeries) {
       tvVolumeSeries = tvChartInstance.addSeries(lwc.HistogramSeries, {
         priceFormat: { type: "volume" },
-        priceScaleId: "",
+        priceScaleId: "vol",
+        priceLineVisible: false,
+        lastValueVisible: false,
         visible: tvIndicatorFlags.vp,
       });
-      tvVolumeSeries.applyOptions({
-        scaleMargins: { top: 0.82, bottom: 0 },
+      tvChartInstance.priceScale("vol").applyOptions({
+        scaleMargins: { top: 0.84, bottom: 0.01 },
+        visible: false,
       });
     }
     tvVwapSeries = tvChartInstance.addSeries(lwc.LineSeries, {
