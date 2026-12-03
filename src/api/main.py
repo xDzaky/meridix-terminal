@@ -270,6 +270,19 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
 
         return await asyncio.to_thread(_fetch)
 
+    @app.get("/api/v1/mentor-intel")
+    async def get_v12_mentor_intel() -> dict[str, Any]:
+        from src.ingestion.large_orderbook_walls import fetch_live_large_orderbook_walls
+        from src.quant.intermarket_v12 import fetch_intermarket_v12_snapshot
+
+        def _fetch_v12() -> dict[str, Any]:
+            return {
+                "large_orderbook_walls": fetch_live_large_orderbook_walls().model_dump(mode="json"),
+                "intermarket_v12": fetch_intermarket_v12_snapshot().model_dump(mode="json"),
+            }
+
+        return await asyncio.to_thread(_fetch_v12)
+
     @app.get("/api/v1/data-lake/status")
     async def get_data_lake_status() -> dict[str, Any]:
         lake = get_data_lake()
