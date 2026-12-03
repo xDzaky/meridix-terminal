@@ -23,10 +23,7 @@
       <aside class="meridix-sidebar" aria-label="MERIDIX Primary Navigation">
         <div class="sidebar-brand">
           <span class="brand-mark" aria-hidden="true">⚡</span>
-          <div>
-            <span class="brand-wordmark">MERIDIX</span>
-            <span class="brand-tag">NON-CUSTODIAL V21</span>
-          </div>
+          <span class="brand-wordmark">MERIDIX</span>
         </div>
 
         <nav class="sidebar-nav" role="tablist" aria-label="Workspace Sections">
@@ -102,7 +99,8 @@
             </div>
 
             <button type="submit" id="recalc-btn" class="btn-action">Recalculate</button>
-            <button type="button" id="blackout-toggle-btn" class="btn-action" aria-pressed="false">Blackout Test</button>
+            <button type="button" id="open-calendar-btn" class="btn-action">📅 PnL Calendar</button>
+            <button type="button" id="blackout-toggle-btn" class="btn-action" aria-pressed="false">Blackout</button>
           </form>
 
           <div class="topbar-profile">
@@ -169,7 +167,8 @@
               <div class="tv-tool-group">
                 <button type="button" class="btn-action btn-compact tv-ind-btn btn-active" data-ind="ema50" aria-pressed="true">EMA 50</button>
                 <button type="button" class="btn-action btn-compact tv-ind-btn btn-active" data-ind="ema200" aria-pressed="true">EMA 200</button>
-                <button type="button" class="btn-action btn-compact tv-ind-btn btn-active" data-ind="vwap" aria-pressed="true">VWAP</button>
+                <button type="button" class="btn-action btn-compact tv-ind-btn btn-active" data-ind="vwap" aria-pressed="true">VWAP ±2σ</button>
+                <button type="button" class="btn-action btn-compact tv-ind-btn btn-active" data-ind="vp" aria-pressed="true">Vol/VP</button>
                 <button type="button" class="btn-action btn-compact tv-ind-btn" data-ind="bb" aria-pressed="false">BB(20,2)</button>
               </div>
             </div>
@@ -252,23 +251,29 @@
               <div id="score-meter-fill" class="score-meter-fill"></div>
             </div>
 
-            <div class="lab-tables-grid" style="margin-top:var(--space-3);">
-              <div>
+            <div class="intel-bento-grid">
+              <div class="intel-col">
+                <div class="intel-col-title">Signal &amp; 6-Factor Confluence</div>
                 <div class="kv-grid">
                   <div class="kv-item"><span class="kv-label">HTF Bias</span><span id="kv-htf-bias" class="kv-val tabular">0.00</span></div>
                   <div class="kv-item"><span class="kv-label">Session</span><span id="kv-session" class="kv-val tabular">GLOBAL</span></div>
                   <div class="kv-item"><span class="kv-label">Timeframe</span><span id="kv-timeframe" class="kv-val tabular">1H</span></div>
                   <div class="kv-item"><span class="kv-label">Gate</span><span class="kv-val tabular">±35 / ±60</span></div>
                 </div>
-                <div id="factor-bars-container" class="factor-list" aria-label="Six-Factor Confluence Scores" style="margin-top:var(--space-3);"></div>
+                <div id="factor-bars-container" class="factor-list" aria-label="Six-Factor Confluence Scores"></div>
               </div>
 
-              <div>
+              <div class="intel-col">
+                <div class="intel-col-title">ATR Execution &amp; Firewall</div>
                 <div id="risk-kv-grid" class="kv-grid"></div>
-                <div id="tm-kv-grid" class="kv-grid" style="margin-top:var(--space-2);"></div>
-                <div id="agent-adjustment-meta" class="panel-meta tabular" style="margin-top:var(--space-2);">Gate: Standby</div>
-                <p id="agent-regime-summary" class="agent-summary"></p>
+                <div id="tm-kv-grid" class="kv-grid"></div>
                 <ul id="firewall-list" class="thesis-list"></ul>
+              </div>
+
+              <div class="intel-col">
+                <div class="intel-col-title">Multi-Agent Thesis</div>
+                <div id="agent-adjustment-meta" class="panel-meta tabular">Gate: Standby</div>
+                <p id="agent-regime-summary" class="agent-summary"></p>
                 <div id="debate-columns-box" class="debate-grid" hidden>
                   <div>
                     <h3 class="thesis-head bull-head">Bull Confluence</h3>
@@ -619,6 +624,43 @@
             <div id="admin-stats-grid" class="kv-grid"></div>
           </section>
         </section>
+      </div>
+    </div>
+
+    <!-- AXIOM-Style Monthly PnL Calendar Modal -->
+    <div id="pnl-calendar-modal" class="cal-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="pnl-cal-title" hidden>
+      <div class="cal-modal-card">
+        <div class="cal-modal-header">
+          <h2 id="pnl-cal-title" class="panel-title">PNL Calendar</h2>
+          <div class="cal-nav-row">
+            <button type="button" id="cal-prev-btn" class="btn-action btn-compact" aria-label="Previous Month">‹</button>
+            <span id="cal-month-label" class="cal-month-label tabular">Nov 2026</span>
+            <button type="button" id="cal-next-btn" class="btn-action btn-compact" aria-label="Next Month">›</button>
+          </div>
+          <button type="button" id="cal-close-btn" class="btn-action btn-compact" aria-label="Close PnL Calendar">✕</button>
+        </div>
+
+        <div class="cal-summary-row">
+          <span id="cal-net-pnl" class="cal-net-pnl tabular">+Rp0</span>
+          <div class="cal-ratio-bar" aria-hidden="true">
+            <div id="cal-ratio-win" class="cal-ratio-win"></div>
+            <div id="cal-ratio-loss" class="cal-ratio-loss"></div>
+          </div>
+          <div class="cal-ratio-meta tabular">
+            <span id="cal-win-meta" class="cal-win-txt">0 / Rp0</span>
+            <span id="cal-loss-meta" class="cal-loss-txt">0 / Rp0</span>
+          </div>
+        </div>
+
+        <div class="cal-weekdays tabular">
+          <span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span>
+        </div>
+        <div id="cal-days-grid" class="cal-days-grid tabular"></div>
+
+        <div class="cal-footer tabular">
+          <span id="cal-streak-meta">Current Positive Streak: 0 days • Best Positive Streak: 0 days</span>
+          <span class="cal-brand">⚡ MERIDIX</span>
+        </div>
       </div>
     </div>
 

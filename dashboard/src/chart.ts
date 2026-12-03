@@ -325,26 +325,31 @@ interface LightweightChartsGlobal {
   };
   CandlestickSeries: unknown;
   LineSeries: unknown;
+  HistogramSeries: unknown;
 }
 
 let tvChartInstance: ReturnType<LightweightChartsGlobal["createChart"]> | null = null;
 let tvCandleSeries: LightweightChartsSeries | null = null;
+let tvVolumeSeries: LightweightChartsSeries | null = null;
 let tvEma50Series: LightweightChartsSeries | null = null;
 let tvEma200Series: LightweightChartsSeries | null = null;
 let tvVwapSeries: LightweightChartsSeries | null = null;
+let tvVwapUpSeries: LightweightChartsSeries | null = null;
+let tvVwapLoSeries: LightweightChartsSeries | null = null;
 let tvBbUpperSeries: LightweightChartsSeries | null = null;
 let tvBbLowerSeries: LightweightChartsSeries | null = null;
 let tvPriceLines: unknown[] = [];
 let tvLastDatasetKey = "";
 let tvCurrentAnnotations: ChartAnnotationsPayload = { zones: [], lines: [], positions: [] };
 let tvSortedTimes: number[] = [];
+let tvBarsCache: Array<{ time: number; open: number; high: number; low: number; close: number; volume: number }> = [];
 let tvAutoDrawEnabled = true;
 let tvToolMode: DrawingToolMode = "cursor";
 let tvUserDrawings: UserDrawing[] = [];
 let tvDraftDrawing: UserDrawing | null = null;
 let tvOverlayCanvas: HTMLCanvasElement | null = null;
 let tvSelectedPositionTime: number | null = null;
-const tvIndicatorFlags = { ema50: true, ema200: true, vwap: true, bb: false };
+const tvIndicatorFlags = { ema50: true, ema200: true, vwap: true, bb: false, vp: true };
 
 function nearestTimeCoord(targetSec: number): number | null {
   if (!tvChartInstance || tvSortedTimes.length < 2) return null;
@@ -398,6 +403,50 @@ function redrawTradingViewOverlay(): void {
   ctx.beginPath();
   ctx.rect(0, 0, plotRight, h - 24);
   ctx.clip();
+
+  if (tvIndicatorFlags.vp && tvBarsCache.length > 10) {
+    // Left-Axis Volume Profile (VPVR) Buy/Sell Histogram (like Image 3!)
+    const visBars = tvBarsCache.filter((b) => {
+      const cx = nearestTimeCoord(b.time);
+      return cx !== null && cx >= 0 && cx <= plotRight;
+    });
+    if (visBars.length >= 6) {
+      let pMin = Number.POSITIVE_INFINITY;
+      let pMax = Number.NEGATIVE_INFINITY;
+      for (const b of visBars) {
+        pMin = Math.min(pMin, b.low);
+        pMax = Math.max(pMax, b.high);
+      }
+      if (pMax > pMin) {
+        const bins = 24;
+        const buyVol = new Array<number>(bins).fill(0);
+        const sellVol = new Array<number>(bins).fill(0);
+        for (const b of visBars) {
+          const mid = (b.high + b.low + b.close) / 3;
+          const bi = Math.min(bins - 1, Math.max(0, Math.floor(((mid - pMin) / (pMax - pMin)) * bins)));
+          const v = Math.max(b.volume, 1);
+          if (b.close >= b.open) buyVol[bi] += v;
+          else sellVol[bi] += v;
+        }
+        const maxV = Math.max(...buyVol.map((v, idx) => v + sellVol[idx]), 1);
+        const maxBarW = Math.min(82, plotRight * 0.14);
+        const stepP = (pMax - pMin) / bins;
+        for (let bi = 0; bi < bins; bi++) {
+          const yTop = tvCandleSeries.priceToCoordinate(pMin + (bi + 1) * stepP);
+          const yBot = tvCandleSeries.priceToCoordinate(pMin + bi * stepP);
+          if (yTop === null || yBot === null) continue;
+          const bh = Math.max(Math.abs(yBot - yTop) - 1, 2);
+          const bwBuy = (buyVol[bi] / maxV) * maxBarW;
+          const bwSell = (sellVol[bi] / maxV) * maxBarW;
+          ctx.globalAlpha = 0.28;
+          ctx.fillStyle = colors.accentBtc;
+          ctx.fillRect(0, Math.min(yTop, yBot), bwBuy, bh);
+          ctx.fillStyle = colors.sell;
+          ctx.fillRect(bwBuy, Math.min(yTop, yBot), bwSell, bh);
+        }
+      }
+    }
+  }
 
   if (tvAutoDrawEnabled) {
     // 1. Shaded SMC Zones: ADV OB, BB (Breaker Block), FVG, High-VP POC
@@ -617,14 +666,22 @@ export function clearTradingViewDrawings(): void {
   redrawTradingViewOverlay();
 }
 
-export function toggleTradingViewIndicator(key: "ema50" | "ema200" | "vwap" | "bb", visible: boolean): void {
+export function toggleTradingViewIndicator(key: "ema50" | "ema200" | "vwap" | "bb" | "vp", visible: boolean): void {
   tvIndicatorFlags[key] = visible;
   if (key === "ema50") tvEma50Series?.applyOptions({ visible });
   if (key === "ema200") tvEma200Series?.applyOptions({ visible });
-  if (key === "vwap") tvVwapSeries?.applyOptions({ visible });
+  if (key === "vwap") {
+    tvVwapSeries?.applyOptions({ visible });
+    tvVwapUpSeries?.applyOptions({ visible });
+    tvVwapLoSeries?.applyOptions({ visible });
+  }
   if (key === "bb") {
     tvBbUpperSeries?.applyOptions({ visible });
     tvBbLowerSeries?.applyOptions({ visible });
+  }
+  if (key === "vp") {
+    tvVolumeSeries?.applyOptions({ visible });
+    redrawTradingViewOverlay();
   }
 }
 
@@ -717,8 +774,32 @@ export function renderTradingViewChart(
       priceLineVisible: false,
       visible: tvIndicatorFlags.ema200,
     });
+    if (lwc.HistogramSeries) {
+      tvVolumeSeries = tvChartInstance.addSeries(lwc.HistogramSeries, {
+        priceFormat: { type: "volume" },
+        priceScaleId: "",
+        visible: tvIndicatorFlags.vp,
+      });
+      tvVolumeSeries.applyOptions({
+        scaleMargins: { top: 0.82, bottom: 0 },
+      });
+    }
     tvVwapSeries = tvChartInstance.addSeries(lwc.LineSeries, {
       color: colors.accentGold,
+      lineWidth: 1,
+      lineStyle: 2,
+      priceLineVisible: false,
+      visible: tvIndicatorFlags.vwap,
+    });
+    tvVwapUpSeries = tvChartInstance.addSeries(lwc.LineSeries, {
+      color: colors.buy,
+      lineWidth: 1,
+      lineStyle: 2,
+      priceLineVisible: false,
+      visible: tvIndicatorFlags.vwap,
+    });
+    tvVwapLoSeries = tvChartInstance.addSeries(lwc.LineSeries, {
+      color: colors.buy,
       lineWidth: 1,
       lineStyle: 2,
       priceLineVisible: false,
@@ -754,12 +835,13 @@ export function renderTradingViewChart(
   }
 
   // Deduplicate and strictly sort by ascending UTC unix timestamp
-  const byTime = new Map<number, ChartOverlayBar & { bb_upper?: number | null; bb_lower?: number | null }>();
+  type RichBar = ChartOverlayBar & { volume?: number; bb_upper?: number | null; bb_lower?: number | null; vwap_upper?: number | null; vwap_lower?: number | null };
+  const byTime = new Map<number, RichBar>();
   for (const b of bars) {
     const ms = Date.parse(b.timestamp_utc);
     if (!Number.isFinite(ms)) continue;
     const sec = Math.floor(ms / 1000);
-    byTime.set(sec, b as ChartOverlayBar & { bb_upper?: number | null; bb_lower?: number | null });
+    byTime.set(sec, b as RichBar);
   }
   const sortedTimes = Array.from(byTime.keys()).sort((a, b) => a - b);
   if (sortedTimes.length < 2 || !tvCandleSeries) return false;
@@ -768,10 +850,16 @@ export function renderTradingViewChart(
     tvCurrentAnnotations = annotations;
   }
 
-  const candles = sortedTimes.map((t) => {
+  tvBarsCache = sortedTimes.map((t) => {
     const b = byTime.get(t)!;
-    return { time: t, open: b.open, high: b.high, low: b.low, close: b.close };
+    return { time: t, open: b.open, high: b.high, low: b.low, close: b.close, volume: Number(b.volume ?? 1) };
   });
+  const candles = tvBarsCache.map((b) => ({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close }));
+  const volData = tvBarsCache.map((b) => ({
+    time: b.time,
+    value: Math.max(b.volume, 0.1),
+    color: b.close >= b.open ? colors.buyBg : colors.sellBg,
+  }));
   const ema50Data = sortedTimes
     .filter((t) => byTime.get(t)!.ema_50 !== null)
     .map((t) => ({ time: t, value: byTime.get(t)!.ema_50 as number }));
@@ -781,6 +869,12 @@ export function renderTradingViewChart(
   const vwapData = sortedTimes
     .filter((t) => byTime.get(t)!.vwap !== null)
     .map((t) => ({ time: t, value: byTime.get(t)!.vwap as number }));
+  const vwapUpData = sortedTimes
+    .filter((t) => typeof byTime.get(t)!.vwap_upper === "number")
+    .map((t) => ({ time: t, value: byTime.get(t)!.vwap_upper as number }));
+  const vwapLoData = sortedTimes
+    .filter((t) => typeof byTime.get(t)!.vwap_lower === "number")
+    .map((t) => ({ time: t, value: byTime.get(t)!.vwap_lower as number }));
   const bbUpData = sortedTimes
     .filter((t) => typeof byTime.get(t)!.bb_upper === "number")
     .map((t) => ({ time: t, value: byTime.get(t)!.bb_upper as number }));
@@ -789,9 +883,12 @@ export function renderTradingViewChart(
     .map((t) => ({ time: t, value: byTime.get(t)!.bb_lower as number }));
 
   tvCandleSeries.setData(candles);
+  tvVolumeSeries?.setData(volData);
   tvEma50Series?.setData(ema50Data);
   tvEma200Series?.setData(ema200Data);
   tvVwapSeries?.setData(vwapData);
+  tvVwapUpSeries?.setData(vwapUpData);
+  tvVwapLoSeries?.setData(vwapLoData);
   tvBbUpperSeries?.setData(bbUpData);
   tvBbLowerSeries?.setData(bbLoData);
 

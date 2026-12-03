@@ -463,6 +463,17 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
             e50 = ema(closes, 50) if len(closes) else []
             e200 = ema(closes, 200) if len(closes) else []
             vw, _ = rolling_vwap(highs, lows, closes, vols, window=24) if len(closes) else ([], [])
+            # Compute causal VWAP +/- 2 sigma bands (Image 3: VWAP Upper/Lower Band)
+            vw_up: list[float] = []
+            vw_lo: list[float] = []
+            if len(closes):
+                import numpy as np
+
+                for idx_v in range(len(closes)):
+                    s0 = max(0, idx_v - 23)
+                    sd_v = float(np.std(closes[s0 : idx_v + 1] - vw[s0 : idx_v + 1], ddof=0))
+                    vw_up.append(round(float(vw[idx_v]) + 2.0 * sd_v, 2))
+                    vw_lo.append(round(float(vw[idx_v]) - 2.0 * sd_v, 2))
 
             from src.quant.chart_annotations import generate_causal_chart_annotations
 
@@ -494,6 +505,8 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
                         "ema_50": round(float(e50[idx]), 2),
                         "ema_200": round(float(e200[idx]), 2),
                         "vwap": round(float(vw[idx]), 2),
+                        "vwap_upper": vw_up[idx] if idx < len(vw_up) else None,
+                        "vwap_lower": vw_lo[idx] if idx < len(vw_lo) else None,
                         "bb_upper": round(float(bb_hi[idx]), 2) if idx < len(bb_hi) else None,
                         "bb_lower": round(float(bb_lo[idx]), 2) if idx < len(bb_lo) else None,
                     }
@@ -528,6 +541,80 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
             }
 
         return await asyncio.to_thread(_load)
+
+    _pnl_cal_cache: dict[str, Any] = {}
+
+    @app.get("/api/v1/meridix/pnl-calendar")
+    async def get_meridix_pnl_calendar(
+        year: int = Query(default=2026, ge=2020, le=2030),
+        month: int = Query(default=11, ge=1, le=12),
+    ) -> dict[str, Any]:
+        """Return AXIOM-style daily PnL calendar for the requested month from V21 Dual-Mode real data."""
+        import calendar as pycal
+        from collections import defaultdict
+
+        from src.portfolio.v21_dual_mode_2027 import run_v21_dual_mode
+
+        def _build() -> dict[str, Any]:
+            if "rep" not in _pnl_cal_cache:
+                _pnl_cal_cache["rep"] = run_v21_dual_mode(
+                    start_date="2026-01-01", end_date="2026-12-03", initial_idr=5_000_000.0
+                )
+            rep = _pnl_cal_cache["rep"]
+            daily_pnl: dict[int, float] = defaultdict(float)
+            daily_trades: dict[int, int] = defaultdict(int)
+            for t in rep["trades"]:
+                if t.closed_at_utc.year == year and t.closed_at_utc.month == month:
+                    d = t.closed_at_utc.day
+                    daily_pnl[d] += float(t.pnl_idr)
+                    daily_trades[d] += 1
+
+            first_wd, num_days = pycal.monthrange(year, month)
+            days: list[dict[str, Any]] = []
+            pos_days = 0
+            neg_days = 0
+            pos_sum = 0.0
+            neg_sum = 0.0
+            cur_streak = 0
+            best_streak = 0
+            best_day = 0
+            best_val = 0.0
+
+            for d in range(1, num_days + 1):
+                val = round(daily_pnl.get(d, 0.0), 0)
+                cnt = daily_trades.get(d, 0)
+                if val > 0:
+                    pos_days += 1
+                    pos_sum += val
+                    cur_streak += 1
+                    best_streak = max(best_streak, cur_streak)
+                    if val > best_val:
+                        best_val = val
+                        best_day = d
+                elif val < 0:
+                    neg_days += 1
+                    neg_sum += val
+                    cur_streak = 0
+                days.append({"day": d, "pnl_idr": val, "trades": cnt})
+
+            return {
+                "year": year,
+                "month": month,
+                "month_name": pycal.month_name[month],
+                "first_weekday": first_wd,  # 0=Mon..6=Sun
+                "num_days": num_days,
+                "net_pnl_idr": round(pos_sum + neg_sum, 0),
+                "pos_days": pos_days,
+                "pos_sum_idr": round(pos_sum, 0),
+                "neg_days": neg_days,
+                "neg_sum_idr": round(neg_sum, 0),
+                "best_day": best_day,
+                "current_streak": cur_streak,
+                "best_streak": best_streak,
+                "days": days,
+            }
+
+        return await asyncio.to_thread(_build)
 
     @app.get("/api/v1/meridix/overview")
     async def get_meridix_overview(user_id: str = Query(default="owner-super-admin")) -> dict[str, Any]:

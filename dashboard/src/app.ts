@@ -944,7 +944,8 @@ function renderChartAnalysisStrip(): void {
     btn.className = "tv-signal-chip tabular";
     const dt = new Date(pos.t_start * 1000).toISOString().slice(5, 16).replace("T", " ");
     const stTag = (pos as { status?: string }).status ? ` [${(pos as { status?: string }).status}]` : "";
-    btn.textContent = `${pos.side}${stTag} @ ${pos.entry} (${dt}) • ${pos.reason}`;
+    btn.textContent = `${pos.side}${stTag} @ ${pos.entry} (${dt})`;
+    btn.title = pos.reason;
     btn.style.borderColor = pos.side === "LONG" ? "var(--signal-buy)" : "var(--signal-sell)";
     btn.addEventListener("click", () => jumpTradingViewToTime(pos.t_start));
     strip.appendChild(btn);
@@ -1000,10 +1001,13 @@ async function fetchRealHistoricalBars(): Promise<void> {
         high: b.high,
         low: b.low,
         close: b.close,
+        volume: (b as { volume?: number }).volume ?? 1,
         ema_50: b.ema_50 ?? null,
         ema_200: b.ema_200 ?? null,
         supertrend: b.supertrend ?? null,
         vwap: b.vwap ?? null,
+        vwap_upper: (b as { vwap_upper?: number | null }).vwap_upper ?? null,
+        vwap_lower: (b as { vwap_lower?: number | null }).vwap_lower ?? null,
         bb_upper: b.bb_upper ?? null,
         bb_lower: b.bb_lower ?? null,
       })) as ChartOverlayBar[];
@@ -1270,7 +1274,8 @@ async function loadMeridixPlatformOverview(): Promise<void> {
       list.replaceChildren();
       for (const les of items) {
         const li = document.createElement("li");
-        li.className = "recent-tx-card";
+        const isLoss = les.outcome === "SL" || les.pnl_pct < 0;
+        li.className = `recent-tx-card ${isLoss ? "recent-tx-loss" : "recent-tx-win"}`;
         const left = document.createElement("div");
         left.className = "recent-tx-left";
         const dot = document.createElement("span");
@@ -1623,13 +1628,121 @@ function bindEvents(): void {
   const indBtns = Array.from(document.querySelectorAll<HTMLButtonElement>(".tv-ind-btn"));
   indBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
-      const key = btn.dataset.ind as "ema50" | "ema200" | "vwap" | "bb" | undefined;
+      const key = btn.dataset.ind as "ema50" | "ema200" | "vwap" | "bb" | "vp" | undefined;
       if (!key) return;
       const next = btn.getAttribute("aria-pressed") !== "true";
       btn.setAttribute("aria-pressed", String(next));
       btn.classList.toggle("btn-active", next);
       toggleTradingViewIndicator(key, next);
     });
+  });
+
+  // AXIOM-Style PnL Calendar Modal bindings
+  let calYear = 2026;
+  let calMonth = 11;
+  const calModal = document.getElementById("pnl-calendar-modal");
+  const formatCompactIdr = (v: number): string => {
+    const sign = v >= 0 ? "+" : "-";
+    const abs = Math.abs(v);
+    if (abs >= 1_000_000) return `${sign}Rp${(abs / 1_000_000).toFixed(2)}M`;
+    if (abs >= 1_000) return `${sign}Rp${(abs / 1_000).toFixed(0)}K`;
+    return `${sign}Rp${abs.toFixed(0)}`;
+  };
+  const loadPnlCalendar = async (): Promise<void> => {
+    try {
+      const res = await fetch(`${apiBase()}/api/v1/meridix/pnl-calendar?year=${calYear}&month=${calMonth}`);
+      if (!res.ok) return;
+      const d = (await res.json()) as {
+        month_name: string;
+        year: number;
+        first_weekday: number;
+        net_pnl_idr: number;
+        pos_days: number;
+        pos_sum_idr: number;
+        neg_days: number;
+        neg_sum_idr: number;
+        best_day: number;
+        current_streak: number;
+        best_streak: number;
+        days: Array<{ day: number; pnl_idr: number; trades: number }>;
+      };
+      const lbl = document.getElementById("cal-month-label");
+      const net = document.getElementById("cal-net-pnl");
+      const wBar = document.getElementById("cal-ratio-win");
+      const lBar = document.getElementById("cal-ratio-loss");
+      const wMeta = document.getElementById("cal-win-meta");
+      const lMeta = document.getElementById("cal-loss-meta");
+      const streak = document.getElementById("cal-streak-meta");
+      const grid = document.getElementById("cal-days-grid");
+
+      if (lbl) lbl.textContent = `${d.month_name.slice(0, 3)} ${d.year}`;
+      if (net) {
+        net.textContent = formatCompactIdr(d.net_pnl_idr);
+        net.style.color = d.net_pnl_idr >= 0 ? "var(--signal-buy)" : "var(--signal-sell)";
+      }
+      const totDays = Math.max(d.pos_days + d.neg_days, 1);
+      if (wBar) wBar.style.width = `${(d.pos_days / totDays) * 100}%`;
+      if (lBar) lBar.style.width = `${(d.neg_days / totDays) * 100}%`;
+      if (wMeta) wMeta.textContent = `${d.pos_days} win days / ${formatCompactIdr(d.pos_sum_idr)}`;
+      if (lMeta) lMeta.textContent = `${d.neg_days} loss days / ${formatCompactIdr(d.neg_sum_idr)}`;
+      if (streak) streak.textContent = `Current Positive Streak: ${d.current_streak} days • Best Positive Streak: ${d.best_streak} days`;
+
+      if (grid) {
+        grid.replaceChildren();
+        for (let b = 0; b < d.first_weekday; b++) {
+          const emp = document.createElement("div");
+          emp.className = "cal-day-cell cal-day-empty";
+          grid.appendChild(emp);
+        }
+        for (const item of d.days) {
+          const cell = document.createElement("div");
+          const cls =
+            item.day === d.best_day && item.pnl_idr > 0
+              ? "cal-day-best"
+              : item.pnl_idr > 0
+                ? "cal-day-win"
+                : item.pnl_idr < 0
+                  ? "cal-day-loss"
+                  : "";
+          cell.className = `cal-day-cell ${cls}`;
+          const num = document.createElement("span");
+          num.className = "cal-day-num";
+          num.textContent = String(item.day);
+          const val = document.createElement("span");
+          val.className = "cal-day-val";
+          val.textContent = item.trades > 0 ? formatCompactIdr(item.pnl_idr) : "—";
+          if (item.pnl_idr > 0) val.style.color = item.day === d.best_day ? "var(--accent-gold)" : "var(--signal-buy)";
+          else if (item.pnl_idr < 0) val.style.color = "var(--signal-sell)";
+          cell.append(num, val);
+          grid.appendChild(cell);
+        }
+      }
+    } catch {
+      // Keep modal responsive on error
+    }
+  };
+  document.getElementById("open-calendar-btn")?.addEventListener("click", () => {
+    if (calModal) calModal.hidden = false;
+    void loadPnlCalendar();
+  });
+  document.getElementById("cal-close-btn")?.addEventListener("click", () => {
+    if (calModal) calModal.hidden = true;
+  });
+  document.getElementById("cal-prev-btn")?.addEventListener("click", () => {
+    calMonth -= 1;
+    if (calMonth < 1) {
+      calMonth = 12;
+      calYear -= 1;
+    }
+    void loadPnlCalendar();
+  });
+  document.getElementById("cal-next-btn")?.addEventListener("click", () => {
+    calMonth += 1;
+    if (calMonth > 12) {
+      calMonth = 1;
+      calYear += 1;
+    }
+    void loadPnlCalendar();
   });
 
   window.addEventListener("resize", () => {
