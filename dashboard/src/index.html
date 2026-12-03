@@ -234,57 +234,51 @@
             </div>
           </section>
 
-          <!-- Institutional Telemetry Row: Composite Signal, ATR Execution Ladder, Multi-Agent Bull/Bear -->
-          <section class="panel col-desk-4" aria-labelledby="heading-verdict">
+          <!-- Unified Compact Intelligence Strip (Replaces 3 tall redundant cards for clean Crypsell aesthetic) -->
+          <section class="panel col-desk-12" aria-labelledby="heading-verdict">
             <div class="panel-header">
-              <h2 id="heading-verdict" class="panel-title">Composite Signal &amp; Hard Gates</h2>
-              <span id="kv-updated" class="panel-meta tabular">--:--:-- UTC</span>
-            </div>
-            <div class="verdict-header">
-              <span id="verdict-direction" class="direction-badge dir-neutral">NEUTRAL</span>
-              <span id="verdict-score" class="score-display tabular">0.00</span>
+              <div style="display:flex;align-items:center;gap:var(--space-3);flex-wrap:wrap;">
+                <h2 id="heading-verdict" class="panel-title">Signal, ATR Risk &amp; Multi-Agent Intelligence</h2>
+                <span id="verdict-direction" class="direction-badge dir-neutral">NEUTRAL</span>
+                <span id="verdict-score" class="score-display tabular" style="font-size:var(--text-lg);">0.00</span>
+                <span id="tm-verdict-pill" class="pill tabular">CHECKING</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:var(--space-2);">
+                <span id="kv-updated" class="panel-meta tabular">--:--:-- UTC</span>
+                <button type="button" id="deep-analyze-btn" class="btn-action btn-compact">Run Deep Analysis</button>
+              </div>
             </div>
             <div class="score-meter-track" aria-hidden="true">
               <div id="score-meter-fill" class="score-meter-fill"></div>
             </div>
-            <div class="kv-grid">
-              <div class="kv-item"><span class="kv-label">HTF EMA Bias</span><span id="kv-htf-bias" class="kv-val tabular">0.00</span></div>
-              <div class="kv-item"><span class="kv-label">Session</span><span id="kv-session" class="kv-val tabular">GLOBAL</span></div>
-              <div class="kv-item"><span class="kv-label">Timeframe</span><span id="kv-timeframe" class="kv-val tabular">1H</span></div>
-              <div class="kv-item"><span class="kv-label">Gate</span><span class="kv-val tabular">±35 / ±60</span></div>
-            </div>
-            <div id="factor-bars-container" class="factor-list" aria-label="Six-Factor Confluence Scores"></div>
-          </section>
 
-          <section class="panel col-desk-4" aria-labelledby="heading-risk">
-            <div class="panel-header">
-              <h2 id="heading-risk" class="panel-title">ATR Risk &amp; Execution Ladder</h2>
-              <span class="panel-meta tabular">R:R ≥ 1:2</span>
-            </div>
-            <div id="risk-kv-grid" class="kv-grid"></div>
-            <div class="panel-header" style="margin-top: var(--space-3);">
-              <h3 class="panel-title">Time Machine &amp; Firewall</h3>
-              <span id="tm-verdict-pill" class="pill tabular">CHECKING</span>
-            </div>
-            <div id="tm-kv-grid" class="kv-grid"></div>
-            <ul id="firewall-list" class="thesis-list"></ul>
-          </section>
-
-          <section class="panel col-desk-4" aria-labelledby="heading-agent">
-            <div class="panel-header">
-              <h2 id="heading-agent" class="panel-title">Multi-Agent Bull vs. Bear</h2>
-              <button type="button" id="deep-analyze-btn" class="btn-action btn-compact">Run Deep Analysis</button>
-            </div>
-            <div id="agent-adjustment-meta" class="panel-meta tabular">Gate: Standby</div>
-            <p id="agent-regime-summary" class="agent-summary"></p>
-            <div id="debate-columns-box" class="debate-grid" hidden>
+            <div class="lab-tables-grid" style="margin-top:var(--space-3);">
               <div>
-                <h3 class="thesis-head bull-head">Bull Confluence</h3>
-                <ul id="agent-bull-list" class="thesis-list"></ul>
+                <div class="kv-grid">
+                  <div class="kv-item"><span class="kv-label">HTF Bias</span><span id="kv-htf-bias" class="kv-val tabular">0.00</span></div>
+                  <div class="kv-item"><span class="kv-label">Session</span><span id="kv-session" class="kv-val tabular">GLOBAL</span></div>
+                  <div class="kv-item"><span class="kv-label">Timeframe</span><span id="kv-timeframe" class="kv-val tabular">1H</span></div>
+                  <div class="kv-item"><span class="kv-label">Gate</span><span class="kv-val tabular">±35 / ±60</span></div>
+                </div>
+                <div id="factor-bars-container" class="factor-list" aria-label="Six-Factor Confluence Scores" style="margin-top:var(--space-3);"></div>
               </div>
+
               <div>
-                <h3 class="thesis-head bear-head">Bear Risk</h3>
-                <ul id="agent-bear-list" class="thesis-list"></ul>
+                <div id="risk-kv-grid" class="kv-grid"></div>
+                <div id="tm-kv-grid" class="kv-grid" style="margin-top:var(--space-2);"></div>
+                <div id="agent-adjustment-meta" class="panel-meta tabular" style="margin-top:var(--space-2);">Gate: Standby</div>
+                <p id="agent-regime-summary" class="agent-summary"></p>
+                <ul id="firewall-list" class="thesis-list"></ul>
+                <div id="debate-columns-box" class="debate-grid" hidden>
+                  <div>
+                    <h3 class="thesis-head bull-head">Bull Confluence</h3>
+                    <ul id="agent-bull-list" class="thesis-list"></ul>
+                  </div>
+                  <div>
+                    <h3 class="thesis-head bear-head">Bear Risk</h3>
+                    <ul id="agent-bear-list" class="thesis-list"></ul>
+                  </div>
+                </div>
               </div>
             </div>
           </section>

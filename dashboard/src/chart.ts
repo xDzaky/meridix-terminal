@@ -347,31 +347,33 @@ let tvSelectedPositionTime: number | null = null;
 const tvIndicatorFlags = { ema50: true, ema200: true, vwap: true, bb: false };
 
 function nearestTimeCoord(targetSec: number): number | null {
-  if (!tvChartInstance || tvSortedTimes.length === 0) return null;
+  if (!tvChartInstance || tvSortedTimes.length < 2) return null;
   const ts = tvChartInstance.timeScale();
   const direct = ts.timeToCoordinate(targetSec);
   if (direct !== null) return direct;
-  // Extrapolate smoothly if targetSec is beyond the last candle (right-edge projection)
-  const lastSec = tvSortedTimes[tvSortedTimes.length - 1];
-  const prevSec = tvSortedTimes[Math.max(0, tvSortedTimes.length - 2)];
-  const step = Math.max(60, lastSec - prevSec);
-  const lastX = ts.timeToCoordinate(lastSec);
-  const prevX = ts.timeToCoordinate(prevSec);
-  if (lastX !== null && prevX !== null && targetSec > lastSec) {
-    const pxPerBar = Math.max(3, lastX - prevX);
-    return lastX + ((targetSec - lastSec) / step) * pxPerBar;
-  }
-  // Snap to nearest known bar timestamp
-  let best = tvSortedTimes[0];
-  let bestDiff = Math.abs(best - targetSec);
-  for (const t of tvSortedTimes) {
-    const d = Math.abs(t - targetSec);
-    if (d < bestDiff) {
-      bestDiff = d;
-      best = t;
+
+  // Find two visible bars to extrapolate exact off-screen x-coordinate (prevents left-edge pileup & scroll drift!)
+  let idxA = -1;
+  let xA = 0;
+  let idxB = -1;
+  let xB = 0;
+  for (let k = tvSortedTimes.length - 1; k >= 0; k--) {
+    const cx = ts.timeToCoordinate(tvSortedTimes[k]);
+    if (cx !== null) {
+      if (idxB === -1) {
+        idxB = k;
+        xB = cx;
+      } else if (idxB - k >= 2) {
+        idxA = k;
+        xA = cx;
+        break;
+      }
     }
   }
-  return ts.timeToCoordinate(best);
+  if (idxA === -1 || idxB === -1) return null;
+  const dt = Math.max(60, tvSortedTimes[idxB] - tvSortedTimes[idxA]);
+  const pxPerSec = (xB - xA) / dt;
+  return xB + (targetSec - tvSortedTimes[idxB]) * pxPerSec;
 }
 
 function redrawTradingViewOverlay(): void {
@@ -745,7 +747,7 @@ export function renderTradingViewChart(
     attachOverlayDrawingListeners(tvOverlayCanvas);
 
     tvChartInstance.timeScale().subscribeVisibleLogicalRangeChange(() => {
-      requestAnimationFrame(() => redrawTradingViewOverlay());
+      redrawTradingViewOverlay();
     });
   } else {
     tvChartInstance.applyOptions({ width, height });
@@ -866,7 +868,7 @@ export function renderMeridixEquityGlowChart(
 
   // Glowing Mint gradient fill under curve (Crypsell "Your Assets" aesthetic)
   const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-  grad.addColorStop(0, colors.signalBuyBg);
+  grad.addColorStop(0, colors.buyBg);
   grad.addColorStop(1, "rgba(0, 0, 0, 0)");
 
   ctx.beginPath();

@@ -293,7 +293,7 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
                     try:
                         resp = await hc.get(
                             "https://api.bybit.com/v5/market/kline",
-                            params={"category": "linear", "symbol": "BTCUSDT", "interval": bybit_tf, "limit": min(limit, 500)},
+                            params={"category": "linear", "symbol": "BTCUSDT", "interval": bybit_tf, "limit": min(limit, 1000)},
                         )
                         if resp.status_code == 200:
                             klist = resp.json().get("result", {}).get("list", [])
@@ -319,7 +319,7 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
                     try:
                         resp = await hc.get(
                             "https://api.gateio.ws/api/v4/futures/usdt/candlesticks",
-                            params={"contract": "BTC_USDT", "interval": gate_tf, "limit": min(limit, 500)},
+                            params={"contract": "BTC_USDT", "interval": gate_tf, "limit": min(limit, 1000)},
                         )
                         if resp.status_code == 200:
                             for k in resp.json():
