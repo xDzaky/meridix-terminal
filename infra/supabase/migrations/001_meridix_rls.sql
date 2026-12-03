@@ -68,10 +68,17 @@ CREATE TABLE IF NOT EXISTS user_positions (
   closed_at TIMESTAMPTZ
 );
 
+CREATE TABLE IF NOT EXISTS platform_controls (
+  key TEXT PRIMARY KEY,
+  value_json JSONB NOT NULL,
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
 ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE user_wallet_connections ENABLE ROW LEVEL SECURITY;
 ALTER TABLE user_bot_configs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE user_positions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE platform_controls ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "Users read own profile" ON profiles FOR SELECT USING (auth.uid() = id);
 CREATE POLICY "Users manage own wallet" ON user_wallet_connections FOR ALL USING (auth.uid() = user_id);

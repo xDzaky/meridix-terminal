@@ -22,6 +22,7 @@ from src.meridix.crypto_vault import (
     MERIDIX_BUILDER_WALLET,
     encrypt_agent_key,
 )
+from src.meridix.supabase_store import get_supabase_client
 
 RoleType = Literal["SUPER_ADMIN", "TRADER_PRO", "TRADER_FREE"]
 DEFAULT_MERIDIX_DB = Path("data/meridix_platform.sqlite3")
@@ -255,6 +256,13 @@ class MeridixPlatformStore:
                 "INSERT OR REPLACE INTO platform_controls (key, value_json, updated_at) VALUES ('global_kill_switch', ?, ?)",
                 (json.dumps(payload), now),
             )
+        sb = get_supabase_client()
+        if sb.is_ready:
+            sb.upsert(
+                "platform_controls",
+                {"key": "global_kill_switch", "value_json": payload, "updated_at": now},
+                on_conflict="key",
+            )
         return payload
 
     def get_global_kill_switch(self) -> dict[str, Any]:
@@ -347,6 +355,7 @@ class MeridixPlatformStore:
             "builder_wallet": MERIDIX_BUILDER_WALLET,
             "builder_fee_bps": DEFAULT_BUILDER_FEE_TENTHS_BPS,
             "kill_switch": self.get_global_kill_switch(),
+            "supabase": get_supabase_client().get_status(),
             "profile": dict(profile) if profile else {"id": user_id, "role": "SUPER_ADMIN", "wallet_address": MERIDIX_BUILDER_WALLET},
             "bot_config": {
                 **dict(cfg),

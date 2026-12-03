@@ -616,6 +616,13 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
 
         return await asyncio.to_thread(_build)
 
+    @app.get("/api/v1/meridix/supabase/status")
+    async def get_meridix_supabase_status() -> dict[str, Any]:
+        """Return Supabase Free-Plan sync status, cache hits, and rate-limit telemetry (never exposes secret key)."""
+        from src.meridix.supabase_store import get_supabase_client
+
+        return get_supabase_client().get_status()
+
     @app.get("/api/v1/meridix/overview")
     async def get_meridix_overview(user_id: str = Query(default="owner-super-admin")) -> dict[str, Any]:
         """Return MERIDIX platform overview, wallet/bot status, builder fee, and recent executions."""
