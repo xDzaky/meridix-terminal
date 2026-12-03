@@ -342,12 +342,7 @@ function renderSignalVerdict(sig: CompositeSignal): void {
   };
   setKv("kv-htf-bias", formatSigned(sig.htf_bias, 2));
   setKv("kv-session", sig.session_tag.replaceAll("_", " "));
-  setKv("kv-timeframe", sig.timeframe);
-  const headerTfSelect = document.getElementById("timeframe-select") as HTMLSelectElement | null;
-  if (headerTfSelect && headerTfSelect.value !== sig.timeframe) {
-    headerTfSelect.value = sig.timeframe;
-    state.timeframe = sig.timeframe;
-  }
+  setKv("kv-timeframe", state.timeframe);
   setKv("kv-updated", sig.timestamp_utc.slice(11, 19) + " UTC");
 
   const container = document.getElementById("factor-bars-container");
@@ -943,7 +938,7 @@ function renderChartAnalysisStrip(): void {
     strip.appendChild(empty);
     return;
   }
-  for (const pos of positions.slice(-6).reverse()) {
+  for (const pos of positions.slice(-12).reverse()) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "tv-signal-chip tabular";
@@ -982,10 +977,11 @@ function renderLiveChart(sig: CompositeSignal): void {
 
 async function fetchRealHistoricalBars(): Promise<void> {
   try {
+    const isLongHistory = state.timeframe === "1H" || state.timeframe === "4H" || state.timeframe === "1D";
     const q = new URLSearchParams({
       asset: state.selectedAsset,
       timeframe: state.timeframe,
-      limit: "800",
+      limit: isLongHistory ? "8500" : "500",
     });
     const res = await fetch(`${apiBase()}/api/v1/chart/history?${q.toString()}`);
     if (!res.ok) return;
@@ -1138,6 +1134,8 @@ function bindEvents(): void {
   if (liveTfSelect) {
     liveTfSelect.addEventListener("change", () => {
       state.timeframe = liveTfSelect.value;
+      const kvTf = document.getElementById("kv-timeframe");
+      if (kvTf) kvTf.textContent = state.timeframe;
       void fetchRealHistoricalBars();
     });
   }

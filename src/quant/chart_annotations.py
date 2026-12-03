@@ -183,10 +183,10 @@ def generate_causal_chart_annotations(
         clean_lines.append(ssl_lines[-1])
     clean_lines.extend(bos_lines[-2:])
 
-    # 2. High-Win-Rate Institutional Signals (Strict Trend + Anti-Chasing + Structure Confluence)
+    # 2. High-Win-Rate Institutional Signals across full visible history (up to Jan–Dec 2026)
     positions: list[dict[str, Any]] = []
     last_pos_idx = -20
-    for i in range(max(60, n - 240), n):
+    for i in range(max(200, n - 8200), n):
         if i - last_pos_idx < 18:
             continue
         if v15[i].news_spike_blocked or float(adx_arr[i]) < 20.0:
@@ -296,7 +296,7 @@ def generate_causal_chart_annotations(
     return {
         "zones": clean_zones,
         "lines": clean_lines,
-        "positions": positions[-8:],
+        "positions": positions[-30:],
         "bb_upper": [round(float(x), 2) for x in bb_hi],
         "bb_lower": [round(float(x), 2) for x in bb_lo],
     }

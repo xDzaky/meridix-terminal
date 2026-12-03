@@ -40,7 +40,7 @@ logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 
 class EvaluateRequest(BaseModel):
-    timeframe: str = Field(default="1H", pattern=r"^(15m|1H|4H|1D)$")
+    timeframe: str = Field(default="1H", pattern=r"^(1m|5m|15m|30m|1H|4H|1D)$")
     account_equity_usd: float = Field(default=100_000.0, ge=100.0, le=100_000_000.0)
     risk_pct: float = Field(default=0.75, ge=0.50, le=1.00)
     force_blackout: bool = False
@@ -268,40 +268,135 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
     async def get_chart_history(
         asset: str = Query(default="XAU/USD"),
         timeframe: str = Query(default="1H"),
-        limit: int = Query(default=600, ge=50, le=5000),
+        limit: int = Query(default=1500, ge=50, le=10000),
     ) -> dict[str, Any]:
-        """Serve merged real-time + historical OHLCV bars (1m/5m/15m/1H/4H/1D) with zero missing latest ticks."""
+        """Serve merged real-time + full-year historical OHLCV bars (1m/5m/15m/30m/1H/4H/1D) with zero delay."""
         sym = AssetSymbol.BTCUSDT if "BTC" in asset.upper() else AssetSymbol.XAUUSD
-        tf_norm_map = {"1M": "1m", "5M": "5m", "15M": "15m", "1H": "1H", "4H": "4H", "1D": "1D"}
+        tf_norm_map = {
+            "1M": "1m", "5M": "5m", "15M": "15m", "30M": "30m",
+            "1H": "1H", "4H": "4H", "1D": "1D",
+        }
         tf_key = tf_norm_map.get(timeframe.upper(), "1H")
 
         live_bars_rows: list[dict[str, Any]] = []
         live_source = "local_history"
-        client = engine.btc_backfill if sym == AssetSymbol.BTCUSDT else engine.xau_client
-        try:
-            fetched = await asyncio.wait_for(
-                client.fetch_ohlcv_history(timeframe=tf_key, limit=min(limit, 500)),
-                timeout=6.0,
-            )
-            if fetched and client.last_source != "deterministic":
-                live_source = f"live:{client.last_source}"
-                for b in fetched:
-                    live_bars_rows.append(
-                        {
-                            "timestamp_utc": b.timestamp_utc,
-                            "open": float(b.open),
-                            "high": float(b.high),
-                            "low": float(b.low),
-                            "close": float(b.close),
-                            "volume": float(b.volume),
-                        }
+
+        # 1. Fast direct live klines (<3s) so BTC/XAU are NEVER delayed behind TradingView
+        async def _fetch_fast_live() -> tuple[list[dict[str, Any]], str]:
+            import httpx
+
+            rows: list[dict[str, Any]] = []
+            async with httpx.AsyncClient(timeout=3.5) as hc:
+                if sym == AssetSymbol.BTCUSDT:
+                    # Try Bybit v5 public klines first (fast, unblocked, real-time BTCUSDT)
+                    bybit_tf = {"1m": "1", "5m": "5", "15m": "15", "30m": "30", "1H": "60", "4H": "240", "1D": "D"}[tf_key]
+                    try:
+                        resp = await hc.get(
+                            "https://api.bybit.com/v5/market/kline",
+                            params={"category": "linear", "symbol": "BTCUSDT", "interval": bybit_tf, "limit": min(limit, 500)},
+                        )
+                        if resp.status_code == 200:
+                            klist = resp.json().get("result", {}).get("list", [])
+                            for k in reversed(klist):
+                                ts_ms = int(k[0])
+                                rows.append(
+                                    {
+                                        "timestamp_utc": pd.to_datetime(ts_ms, unit="ms", utc=True),
+                                        "open": float(k[1]),
+                                        "high": float(k[2]),
+                                        "low": float(k[3]),
+                                        "close": float(k[4]),
+                                        "volume": float(k[5]),
+                                    }
+                                )
+                            if rows:
+                                return rows, "live:bybit_realtime"
+                    except Exception:
+                        pass
+
+                    # Fallback 2: Gate.io public futures candlesticks
+                    gate_tf = {"1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1H": "1h", "4H": "4h", "1D": "1d"}[tf_key]
+                    try:
+                        resp = await hc.get(
+                            "https://api.gateio.ws/api/v4/futures/usdt/candlesticks",
+                            params={"contract": "BTC_USDT", "interval": gate_tf, "limit": min(limit, 500)},
+                        )
+                        if resp.status_code == 200:
+                            for k in resp.json():
+                                rows.append(
+                                    {
+                                        "timestamp_utc": pd.to_datetime(int(k["t"]), unit="s", utc=True),
+                                        "open": float(k["o"]),
+                                        "high": float(k["h"]),
+                                        "low": float(k["l"]),
+                                        "close": float(k["c"]),
+                                        "volume": float(k.get("v", 0.0)),
+                                    }
+                                )
+                            if rows:
+                                return rows, "live:gateio_realtime"
+                    except Exception:
+                        pass
+
+                # Fallback 3 (BTC & XAU): Yahoo Finance intraday/hourly real-time chart
+                yf_sym = "BTC-USD" if sym == AssetSymbol.BTCUSDT else "GC=F"
+                yf_iv = {"1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1H": "60m", "4H": "60m", "1D": "1d"}[tf_key]
+                yf_rng = {"1m": "1d", "5m": "5d", "15m": "5d", "30m": "1mo", "1H": "1mo", "4H": "3mo", "1D": "1y"}[tf_key]
+                try:
+                    resp = await hc.get(
+                        f"https://query1.finance.yahoo.com/v8/finance/chart/{yf_sym}",
+                        params={"interval": yf_iv, "range": yf_rng},
+                        headers={"User-Agent": "Mozilla/5.0"},
                     )
-        except Exception:
-            pass
+                    if resp.status_code == 200:
+                        res = resp.json()["chart"]["result"][0]
+                        ts_arr = res.get("timestamp", [])
+                        q = res["indicators"]["quote"][0]
+                        for idx_t, t_sec in enumerate(ts_arr):
+                            op, hi, lo, cl = q["open"][idx_t], q["high"][idx_t], q["low"][idx_t], q["close"][idx_t]
+                            if op is None or hi is None or lo is None or cl is None:
+                                continue
+                            rows.append(
+                                {
+                                    "timestamp_utc": pd.to_datetime(int(t_sec), unit="s", utc=True),
+                                    "open": float(op),
+                                    "high": float(hi),
+                                    "low": float(lo),
+                                    "close": float(cl),
+                                    "volume": float(q["volume"][idx_t] or 1.0),
+                                }
+                            )
+                        if rows:
+                            return rows, f"live:yahoo_{yf_sym}"
+                except Exception:
+                    pass
+            return [], "local_history"
+
+        import pandas as pd
+
+        live_bars_rows, live_source = await _fetch_fast_live()
+
+        # Also pull latest bars from engine.store as an instant fallback if network is blocked
+        if not live_bars_rows:
+            try:
+                stored = await engine.store.get_bars(sym, tf_key, limit=min(limit, 300))
+                if stored:
+                    live_source = "store_live"
+                    for b in stored:
+                        live_bars_rows.append(
+                            {
+                                "timestamp_utc": pd.to_datetime(b.timestamp_utc, utc=True),
+                                "open": float(b.open),
+                                "high": float(b.high),
+                                "low": float(b.low),
+                                "close": float(b.close),
+                                "volume": float(b.volume),
+                            }
+                        )
+            except Exception:
+                pass
 
         def _load_hist() -> dict[str, Any]:
-            import pandas as pd
-
             from src.backtest.v9_sniper_runner import _load_pure_real_1h_dataframe
             from src.quant.indicators import ema
             from src.quant.indicators_v15 import rolling_vwap
@@ -311,7 +406,7 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
             pure_real = True
 
             if tf_key in {"1H", "4H", "1D"} or not live_bars_rows:
-                df, hist_src, hist_real = _load_pure_real_1h_dataframe(sym, "2025-01-01", "2026-12-31")
+                df, hist_src, hist_real = _load_pure_real_1h_dataframe(sym, "2026-01-01", "2026-12-31")
                 work = df[["timestamp_utc", "open", "high", "low", "close", "volume"]].copy()
                 work["timestamp_utc"] = pd.to_datetime(work["timestamp_utc"], utc=True)
                 if tf_key == "4H":
@@ -337,10 +432,16 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
             if live_bars_rows:
                 df_live = pd.DataFrame(live_bars_rows)
                 df_live["timestamp_utc"] = pd.to_datetime(df_live["timestamp_utc"], utc=True)
-                if tf_key == "1H":
+                if tf_key == "4H":
+                    df_live = (
+                        df_live.set_index("timestamp_utc")
+                        .resample("4h", label="right", closed="right")
+                        .agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"})
+                        .dropna(subset=["open", "close"])
+                        .reset_index()
+                    )
+                elif tf_key == "1H":
                     df_live["timestamp_utc"] = df_live["timestamp_utc"].dt.floor("h")
-                elif tf_key == "4H":
-                    df_live["timestamp_utc"] = df_live["timestamp_utc"].dt.floor("4h")
                 elif tf_key == "1D":
                     df_live["timestamp_utc"] = df_live["timestamp_utc"].dt.floor("d")
                 frames.append(df_live)
