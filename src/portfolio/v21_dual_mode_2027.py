@@ -31,7 +31,6 @@ from src.portfolio.v14_multi_horizon import V14Trade
 from src.portfolio.v17_apex_runner import _sim_v17_long_term_4h
 from src.quant.accumulation_base import detect_accumulation_base_and_sweep
 from src.quant.cycle_theory import project_cycle_theory_to_ltf
-from src.quant.ict_patterns_v13 import detect_v13_ict_patterns
 from src.quant.indicators import atr
 from src.quant.indicators_v14 import compute_v14_indicator_signals
 from src.quant.indicators_v15 import evaluate_v15_series
@@ -41,7 +40,7 @@ from src.quant.intermarket_v12 import project_intermarket_v12_to_ltf
 from src.quant.levels import adx
 from src.quant.regime import chandelier_exit
 from src.quant.regime_v10 import compute_regime_v10_arrays
-from src.quant.smc_ict_volume import compute_mtf_htf_alignment, compute_smc_ict_volume_features
+from src.quant.smc_ict_volume import compute_mtf_htf_alignment
 
 
 def _sim_v21_short_term(
@@ -62,14 +61,12 @@ def _sim_v21_short_term(
     ts_list = df["timestamp_utc"].tolist()
 
     v14 = compute_v14_indicator_signals(df)
-    smc = compute_smc_ict_volume_features(df)
     mtf = compute_mtf_htf_alignment(df)
     reg = compute_regime_v10_arrays(df)
     cyc = project_cycle_theory_to_ltf(df, asset)
     walls = compute_causal_hvn_walls(df)
     im = project_intermarket_v12_to_ltf(df["timestamp_utc"])
     acc = detect_accumulation_base_and_sweep(df, asset)
-    ict = detect_v13_ict_patterns(df, smc_feats=smc)
 
     atr_14 = atr(highs, lows, closes, 14)
     adx_14 = adx(highs, lows, closes, 14)
