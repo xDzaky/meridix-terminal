@@ -1,4 +1,4 @@
-import { renderCandlestickChart } from "./chart.ts";
+import { renderCandlestickChart, renderTradingViewChart, resetTradingViewZoom } from "./chart.ts";
 import { renderAutopsyScatterChart, renderEquityCurveChart, renderHistoricalReplayChart } from "./backtest_lab.ts";
 import type {
   AssetSymbol,
@@ -928,6 +928,115 @@ async function runMultiYearBacktestLab(): Promise<void> {
   }
 }
 
+function renderLiveChart(sig: CompositeSignal): void {
+  const tvContainer = document.getElementById("tv-chart-container");
+  const canvas = document.getElementById("kline-canvas") as HTMLCanvasElement | null;
+  const badge = document.getElementById("chart-history-badge");
+  const datasetKey = `${state.selectedAsset}:${state.timeframe}:${state.bars.length}`;
+
+  if (tvContainer && renderTradingViewChart(tvContainer, state.bars, sig.risk_plan, datasetKey)) {
+    tvContainer.hidden = false;
+    if (canvas) canvas.hidden = true;
+    if (badge) {
+      badge.textContent = `${state.bars.length} real bars • Drag left for history`;
+    }
+    return;
+  }
+  if (tvContainer) tvContainer.hidden = true;
+  if (canvas) {
+    canvas.hidden = false;
+    renderCandlestickChart(canvas, state.bars, sig.risk_plan, sig.smc);
+  }
+}
+
+async function fetchRealHistoricalBars(): Promise<void> {
+  try {
+    const q = new URLSearchParams({
+      asset: state.selectedAsset,
+      timeframe: state.timeframe,
+      limit: "800",
+    });
+    const res = await fetch(`${apiBase()}/api/v1/chart/history?${q.toString()}`);
+    if (!res.ok) return;
+    const data = (await res.json()) as { bars?: ChartOverlayBar[] };
+    if (Array.isArray(data.bars) && data.bars.length > 0) {
+      const merged = new Map<string, ChartOverlayBar>();
+      for (const b of data.bars) {
+        merged.set(b.timestamp_utc, {
+          timestamp_utc: b.timestamp_utc,
+          open: b.open,
+          high: b.high,
+          low: b.low,
+          close: b.close,
+          ema_50: b.ema_50 ?? null,
+          ema_200: b.ema_200 ?? null,
+          supertrend: b.supertrend ?? null,
+          vwap: b.vwap ?? null,
+        });
+      }
+      for (const b of state.bars) {
+        merged.set(b.timestamp_utc, b);
+      }
+      state.bars = Array.from(merged.values()).sort((a, b) => a.timestamp_utc.localeCompare(b.timestamp_utc));
+      const sig = state.signals[state.selectedAsset];
+      if (sig) renderLiveChart(sig);
+    }
+  } catch {
+    // Fallback gracefully to snapshot bars
+  }
+}
+
+async function loadKnowledgeArchive(): Promise<void> {
+  try {
+    const res = await fetch(`${apiBase()}/api/v1/knowledge-archive?limit=12`);
+    if (!res.ok) return;
+    const data = (await res.json()) as {
+      counts?: Record<string, number>;
+      knowledge_base?: Array<{ pattern_key: string; title: string; category: string; learned_weight: number }>;
+      recent_lessons?: Array<{ asset: string; horizon: string; pattern_key: string; outcome: string; pnl_pct: number; corrective_action: string }>;
+    };
+    const pill = document.getElementById("archive-counts-pill");
+    const grid = document.getElementById("archive-knowledge-grid");
+    const list = document.getElementById("archive-lessons-list");
+    if (pill && data.counts) {
+      pill.textContent = `${data.counts.knowledge_count ?? 0} PLAYBOOKS • ${data.counts.lessons_count ?? 0} LESSONS • ${data.counts.news_count ?? 0} NEWS`;
+      pill.className = "pill pill-live tabular";
+    }
+    if (grid && Array.isArray(data.knowledge_base)) {
+      grid.replaceChildren();
+      for (const item of data.knowledge_base) {
+        const box = document.createElement("div");
+        box.className = "kv-item";
+        const lbl = document.createElement("span");
+        lbl.className = "kv-label";
+        lbl.textContent = `${item.category} • ${item.title}`;
+        const val = document.createElement("span");
+        val.className = "kv-val tabular";
+        val.textContent = `Weight ${item.learned_weight.toFixed(2)}x`;
+        box.append(lbl, val);
+        grid.appendChild(box);
+      }
+    }
+    if (list && Array.isArray(data.recent_lessons)) {
+      list.replaceChildren();
+      for (const les of data.recent_lessons.slice(0, 8)) {
+        const li = document.createElement("li");
+        li.className = "feed-item";
+        const top = document.createElement("div");
+        top.className = "feed-item-top tabular";
+        top.textContent = `${les.asset} (${les.horizon}) • ${les.pattern_key.toUpperCase()} • ${les.outcome} (${les.pnl_pct >= 0 ? "+" : ""}${les.pnl_pct.toFixed(2)}%)`;
+        const p = document.createElement("p");
+        p.className = "feed-headline";
+        p.textContent = les.corrective_action;
+        li.append(top, p);
+        list.appendChild(li);
+      }
+    }
+  } catch {
+    // Ignore transient archive fetch errors
+  }
+}
+
 function renderAll(): void {
   renderConnectionBadge();
   renderTabs();
@@ -937,10 +1046,7 @@ function renderAll(): void {
     renderRiskPanel(sig);
     renderTimeMachineAndFirewall(sig);
     renderAgentSynthesis(sig);
-    const canvas = document.getElementById("kline-canvas") as HTMLCanvasElement | null;
-    if (canvas) {
-      renderCandlestickChart(canvas, state.bars, sig.risk_plan, sig.smc);
-    }
+    renderLiveChart(sig);
   }
   renderMacroContext();
   renderNewsAndCalendar();
@@ -955,7 +1061,7 @@ function bindEvents(): void {
       const asset = btn.dataset.asset as AssetSymbol | undefined;
       if (asset && asset !== state.selectedAsset) {
         state.selectedAsset = asset;
-        void loadAssetSpecificViews();
+        void loadAssetSpecificViews().then(() => fetchRealHistoricalBars());
       }
     });
 
@@ -1120,11 +1226,17 @@ function bindEvents(): void {
     }
   })();
 
+  const resetZoomBtn = document.getElementById("tv-reset-zoom-btn");
+  if (resetZoomBtn) {
+    resetZoomBtn.addEventListener("click", () => {
+      resetTradingViewZoom();
+    });
+  }
+
   window.addEventListener("resize", () => {
     const sig = state.signals[state.selectedAsset];
-    const canvas = document.getElementById("kline-canvas") as HTMLCanvasElement | null;
-    if (canvas && sig) {
-      renderCandlestickChart(canvas, state.bars, sig.risk_plan, sig.smc);
+    if (sig) {
+      renderLiveChart(sig);
     }
     renderBacktestLab();
   });
@@ -1133,6 +1245,8 @@ function bindEvents(): void {
 document.addEventListener("DOMContentLoaded", () => {
   bindEvents();
   void loadInitialDashboard().then(() => {
+    void fetchRealHistoricalBars();
+    void loadKnowledgeArchive();
     connectWebSocket();
     void runMultiYearBacktestLab();
   });

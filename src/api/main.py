@@ -247,9 +247,149 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
                 "yearly_breakdown": m.yearly_breakdown,
                 "sl_lift_report": m.sl_lift_report.model_dump(mode="json") if m.sl_lift_report else None,
                 "evidence_dossiers": [d.model_dump(mode="json") for d in m.evidence_dossiers[-60:]],
+                "methodology": {
+                    "method_name": f"V9/V15 Sniper & Confluence Engine ({mode})",
+                    "indicators_used": [
+                        "EMA 50/200 & 5/9 EMA",
+                        "SuperTrend (10,3) + 20 EMA",
+                        "Session VWAP",
+                        "ICT Order Block / FVG / Breaker",
+                        "Bollinger Bands (20,2) & CCI (20)",
+                        "Avoid-to-Trade-News Cool-Down Filter",
+                        "Support/Resistance Break & Retest",
+                    ],
+                    "rules_summary": "Zero-lookahead HTF trend alignment, ATR risk ladder, Early-BEP shield, and FRED/News blackout protection.",
+                },
             }
 
         return await asyncio.to_thread(_exec)
+
+    @app.get("/api/v1/chart/history")
+    async def get_chart_history(
+        asset: str = Query(default="XAU/USD"),
+        timeframe: str = Query(default="1H"),
+        limit: int = Query(default=600, ge=50, le=5000),
+    ) -> dict[str, Any]:
+        """Serve real historical OHLCV bars for TradingView lightweight-charts pan/scroll."""
+        sym = AssetSymbol.BTCUSDT if "BTC" in asset.upper() else AssetSymbol.XAUUSD
+
+        def _load_hist() -> dict[str, Any]:
+            import pandas as pd
+
+            from src.backtest.v9_sniper_runner import _load_pure_real_1h_dataframe
+            from src.quant.indicators import ema
+            from src.quant.indicators_v15 import rolling_vwap
+
+            df, src, pure_real = _load_pure_real_1h_dataframe(sym, "2025-01-01", "2026-12-31")
+            work = df.copy()
+            work["timestamp_utc"] = pd.to_datetime(work["timestamp_utc"], utc=True)
+            tf_upper = timeframe.upper()
+            if tf_upper == "4H":
+                work = (
+                    work.set_index("timestamp_utc")
+                    .resample("4h", label="right", closed="right")
+                    .agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"})
+                    .dropna(subset=["open", "close"])
+                    .reset_index()
+                )
+            elif tf_upper == "1D":
+                work = (
+                    work.set_index("timestamp_utc")
+                    .resample("1d", label="right", closed="right")
+                    .agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"})
+                    .dropna(subset=["open", "close"])
+                    .reset_index()
+                )
+
+            tail = work.tail(limit).reset_index(drop=True)
+            closes = tail["close"].to_numpy(dtype=float)
+            highs = tail["high"].to_numpy(dtype=float)
+            lows = tail["low"].to_numpy(dtype=float)
+            vols = tail["volume"].to_numpy(dtype=float) if "volume" in tail.columns else closes * 0.0 + 1.0
+            e50 = ema(closes, 50)
+            e200 = ema(closes, 200)
+            vw, _ = rolling_vwap(highs, lows, closes, vols, window=24)
+
+            bars = []
+            for idx, row in tail.iterrows():
+                ts_val = row["timestamp_utc"]
+                unix_sec = int(ts_val.timestamp()) if hasattr(ts_val, "timestamp") else 0
+                bars.append(
+                    {
+                        "time": unix_sec,
+                        "timestamp_utc": ts_val.isoformat(),
+                        "open": round(float(row["open"]), 2),
+                        "high": round(float(row["high"]), 2),
+                        "low": round(float(row["low"]), 2),
+                        "close": round(float(row["close"]), 2),
+                        "volume": round(float(row.get("volume", 0.0)), 4),
+                        "ema_50": round(float(e50[idx]), 2),
+                        "ema_200": round(float(e200[idx]), 2),
+                        "vwap": round(float(vw[idx]), 2),
+                    }
+                )
+            return {
+                "asset": sym.value,
+                "timeframe": tf_upper,
+                "source": src,
+                "pure_real": pure_real,
+                "total_bars": len(bars),
+                "bars": bars,
+            }
+
+        return await asyncio.to_thread(_load_hist)
+
+    @app.get("/api/v1/knowledge-archive")
+    async def get_knowledge_archive(limit: int = Query(default=25, ge=5, le=100)) -> dict[str, Any]:
+        """Return archived news, market analyses, technical playbooks, and SL self-learning weights."""
+        from src.analytics.knowledge_archive import KnowledgeArchive
+
+        def _load() -> dict[str, Any]:
+            return KnowledgeArchive().get_summary(limit=limit)
+
+        return await asyncio.to_thread(_load)
+
+    @app.get("/api/v1/backtest/v15")
+    async def run_v15_backtest_endpoint(
+        profile: str = Query(default="HYPER_5X"),
+        start_date: str = Query(default="2026-01-01"),
+        end_date: str = Query(default="2026-11-30"),
+    ) -> dict[str, Any]:
+        """Run V14/V15 Multi-Horizon backtest with explicit methodology & risk tier."""
+        from src.portfolio.v14_multi_horizon import run_v14_jan_nov_2026
+
+        prof = profile if profile in {"SAFE_CERTIFIED", "MAX_ALPHA_LONGTERM", "HYPER_5X"} else "HYPER_5X"
+
+        def _exec_v15() -> dict[str, Any]:
+            rep = run_v14_jan_nov_2026(
+                start_date=start_date,
+                end_date=end_date,
+                profile=prof,  # type: ignore[arg-type]
+                export_report=False,
+            )
+            return {
+                "period": rep.period,
+                "profile": rep.profile,
+                "initial_idr": rep.initial_idr,
+                "final_idr": rep.final_idr,
+                "net_return_pct": rep.net_return_pct,
+                "total_trades": rep.total_trades,
+                "short_term_trades": rep.short_term_trades,
+                "long_term_trades": rep.long_term_trades,
+                "win_or_bep_rate_pct": rep.win_or_bep_rate_pct,
+                "full_sl_rate_pct": rep.full_sl_rate_pct,
+                "profit_factor": rep.profit_factor,
+                "expectancy_r": rep.expectancy_r,
+                "sharpe_ratio": rep.sharpe_ratio,
+                "max_drawdown_pct": rep.max_drawdown_pct,
+                "mc_95th_max_dd_pct": rep.certification.mc_95th_max_dd_pct,
+                "live_ready_verdict": rep.certification.live_ready_verdict,
+                "horizon_breakdown": rep.horizon_breakdown,
+                "monthly_breakdown": rep.monthly_breakdown,
+                "methodology": rep.methodology,
+            }
+
+        return await asyncio.to_thread(_exec_v15)
 
     @app.get("/api/v1/public-intel")
     async def get_public_institutional_intel() -> dict[str, Any]:

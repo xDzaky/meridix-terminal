@@ -18,6 +18,7 @@ from typing import Any, Literal
 import numpy as np
 import pandas as pd
 
+from src.analytics.knowledge_archive import KnowledgeArchive
 from src.backtest.certification import evaluate_six_gate_certification
 from src.backtest.v9_sniper_runner import _load_pure_real_1h_dataframe
 from src.core.schemas import AssetSymbol, CertificationReport
@@ -28,13 +29,14 @@ from src.quant.cycle_theory import project_cycle_theory_to_ltf
 from src.quant.ict_patterns_v13 import detect_v13_ict_patterns
 from src.quant.indicators import atr, ema
 from src.quant.indicators_v14 import compute_v14_indicator_signals
+from src.quant.indicators_v15 import evaluate_v15_series
 from src.quant.intermarket_v12 import project_intermarket_v12_to_ltf
 from src.quant.levels import adx
 from src.quant.regime import chandelier_exit
 from src.quant.regime_v10 import compute_regime_v10_arrays
 from src.quant.smc_ict_volume import compute_mtf_htf_alignment, compute_smc_ict_volume_features
 
-V14Profile = Literal["SAFE_CERTIFIED", "MAX_ALPHA_LONGTERM"]
+V14Profile = Literal["SAFE_CERTIFIED", "MAX_ALPHA_LONGTERM", "HYPER_5X"]
 
 
 @dataclass
@@ -79,6 +81,7 @@ class V14PortfolioReport:
     monthly_breakdown: dict[str, dict[str, Any]] = field(default_factory=dict)
     top_trades: list[V14Trade] = field(default_factory=list)
     trades: list[V14Trade] = field(default_factory=list)
+    methodology: dict[str, Any] = field(default_factory=dict)
 
 
 def _simulate_short_term_1h(
@@ -88,13 +91,15 @@ def _simulate_short_term_1h(
     risk_pct: float,
     max_slots: int = 4,
     cost_mult: float = 1.0,
+    use_v15: bool = False,
 ) -> list[V14Trade]:
-    """Multi-slot Short-Term Book: MMXM/IFVG + MFI/EMA20 + RSI-Momentum + SuperTrend/EMA20 + ICT OB."""
+    """Multi-slot Short-Term Book: MMXM/IFVG + MFI/EMA20 + RSI-Momentum + SuperTrend/EMA20 + ICT OB + V15."""
     n = len(df)
     opens = df["open"].to_numpy(dtype=np.float64)
     highs = df["high"].to_numpy(dtype=np.float64)
     lows = df["low"].to_numpy(dtype=np.float64)
     closes = df["close"].to_numpy(dtype=np.float64)
+    volumes = df["volume"].to_numpy(dtype=np.float64) if "volume" in df.columns else np.ones(n, dtype=np.float64)
     ts_list = df["timestamp_utc"].tolist()
 
     v14 = compute_v14_indicator_signals(df)
@@ -108,6 +113,7 @@ def _simulate_short_term_1h(
     ict = detect_v13_ict_patterns(df, smc_feats=smc)
 
     atr_14 = atr(highs, lows, closes, 14)
+    v15_snaps = evaluate_v15_series(opens, highs, lows, closes, volumes, atr_14) if use_v15 else None
     adx_14 = adx(highs, lows, closes, 14)
     ce_l, ce_s = chandelier_exit(highs, lows, closes, 22, 2.8)
     st_line, st_dir = v14["st_line"], v14["st_dir"]
@@ -188,8 +194,10 @@ def _simulate_short_term_1h(
             continue
         if float(reg["chop_14"][i]) > 61.8 or float(reg["ker_20"][i]) < 0.20 or adx_14[i] < 16.0:
             continue
+        if v15_snaps is not None and v15_snaps[i].news_spike_blocked:
+            continue
 
-        # Multi-indicator trigger ensemble (all 4 uploaded images + V13 ICT winners)
+        # Multi-indicator trigger ensemble (V14 + V13 ICT + V15 Scalping/Reversal/Retest)
         triggers: list[tuple[str, int]] = [
             ("MMXM_IFVG", int(v14["mmxm_ifvg_sig"][i])),
             ("SUPERTREND_EMA20", int(v14["st_ema_sig"][i])),
@@ -198,6 +206,18 @@ def _simulate_short_term_1h(
             ("ICT_LIQ_HUNT_OB", int(ict["ict_hunt_sig"][i])),
             ("BREAKER_REVERSAL", int(ict["breaker_rev_sig"][i])),
         ]
+        if v15_snaps is not None:
+            snap = v15_snaps[i]
+            dir_map = {"LONG": 1, "SHORT": -1, "NEUTRAL": 0}
+            triggers.extend(
+                [
+                    ("VWAP_CROSS", dir_map[snap.vwap_cross]),
+                    ("NEWS_COOLDOWN_RETEST", dir_map[snap.news_cooldown_retest]),
+                    ("STRONG_REVERSAL_FLAG", dir_map[snap.strong_reversal]),
+                    ("SUPPORT_BREAK_RETEST", dir_map[snap.support_break_retest]),
+                    ("CCI_20_MOMENTUM", dir_map[snap.cci_20_signal]),
+                ]
+            )
         bull_t = [nm for nm, v in triggers if v == 1]
         bear_t = [nm for nm, v in triggers if v == -1]
         cand = 1 if (len(bull_t) >= 1 and len(bull_t) > len(bear_t)) else (-1 if (len(bear_t) >= 1 and len(bear_t) > len(bull_t)) else 0)
@@ -481,13 +501,17 @@ def run_v14_jan_nov_2026(
     s_xau = max(200, int(np.searchsorted(df_xau["timestamp_utc"], pd.Timestamp(start_date, tz="UTC"))))
     s_btc = max(200, int(np.searchsorted(df_btc["timestamp_utc"], pd.Timestamp(start_date, tz="UTC"))))
 
-    st_risk = 0.85 if profile == "SAFE_CERTIFIED" else 1.50
-    lt_risk = 1.75 if profile == "SAFE_CERTIFIED" else 3.50  # Higher stake on Long-Term 4H/1D!
+    if profile == "SAFE_CERTIFIED":
+        st_risk, lt_risk, use_v15 = 0.85, 1.75, False
+    elif profile == "MAX_ALPHA_LONGTERM":
+        st_risk, lt_risk, use_v15 = 1.50, 3.50, False
+    else:  # HYPER_5X
+        st_risk, lt_risk, use_v15 = 5.00, 12.50, True
 
     def _run_books(cm: float) -> list[V14Trade]:
         out: list[V14Trade] = []
-        out.extend(_simulate_short_term_1h(df_xau, AssetSymbol.XAUUSD, s_xau, risk_pct=st_risk, max_slots=4, cost_mult=cm))
-        out.extend(_simulate_short_term_1h(df_btc, AssetSymbol.BTCUSDT, s_btc, risk_pct=st_risk, max_slots=4, cost_mult=cm))
+        out.extend(_simulate_short_term_1h(df_xau, AssetSymbol.XAUUSD, s_xau, risk_pct=st_risk, max_slots=4, cost_mult=cm, use_v15=use_v15))
+        out.extend(_simulate_short_term_1h(df_btc, AssetSymbol.BTCUSDT, s_btc, risk_pct=st_risk, max_slots=4, cost_mult=cm, use_v15=use_v15))
         out.extend(_simulate_long_term_4h(df_xau, AssetSymbol.XAUUSD, start_date, risk_pct=lt_risk, max_slots=2, cost_mult=cm))
         out.extend(_simulate_long_term_4h(df_btc, AssetSymbol.BTCUSDT, start_date, risk_pct=lt_risk, max_slots=2, cost_mult=cm))
         return out
@@ -521,6 +545,37 @@ def run_v14_jan_nov_2026(
     ordered = sorted(t_1x, key=lambda t: t.closed_at_utc)
     top_t = sorted(ordered, key=lambda t: t.pnl_idr, reverse=True)[:8]
 
+    methodology = {
+        "method_name": f"V15 Multi-Horizon Dual-Book ({profile})" if use_v15 else f"V14 Multi-Horizon Dual-Book ({profile})",
+        "risk_per_trade_pct": {"short_term": st_risk, "long_term": lt_risk},
+        "timeframes": {"short_term": "1H (multi-slot up to 4)", "long_term": "4H/1D (high-stake runner up to 2)"},
+        "indicators_used": [
+            "MMXM / Inversion FVG",
+            "SuperTrend + 20 EMA",
+            "RSI 60-80 / 20-40 Engulfing",
+            "MFI(14) + 20 EMA",
+            "ICT Order Block & Breaker Reversal",
+            "Cycle Theory + Large HVN Walls + SP500/DXY",
+            *(
+                [
+                    "5/9 EMA Scalping Crossover",
+                    "Rolling Session VWAP Cross",
+                    "Bollinger Bands (20, 2)",
+                    "CCI (20) Momentum (+/-100)",
+                    "Avoid-to-Trade-News Spike Cool-Down Retest",
+                    "Strong Reversal (Trendline + Engulfing + Flag)",
+                    "Support/Resistance Break & Retest",
+                ]
+                if use_v15
+                else []
+            ),
+        ],
+        "rules_summary": (
+            "HTF 1D/4H trend alignment + Weekly VWAP + Early-BEP shield (+0.45R) + "
+            "Wall-aware SL/TP + Avoid-to-Trade-News cool-down + Self-learning SL archive."
+        ),
+    }
+
     rep = V14PortfolioReport(
         period=f"{start_date} -> {end_date}",
         profile=profile,
@@ -543,20 +598,71 @@ def run_v14_jan_nov_2026(
         monthly_breakdown=mo_bd,
         top_trades=top_t,
         trades=ordered,
+        methodology=methodology,
     )
-    if export_report and profile == "MAX_ALPHA_LONGTERM":
-        _write_v14_report(rep, Path("reports/backtest_jan_nov_2026_v14_multi_horizon.md"))
+    if export_report:
+        if profile == "MAX_ALPHA_LONGTERM":
+            _write_v14_report(rep, Path("reports/backtest_jan_nov_2026_v14_multi_horizon.md"))
+        elif profile == "HYPER_5X":
+            _write_v14_report(rep, Path("reports/backtest_jan_nov_2026_v15_5x_risk.md"))
+            _archive_backtest_lessons(rep)
     return rep
 
 
+def _archive_backtest_lessons(rep: V14PortfolioReport) -> None:
+    """Persist backtest analysis summary and SL/TP lessons into KnowledgeArchive."""
+    archive = KnowledgeArchive()
+    archive.archive_analysis(
+        analysis_id=f"backtest_{rep.profile}_{rep.period.replace(' ', '')}",
+        asset="XAUUSD+BTCUSDT",
+        method_name=rep.methodology.get("method_name", rep.profile),
+        timeframe="1H+4H",
+        verdict=rep.certification.live_ready_verdict,
+        summary=(
+            f"Return {rep.net_return_pct:+.2f}% (Rp{rep.initial_idr:,.0f} -> Rp{rep.final_idr:,.0f}), "
+            f"PF={rep.profit_factor}, MaxDD={rep.max_drawdown_pct}%, FullSL={rep.full_sl_rate_pct}%"
+        ),
+        metrics={
+            "net_return_pct": rep.net_return_pct,
+            "profit_factor": rep.profit_factor,
+            "max_drawdown_pct": rep.max_drawdown_pct,
+            "full_sl_rate_pct": rep.full_sl_rate_pct,
+            "total_trades": rep.total_trades,
+            "risk_per_trade_pct": rep.methodology.get("risk_per_trade_pct", {}),
+        },
+    )
+    for t in rep.trades[-60:]:
+        outcome = "SL" if (t.exit_reason == "SL" and t.realized_r < -0.10) else "WIN"
+        archive.record_trade_lesson(
+            lesson_id=f"{rep.profile}_{t.asset}_{t.horizon}_{t.trade_id}_{t.opened_at_utc.strftime('%Y%m%d%H')}",
+            asset=t.asset,
+            horizon=t.horizon,
+            pattern_key=t.trigger_signal.lower().split("+")[0],
+            direction=t.side,
+            outcome=outcome,
+            pnl_pct=t.trade_return_pct,
+            root_cause=f"{t.exit_reason} at {t.realized_r:+.2f}R on {t.trigger_signal}",
+            corrective_action=(
+                "Require tighter HTF + News Cool-Down confluence before re-entry"
+                if outcome == "SL"
+                else "Retain setup weighting & Early-BEP protection"
+            ),
+        )
+
+
 def _write_v14_report(rep: V14PortfolioReport, path: Path) -> None:
+    meth = rep.methodology or {}
+    risk_cfg = meth.get("risk_per_trade_pct", {})
+    ind_str = " · ".join(f"`{x}`" for x in meth.get("indicators_used", []))
     lines = [
-        "# Laporan Backtest V14 Multi-Horizon (Short-Term Multi-Slot + High-Stake Long-Term): Jan – Nov 2026",
+        f"# Laporan Backtest {meth.get('method_name', rep.profile)}: Jan – Nov 2026",
         "",
         f"**Periode:** `{rep.period}` (11 Bulan, 100% Pure Real 1H & 4H `XAU/USD` & `BTC/USDT`)  ",
-        "**Indikator:** `MMXM / Inversion FVG` · `SuperTrend + 20 EMA` · `RSI 60-80 / 20-40 Engulfing` · `MFI(14) + 20 EMA` · `ICT OB/Breaker` · `Cycle Theory` · `Large Walls`  ",
+        f"**Risk per Trade:** `Short-Term={risk_cfg.get('short_term', '-')}%` · `Long-Term={risk_cfg.get('long_term', '-')}%`  ",
+        f"**Indikator & Metode:** {ind_str}  ",
+        f"**Aturan Eksekusi:** {meth.get('rules_summary', '-')}  ",
         f"**Modal Awal:** `Rp{rep.initial_idr:,.0f}` -> **Modal Akhir:** **`Rp{rep.final_idr:,.0f}` (`{rep.net_return_pct:+.2f}%`)**  ",
-        f"**Total Trades:** `{rep.total_trades}` (`Short-Term={rep.short_term_trades}`, `Long-Term={rep.long_term_trades}`) | **Win/BEP:** **`{rep.win_or_bep_rate_pct}%`** | **PF:** **`{rep.profit_factor}`** | **Max DD:** `{rep.max_drawdown_pct}%`",
+        f"**Total Trades:** `{rep.total_trades}` (`Short-Term={rep.short_term_trades}`, `Long-Term={rep.long_term_trades}`) | **Win/BEP:** **`{rep.win_or_bep_rate_pct}%`** | **Full SL:** `{rep.full_sl_rate_pct}%` | **PF:** **`{rep.profit_factor}`** | **Max DD:** `{rep.max_drawdown_pct}%` | **MC95 DD:** `{rep.certification.mc_95th_max_dd_pct}%` | **6-Gate:** `{rep.certification.live_ready_verdict}`",
         "",
         "## 1. Perbandingan Short-Term vs High-Stake Long-Term",
         "",
@@ -600,9 +706,14 @@ def _write_v14_report(rep: V14PortfolioReport, path: Path) -> None:
 
 
 def main() -> None:
-    for prof in ("SAFE_CERTIFIED", "MAX_ALPHA_LONGTERM"):
-        rep = run_v14_jan_nov_2026(start_date="2026-01-01", end_date="2026-11-30", profile=prof, export_report=(prof == "MAX_ALPHA_LONGTERM"))
-        print(f"\n==================== V14 MULTI-HORIZON [{prof}] (JAN–NOV 2026) ====================")
+    for prof in ("SAFE_CERTIFIED", "MAX_ALPHA_LONGTERM", "HYPER_5X"):
+        rep = run_v14_jan_nov_2026(
+            start_date="2026-01-01",
+            end_date="2026-11-30",
+            profile=prof,
+            export_report=(prof in {"MAX_ALPHA_LONGTERM", "HYPER_5X"}),
+        )
+        print(f"\n==================== V15 MULTI-HORIZON [{prof}] (JAN–NOV 2026) ====================")
         print(
             f"Portfolio: Rp{rep.initial_idr:,.0f} -> Rp{rep.final_idr:,.0f} ({rep.net_return_pct:+.2f}%) | "
             f"T={rep.total_trades} (ST={rep.short_term_trades}, LT={rep.long_term_trades}) | "

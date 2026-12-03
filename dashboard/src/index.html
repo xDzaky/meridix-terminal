@@ -177,20 +177,26 @@
         <!-- Panel 2: Interactive K-Line + Overlays + ATR Ladder -->
         <section class="panel col-desk-8 span-tablet-2" aria-labelledby="heading-chart">
           <div class="panel-header">
-            <h2 id="heading-chart" class="panel-title">K-Line Price Action, SuperTrend &amp; ATR Execution Ladder</h2>
+            <h2 id="heading-chart" class="panel-title">Interactive TradingView Chart • Real History &amp; Execution Ladder</h2>
             <div class="chart-legend">
-              <span><i class="legend-dot" style="background: var(--accent-gold)"></i>Session VWAP</span>
+              <span id="chart-history-badge" class="panel-meta tabular">Drag left for history</span>
+              <button type="button" id="tv-reset-zoom-btn" class="btn-action btn-compact">Latest</button>
+              <span><i class="legend-dot" style="background: var(--accent-gold)"></i>VWAP</span>
               <span><i class="legend-dot" style="background: var(--accent-btc)"></i>EMA 50</span>
               <span><i class="legend-dot" style="background: var(--ema-slow)"></i>EMA 200</span>
-              <span><i class="legend-dot" style="background: var(--signal-buy)"></i>SuperTrend / TP</span>
-              <span><i class="legend-dot" style="background: var(--signal-sell)"></i>SL Gate</span>
             </div>
           </div>
           <div class="chart-wrapper">
+            <div
+              id="tv-chart-container"
+              class="tv-chart-container"
+              role="region"
+              aria-label="Interactive TradingView candlestick chart with historical scroll, zoom, EMA 50, EMA 200, VWAP, and ATR SL/TP levels"
+            ></div>
             <canvas
               id="kline-canvas"
               role="img"
-              aria-label="Candlestick chart displaying OHLCV price bars, EMA 50, EMA 200, SuperTrend(10,3), Anchored VWAP, and ATR Stop-Loss and Take-Profit levels"
+              aria-label="Fallback candlestick chart displaying OHLCV price bars and ATR Stop-Loss and Take-Profit levels"
             ></canvas>
           </div>
         </section>
@@ -327,6 +333,17 @@
               <button type="submit" id="lab-run-btn" class="btn-action">Run Multi-Year Backtest</button>
             </div>
           </form>
+
+          <div id="lab-methodology-box" class="methodology-box" aria-live="polite">
+            <div class="panel-header">
+              <h3 class="panel-title">Backtest Methodology &amp; Active Indicators (V15)</h3>
+              <span id="lab-method-badge" class="pill tabular">V15 MULTI-HORIZON</span>
+            </div>
+            <p id="lab-method-summary" class="panel-meta">
+              Zero-lookahead HTF 1D/4H alignment • MMXM/IFVG • SuperTrend+20EMA • 5/9 EMA • VWAP Cross • Bollinger(20,2) • CCI(20) • Avoid-to-Trade-News Cool-Down • Strong Reversal Flag • Support Break &amp; Retest.
+            </p>
+            <div id="lab-method-pills" class="method-pills"></div>
+          </div>
 
           <div id="lab-kpi-grid" class="lab-kpi-grid" aria-live="polite"></div>
 
@@ -472,9 +489,20 @@
           </div>
           <div id="ops-status-grid" class="kv-grid"></div>
         </section>
+
+        <section class="panel col-desk-12" aria-labelledby="heading-archive">
+          <div class="panel-header">
+            <h2 id="heading-archive" class="panel-title">Persistent Knowledge, News &amp; SL Self-Learning Archive</h2>
+            <span id="archive-counts-pill" class="pill tabular">LOADING ARCHIVE...</span>
+          </div>
+          <div id="archive-knowledge-grid" class="lab-kpi-grid"></div>
+          <h3 class="panel-title lab-subhead">Recent Trade Lessons &amp; Corrective Actions</h3>
+          <ul id="archive-lessons-list" class="feed-list"></ul>
+        </section>
       </section>
     </div>
 
+    <script src="/assets/lightweight-charts.js"></script>
     <script type="module" src="/assets/app.js"></script>
   </body>
 </html>

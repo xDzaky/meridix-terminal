@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,13 +18,19 @@ const labTs = readFileSync(join(srcDir, "backtest_lab.ts"), "utf-8")
   .replace(/^import type .*$/gm, "")
   .replace(/^export function /gm, "function ");
 const appTs = readFileSync(join(srcDir, "app.ts"), "utf-8")
-  .replace(/^import \{ renderCandlestickChart \}.*$/gm, "")
+  .replace(/^import \{[^}]*\} from "\.\/chart\.ts";$/gm, "")
   .replace(/^import \{ renderAutopsyScatterChart, renderEquityCurveChart, renderHistoricalReplayChart \}.*$/gm, "")
   .replace(/^import type [\s\S]*?from "\.\/types\.ts";$/gm, "");
 
 const combinedTs = `${chartTs}\n\n${labTs}\n\n${appTs}`;
 const compiledJs = stripTypeScriptTypes(combinedTs, { mode: "strip" });
 writeFileSync(join(assetsDir, "app.js"), compiledJs, "utf-8");
+
+// Bundle TradingView lightweight-charts standalone runtime into dist/assets/
+const lwcSrc = join(root, "node_modules", "lightweight-charts", "dist", "lightweight-charts.standalone.production.js");
+if (existsSync(lwcSrc)) {
+  copyFileSync(lwcSrc, join(assetsDir, "lightweight-charts.js"));
+}
 
 // Concatenate single-source-of-truth tokens.css + main.css
 const tokensCss = readFileSync(join(srcDir, "styles", "tokens.css"), "utf-8");
@@ -35,4 +41,4 @@ writeFileSync(join(assetsDir, "styles.css"), `${tokensCss}\n${mainCss}`, "utf-8"
 const html = readFileSync(join(srcDir, "index.html"), "utf-8");
 writeFileSync(join(distDir, "index.html"), html, "utf-8");
 
-process.stdout.write("Built dashboard/dist/ successfully (index.html, assets/styles.css, assets/app.js)\n");
+process.stdout.write("Built dashboard/dist/ successfully (index.html, assets/styles.css, assets/app.js, assets/lightweight-charts.js)\n");

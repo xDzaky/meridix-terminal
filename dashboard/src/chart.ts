@@ -251,3 +251,184 @@ export function renderCandlestickChart(
     ctx.fillText(label, xPos, height - 8);
   }
 }
+
+interface LightweightChartsGlobal {
+  createChart: (
+    container: HTMLElement,
+    options: Record<string, unknown>,
+  ) => {
+    addSeries: (seriesType: unknown, options?: Record<string, unknown>) => {
+      setData: (data: unknown[]) => void;
+      createPriceLine: (opts: Record<string, unknown>) => unknown;
+      removePriceLine: (line: unknown) => void;
+    };
+    timeScale: () => {
+      fitContent: () => void;
+      scrollToRealTime: () => void;
+      setVisibleLogicalRange: (range: { from: number; to: number }) => void;
+    };
+    applyOptions: (opts: Record<string, unknown>) => void;
+    remove: () => void;
+  };
+  CandlestickSeries: unknown;
+  LineSeries: unknown;
+}
+
+let tvChartInstance: ReturnType<LightweightChartsGlobal["createChart"]> | null = null;
+let tvCandleSeries: ReturnType<ReturnType<LightweightChartsGlobal["createChart"]>["addSeries"]> | null = null;
+let tvEma50Series: ReturnType<ReturnType<LightweightChartsGlobal["createChart"]>["addSeries"]> | null = null;
+let tvEma200Series: ReturnType<ReturnType<LightweightChartsGlobal["createChart"]>["addSeries"]> | null = null;
+let tvVwapSeries: ReturnType<ReturnType<LightweightChartsGlobal["createChart"]>["addSeries"]> | null = null;
+let tvPriceLines: unknown[] = [];
+let tvLastDatasetKey = "";
+
+export function resetTradingViewZoom(): void {
+  if (tvChartInstance) {
+    tvChartInstance.timeScale().scrollToRealTime();
+  }
+}
+
+export function renderTradingViewChart(
+  container: HTMLElement,
+  bars: ChartOverlayBar[],
+  riskPlan: RiskPlan | null,
+  datasetKey = "",
+): boolean {
+  const lwc = (window as unknown as { LightweightCharts?: LightweightChartsGlobal }).LightweightCharts;
+  if (!lwc || typeof lwc.createChart !== "function" || bars.length < 2) {
+    return false;
+  }
+
+  const colors = readThemeTokens();
+  const rect = container.getBoundingClientRect();
+  const width = Math.max(Math.floor(rect.width), 280);
+  const height = Math.max(Math.floor(rect.height), 300);
+
+  if (!tvChartInstance) {
+    container.replaceChildren();
+    tvChartInstance = lwc.createChart(container, {
+      width,
+      height,
+      layout: {
+        background: { color: colors.bgCanvas },
+        textColor: colors.inkMuted,
+        fontFamily: colors.fontMono,
+      },
+      grid: {
+        vertLines: { color: colors.gridLine },
+        horzLines: { color: colors.gridLine },
+      },
+      crosshair: { mode: 0 },
+      rightPriceScale: { borderColor: colors.gridLine },
+      timeScale: {
+        borderColor: colors.gridLine,
+        timeVisible: true,
+        secondsVisible: false,
+      },
+      handleScroll: {
+        mouseWheel: true,
+        pressedMouseMove: true,
+        horzTouchDrag: true,
+        vertTouchDrag: false,
+      },
+      handleScale: {
+        axisPressedMouseMove: true,
+        mouseWheel: true,
+        pinch: true,
+      },
+    });
+    tvCandleSeries = tvChartInstance.addSeries(lwc.CandlestickSeries, {
+      upColor: colors.buy,
+      downColor: colors.sell,
+      borderUpColor: colors.buy,
+      borderDownColor: colors.sell,
+      wickUpColor: colors.buy,
+      wickDownColor: colors.sell,
+    });
+    tvEma50Series = tvChartInstance.addSeries(lwc.LineSeries, {
+      color: colors.accentBtc,
+      lineWidth: 1,
+      priceLineVisible: false,
+    });
+    tvEma200Series = tvChartInstance.addSeries(lwc.LineSeries, {
+      color: colors.emaSlow,
+      lineWidth: 2,
+      priceLineVisible: false,
+    });
+    tvVwapSeries = tvChartInstance.addSeries(lwc.LineSeries, {
+      color: colors.accentGold,
+      lineWidth: 1,
+      lineStyle: 2,
+      priceLineVisible: false,
+    });
+  } else {
+    tvChartInstance.applyOptions({ width, height });
+  }
+
+  // Deduplicate and strictly sort by ascending UTC unix timestamp
+  const byTime = new Map<number, ChartOverlayBar>();
+  for (const b of bars) {
+    const ms = Date.parse(b.timestamp_utc);
+    if (!Number.isFinite(ms)) continue;
+    const sec = Math.floor(ms / 1000);
+    byTime.set(sec, b);
+  }
+  const sortedTimes = Array.from(byTime.keys()).sort((a, b) => a - b);
+  if (sortedTimes.length < 2 || !tvCandleSeries) return false;
+
+  const candles = sortedTimes.map((t) => {
+    const b = byTime.get(t)!;
+    return { time: t, open: b.open, high: b.high, low: b.low, close: b.close };
+  });
+  const ema50Data = sortedTimes
+    .filter((t) => byTime.get(t)!.ema_50 !== null)
+    .map((t) => ({ time: t, value: byTime.get(t)!.ema_50 as number }));
+  const ema200Data = sortedTimes
+    .filter((t) => byTime.get(t)!.ema_200 !== null)
+    .map((t) => ({ time: t, value: byTime.get(t)!.ema_200 as number }));
+  const vwapData = sortedTimes
+    .filter((t) => byTime.get(t)!.vwap !== null)
+    .map((t) => ({ time: t, value: byTime.get(t)!.vwap as number }));
+
+  tvCandleSeries.setData(candles);
+  tvEma50Series?.setData(ema50Data);
+  tvEma200Series?.setData(ema200Data);
+  tvVwapSeries?.setData(vwapData);
+
+  for (const line of tvPriceLines) {
+    tvCandleSeries.removePriceLine(line);
+  }
+  tvPriceLines = [];
+
+  if (riskPlan) {
+    const lines: Array<[number, string, string]> = [
+      [riskPlan.entry_price, "ENTRY", colors.inkPrimary],
+      [riskPlan.stop_loss, "SL", colors.sell],
+      [riskPlan.take_profit_1, "TP1", colors.buy],
+      [riskPlan.take_profit_2, "TP2", colors.buy],
+    ];
+    for (const [price, title, color] of lines) {
+      tvPriceLines.push(
+        tvCandleSeries.createPriceLine({
+          price,
+          color,
+          lineWidth: 1,
+          lineStyle: 2,
+          axisLabelVisible: true,
+          title,
+        }),
+      );
+    }
+  }
+
+  if (datasetKey !== tvLastDatasetKey) {
+    tvLastDatasetKey = datasetKey;
+    const total = sortedTimes.length;
+    if (total > 100) {
+      tvChartInstance.timeScale().setVisibleLogicalRange({ from: total - 96, to: total + 4 });
+    } else {
+      tvChartInstance.timeScale().fitContent();
+    }
+  }
+  return true;
+}

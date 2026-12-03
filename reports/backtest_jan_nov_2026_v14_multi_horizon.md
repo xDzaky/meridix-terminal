@@ -1,9 +1,11 @@
-# Laporan Backtest V14 Multi-Horizon (Short-Term Multi-Slot + High-Stake Long-Term): Jan – Nov 2026
+# Laporan Backtest V14 Multi-Horizon Dual-Book (MAX_ALPHA_LONGTERM): Jan – Nov 2026
 
 **Periode:** `2026-01-01 -> 2026-11-30` (11 Bulan, 100% Pure Real 1H & 4H `XAU/USD` & `BTC/USDT`)  
-**Indikator:** `MMXM / Inversion FVG` · `SuperTrend + 20 EMA` · `RSI 60-80 / 20-40 Engulfing` · `MFI(14) + 20 EMA` · `ICT OB/Breaker` · `Cycle Theory` · `Large Walls`  
+**Risk per Trade:** `Short-Term=1.5%` · `Long-Term=3.5%`  
+**Indikator & Metode:** `MMXM / Inversion FVG` · `SuperTrend + 20 EMA` · `RSI 60-80 / 20-40 Engulfing` · `MFI(14) + 20 EMA` · `ICT Order Block & Breaker Reversal` · `Cycle Theory + Large HVN Walls + SP500/DXY`  
+**Aturan Eksekusi:** HTF 1D/4H trend alignment + Weekly VWAP + Early-BEP shield (+0.45R) + Wall-aware SL/TP + Avoid-to-Trade-News cool-down + Self-learning SL archive.  
 **Modal Awal:** `Rp10,000,000` -> **Modal Akhir:** **`Rp36,862,416` (`+268.62%`)**  
-**Total Trades:** `539` (`Short-Term=433`, `Long-Term=106`) | **Win/BEP:** **`67.16%`** | **PF:** **`1.49`** | **Max DD:** `48.33%`
+**Total Trades:** `539` (`Short-Term=433`, `Long-Term=106`) | **Win/BEP:** **`67.16%`** | **Full SL:** `32.84%` | **PF:** **`1.49`** | **Max DD:** `48.33%` | **MC95 DD:** `29.35%` | **6-Gate:** `NEEDS_CALIBRATION`
 
 ## 1. Perbandingan Short-Term vs High-Stake Long-Term
 
