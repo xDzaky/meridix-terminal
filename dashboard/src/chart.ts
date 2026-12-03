@@ -459,11 +459,26 @@ function redrawTradingViewOverlay(): void {
       ctx.textAlign = "left";
     }
 
-    // 3. Draw ONLY the active/selected R:R Position Box (prevents overlapping green/red clutter!)
+    // 3. Draw compact entry markers for ALL visible historical setups as you scroll left + full R:R box for selected/latest!
     const posList = tvCurrentAnnotations.positions;
     const activePos =
       posList.find((p) => tvSelectedPositionTime !== null && p.t_start === tvSelectedPositionTime) ??
       (posList.length > 0 ? posList[posList.length - 1] : null);
+
+    for (const p of posList) {
+      const px = nearestTimeCoord(p.t_start);
+      const py = tvCandleSeries.priceToCoordinate(p.entry);
+      if (px === null || py === null || px < 0 || px > plotRight) continue;
+      const col = p.side === "LONG" ? colors.buy : colors.sell;
+      ctx.globalAlpha = 0.92;
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(px, py, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.font = `700 9px ${colors.fontMono}`;
+      ctx.fillText(p.label, px + 6, py + (p.side === "LONG" ? 12 : -8));
+    }
+
     if (activePos) {
       const x1 = nearestTimeCoord(activePos.t_start);
       const x2 = nearestTimeCoord(activePos.t_end);

@@ -22,10 +22,6 @@ from src.quant.indicators_v16 import evaluate_v16_series
 from src.quant.levels import adx
 
 
-def _zones_overlap(a: dict[str, Any], b: dict[str, Any], pad: float) -> bool:
-    return not (a["high"] + pad < b["low"] or b["high"] + pad < a["low"])
-
-
 def generate_causal_chart_annotations(
     times: list[int],
     opens: np.ndarray,
@@ -52,42 +48,49 @@ def generate_causal_chart_annotations(
     step_sec = max(60, times[-1] - times[-2]) if n >= 2 else 3600
     cur_atr_last = max(float(atr_arr[-1]), float(closes[-1]) * 0.001)
 
-    # 1. Clean Structure & Liquidity Lines (Latest BSL, Latest SSL, and up to 2 recent BOS)
+    # 1. Clean Structure & Liquidity Lines across scrollable history (spaced to prevent clutter)
     swing_win = 6
     bsl_lines: list[dict[str, Any]] = []
     ssl_lines: list[dict[str, Any]] = []
-    for i in range(max(swing_win * 2, n - 120), n - 1):
+    last_bsl_i = -50
+    last_ssl_i = -50
+    for i in range(max(swing_win * 2, n - 1200), n - 1):
         p = i - swing_win
         left_h = highs[p - swing_win : p]
         right_h = highs[p + 1 : i + 1]
-        if highs[p] > float(np.max(left_h)) and highs[p] >= float(np.max(right_h)):
+        if p - last_bsl_i >= 36 and highs[p] > float(np.max(left_h)) and highs[p] >= float(np.max(right_h)):
             bsl_lines.append(
                 {
                     "kind": "BSL",
                     "label": "BSL",
                     "t_start": times[p],
-                    "t_end": times[min(n - 1, p + 28)],
+                    "t_end": times[min(n - 1, p + 26)],
                     "price": round(float(highs[p]), 2),
                 }
             )
+            last_bsl_i = p
         left_l = lows[p - swing_win : p]
         right_l = lows[p + 1 : i + 1]
-        if lows[p] < float(np.min(left_l)) and lows[p] <= float(np.min(right_l)):
+        if p - last_ssl_i >= 36 and lows[p] < float(np.min(left_l)) and lows[p] <= float(np.min(right_l)):
             ssl_lines.append(
                 {
                     "kind": "SSL",
                     "label": "SSL",
                     "t_start": times[p],
-                    "t_end": times[min(n - 1, p + 28)],
+                    "t_end": times[min(n - 1, p + 26)],
                     "price": round(float(lows[p]), 2),
                 }
             )
+            last_ssl_i = p
 
     bos_lines: list[dict[str, Any]] = []
     candidate_zones: list[dict[str, Any]] = []
-    for i in range(max(24, n - 90), n):
+    last_z_i = -40
+    for i in range(max(24, n - 1200), n):
+        if i - last_z_i < 28:
+            continue
         cur_atr = max(float(atr_arr[i]), 1e-6)
-        if float(lows[i]) > float(highs[i - 2]) + 0.30 * cur_atr and closes[i - 1] > opens[i - 1]:
+        if float(lows[i]) > float(highs[i - 2]) + 0.25 * cur_atr and closes[i - 1] > opens[i - 1]:
             ob_idx = max(0, i - 2)
             candidate_zones.append(
                 {
@@ -95,20 +98,9 @@ def generate_causal_chart_annotations(
                     "label": "ADV OB",
                     "side": "LONG",
                     "t_start": times[ob_idx],
-                    "t_end": times[-1] + step_sec * 4,
+                    "t_end": times[min(n - 1, ob_idx + 28)],
                     "low": round(float(lows[ob_idx]), 2),
                     "high": round(float(highs[ob_idx]), 2),
-                }
-            )
-            candidate_zones.append(
-                {
-                    "kind": "FVG",
-                    "label": "FVG",
-                    "side": "LONG",
-                    "t_start": times[i - 2],
-                    "t_end": times[min(n - 1, i + 20)],
-                    "low": round(float(highs[i - 2]), 2),
-                    "high": round(float(lows[i]), 2),
                 }
             )
             bos_lines.append(
@@ -120,7 +112,8 @@ def generate_causal_chart_annotations(
                     "price": round(float(highs[i - 2]), 2),
                 }
             )
-        elif float(highs[i]) < float(lows[i - 2]) - 0.30 * cur_atr and closes[i - 1] < opens[i - 1]:
+            last_z_i = i
+        elif float(highs[i]) < float(lows[i - 2]) - 0.25 * cur_atr and closes[i - 1] < opens[i - 1]:
             ob_idx = max(0, i - 2)
             is_bb = v16[i].ob_fvg_bos_retrace != "NEUTRAL"
             candidate_zones.append(
@@ -129,20 +122,9 @@ def generate_causal_chart_annotations(
                     "label": "BB" if is_bb else "ADV OB",
                     "side": "SHORT",
                     "t_start": times[ob_idx],
-                    "t_end": times[-1] + step_sec * 4,
+                    "t_end": times[min(n - 1, ob_idx + 28)],
                     "low": round(float(lows[ob_idx]), 2),
                     "high": round(float(highs[ob_idx]), 2),
-                }
-            )
-            candidate_zones.append(
-                {
-                    "kind": "FVG",
-                    "label": "FVG",
-                    "side": "SHORT",
-                    "t_start": times[i - 2],
-                    "t_end": times[min(n - 1, i + 20)],
-                    "low": round(float(highs[i]), 2),
-                    "high": round(float(lows[i - 2]), 2),
                 }
             )
             bos_lines.append(
@@ -154,39 +136,30 @@ def generate_causal_chart_annotations(
                     "price": round(float(lows[i - 2]), 2),
                 }
             )
+            last_z_i = i
 
-    # Deduplicate & keep at most 3 non-overlapping zones (latest OB/BB + latest FVG + POC)
-    clean_zones: list[dict[str, Any]] = []
-    for z in reversed(candidate_zones):
-        if len(clean_zones) >= 2:
-            break
-        if not any(_zones_overlap(z, ez, 0.25 * cur_atr_last) for ez in clean_zones):
-            clean_zones.append(z)
-
+    # Keep up to 10 well-spaced historical + live zones (no overlapping clutter on any viewport)
+    clean_zones: list[dict[str, Any]] = candidate_zones[-9:]
     cur_poc = v16[-1].poc_price
-    poc_zone = {
-        "kind": "POC",
-        "label": f"High VP (POC {cur_poc:.2f})",
-        "side": "NEUTRAL",
-        "t_start": times[max(0, n - 48)],
-        "t_end": times[-1] + step_sec * 5,
-        "low": round(cur_poc - 0.18 * cur_atr_last, 2),
-        "high": round(cur_poc + 0.18 * cur_atr_last, 2),
-    }
-    if not any(_zones_overlap(poc_zone, ez, 0.15 * cur_atr_last) for ez in clean_zones):
-        clean_zones.append(poc_zone)
+    clean_zones.append(
+        {
+            "kind": "POC",
+            "label": f"High VP (POC {cur_poc:.2f})",
+            "side": "NEUTRAL",
+            "t_start": times[max(0, n - 48)],
+            "t_end": times[-1] + step_sec * 5,
+            "low": round(cur_poc - 0.16 * cur_atr_last, 2),
+            "high": round(cur_poc + 0.16 * cur_atr_last, 2),
+        }
+    )
 
-    clean_lines: list[dict[str, Any]] = []
-    if bsl_lines:
-        clean_lines.append(bsl_lines[-1])
-    if ssl_lines:
-        clean_lines.append(ssl_lines[-1])
-    clean_lines.extend(bos_lines[-2:])
+    clean_lines: list[dict[str, Any]] = bsl_lines[-4:] + ssl_lines[-4:] + bos_lines[-4:]
 
-    # 2. High-Win-Rate Institutional Signals across full visible history (up to Jan–Dec 2026)
+    # 2. High-Win-Rate Institutional Signals across full visible history (works for 5m/15m/30m/1H/4H/1D!)
     positions: list[dict[str, Any]] = []
     last_pos_idx = -20
-    for i in range(max(200, n - 8200), n):
+    start_scan = min(max(35, n - 8200), max(35, n - 120)) if n < 260 else max(200, n - 8200)
+    for i in range(start_scan, n):
         if i - last_pos_idx < 18:
             continue
         if v15[i].news_spike_blocked or float(adx_arr[i]) < 20.0:
