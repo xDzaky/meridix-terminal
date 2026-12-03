@@ -57,7 +57,10 @@ class SupabaseFreePlanClient:
         max_req_per_min: int | None = None,
         timeout_sec: float = 6.0,
     ) -> None:
-        self.url = (url if url is not None else os.getenv("SUPABASE_URL", "")).strip().rstrip("/")
+        raw_url = (url if url is not None else os.getenv("SUPABASE_URL", "")).strip().rstrip("/")
+        if raw_url.endswith("/rest/v1"):
+            raw_url = raw_url[: -len("/rest/v1")].rstrip("/")
+        self.url = raw_url
         self.publishable_key = (
             publishable_key if publishable_key is not None else os.getenv("SUPABASE_PUBLISHABLE_KEY", "")
         ).strip()
@@ -167,6 +170,12 @@ class SupabaseFreePlanClient:
                 retry_after = float(resp.headers.get("Retry-After", "60"))
                 self._trip_circuit(min(max(retry_after, 15.0), 300.0), "HTTP 429 rate limited")
                 return None
+            if resp.status_code == 404:
+                self._trip_circuit(
+                    60.0,
+                    f"Table '{table}' not found — run infra/supabase/migrations/001_meridix_rls.sql in Supabase SQL Editor",
+                )
+                return None
             if resp.status_code >= 500:
                 self._trip_circuit(45.0, f"HTTP {resp.status_code} server error")
                 return None
@@ -209,6 +218,12 @@ class SupabaseFreePlanClient:
             if resp.status_code == 429:
                 retry_after = float(resp.headers.get("Retry-After", "60"))
                 self._trip_circuit(min(max(retry_after, 15.0), 300.0), "HTTP 429 rate limited")
+                return False
+            if resp.status_code == 404:
+                self._trip_circuit(
+                    60.0,
+                    f"Table '{table}' not found — run infra/supabase/migrations/001_meridix_rls.sql in Supabase SQL Editor",
+                )
                 return False
             if resp.status_code >= 500:
                 self._trip_circuit(45.0, f"HTTP {resp.status_code} server error")
