@@ -30,13 +30,14 @@ from src.quant.ict_patterns_v13 import detect_v13_ict_patterns
 from src.quant.indicators import atr, ema
 from src.quant.indicators_v14 import compute_v14_indicator_signals
 from src.quant.indicators_v15 import evaluate_v15_series
+from src.quant.indicators_v16 import evaluate_v16_series
 from src.quant.intermarket_v12 import project_intermarket_v12_to_ltf
 from src.quant.levels import adx
 from src.quant.regime import chandelier_exit
 from src.quant.regime_v10 import compute_regime_v10_arrays
 from src.quant.smc_ict_volume import compute_mtf_htf_alignment, compute_smc_ict_volume_features
 
-V14Profile = Literal["SAFE_CERTIFIED", "MAX_ALPHA_LONGTERM", "HYPER_5X"]
+V14Profile = Literal["SAFE_CERTIFIED", "MAX_ALPHA_LONGTERM", "HYPER_5X", "V16_CONVICTION"]
 
 
 @dataclass
@@ -56,6 +57,8 @@ class V14Trade:
     pnl_idr: float = 0.0
     trade_return_pct: float = 0.0
     balance_after_idr: float = 0.0
+    conviction_tier: str = "STANDARD"
+    entry_analysis: str = ""
 
 
 @dataclass
@@ -92,8 +95,9 @@ def _simulate_short_term_1h(
     max_slots: int = 4,
     cost_mult: float = 1.0,
     use_v15: bool = False,
+    use_v16_conviction: bool = False,
 ) -> list[V14Trade]:
-    """Multi-slot Short-Term Book: MMXM/IFVG + MFI/EMA20 + RSI-Momentum + SuperTrend/EMA20 + ICT OB + V15."""
+    """Multi-slot Short-Term Book: V14 + V15 + V16 (Double Top/Bottom, OB+FVG+BOS, VP, MA100+VP)."""
     n = len(df)
     opens = df["open"].to_numpy(dtype=np.float64)
     highs = df["high"].to_numpy(dtype=np.float64)
@@ -113,7 +117,8 @@ def _simulate_short_term_1h(
     ict = detect_v13_ict_patterns(df, smc_feats=smc)
 
     atr_14 = atr(highs, lows, closes, 14)
-    v15_snaps = evaluate_v15_series(opens, highs, lows, closes, volumes, atr_14) if use_v15 else None
+    v15_snaps = evaluate_v15_series(opens, highs, lows, closes, volumes, atr_14) if (use_v15 or use_v16_conviction) else None
+    v16_snaps = evaluate_v16_series(opens, highs, lows, closes, volumes, atr_14) if use_v16_conviction else None
     adx_14 = adx(highs, lows, closes, 14)
     ce_l, ce_s = chandelier_exit(highs, lows, closes, 22, 2.8)
     st_line, st_dir = v14["st_line"], v14["st_dir"]
@@ -181,7 +186,8 @@ def _simulate_short_term_1h(
                         side="LONG" if s["side"] == 1 else "SHORT", trigger_signal=s["sig"],
                         opened_at_utc=s["open_ts"], closed_at_utc=ts,
                         entry_price=round(s["ent"], 2), stop_loss=round(s["init_sl"], 2),
-                        exit_reason=reason, realized_r=round(s["r"], 3), risk_pct=risk_pct,
+                        exit_reason=reason, realized_r=round(s["r"], 3), risk_pct=s["trade_risk_pct"],
+                        conviction_tier=s["conviction"], entry_analysis=s["analysis"],
                     )
                 )
             else:
@@ -218,10 +224,28 @@ def _simulate_short_term_1h(
                     ("CCI_20_MOMENTUM", dir_map[snap.cci_20_signal]),
                 ]
             )
+        if v16_snaps is not None:
+            s16 = v16_snaps[i]
+            dir_map = {"LONG": 1, "SHORT": -1, "NEUTRAL": 0}
+            triggers.extend(
+                [
+                    ("DOUBLE_TOP_BOTTOM_RETEST", dir_map[s16.double_top_bottom_retest]),
+                    ("OB_FVG_BOS_RETRACE", dir_map[s16.ob_fvg_bos_retrace]),
+                    ("VP_HIGH_NODE_RETEST", dir_map[s16.vp_trendline_break_retest]),
+                    ("MA100_VP_CONFLUENCE", dir_map[s16.ma100_vp_confluence]),
+                ]
+            )
         bull_t = [nm for nm, v in triggers if v == 1]
         bear_t = [nm for nm, v in triggers if v == -1]
-        cand = 1 if (len(bull_t) >= 1 and len(bull_t) > len(bear_t)) else (-1 if (len(bear_t) >= 1 and len(bear_t) > len(bull_t)) else 0)
+        min_agree = 2 if use_v16_conviction else 1
+        cand = (
+            1
+            if (len(bull_t) >= min_agree and len(bull_t) > len(bear_t))
+            else (-1 if (len(bear_t) >= min_agree and len(bear_t) > len(bull_t)) else 0)
+        )
         if cand == 0:
+            continue
+        if use_v16_conviction and (float(reg["chop_14"][i]) > 56.0 or adx_14[i] < 18.0):
             continue
 
         d1_tr, h4_tr, w_vwap = float(mtf["d1_trend"][i]), float(mtf["h4_trend"][i]), float(reg["weekly_vwap"][i])
@@ -245,16 +269,41 @@ def _simulate_short_term_1h(
         )
         tid += 1
         last_bar = i
-        sig_label = "+".join((bull_t if cand == 1 else bear_t)[:2])
+        agree_list = bull_t if cand == 1 else bear_t
+        sig_label = "+".join(agree_list[:3])
+        # Dynamic conviction sizing for V16_CONVICTION (min 5.0% -> 8.0% -> 12.0% on high confirmation)
+        trade_risk = risk_pct
+        conviction = "STANDARD"
+        if use_v16_conviction:
+            has_v16_anchor = any(k in agree_list for k in ("MA100_VP_CONFLUENCE", "OB_FVG_BOS_RETRACE", "VP_HIGH_NODE_RETEST", "DOUBLE_TOP_BOTTOM_RETEST"))
+            if len(agree_list) >= 4 or (len(agree_list) >= 3 and has_v16_anchor):
+                trade_risk = 12.0
+                conviction = "ULTRA_HIGH (12%)"
+            elif len(agree_list) >= 3 or has_v16_anchor:
+                trade_risk = 8.0
+                conviction = "HIGH (8%)"
+            else:
+                trade_risk = 5.0
+                conviction = "CONFIRMED (5%)"
+
+        tp1_r_mult = 0.28 if use_v16_conviction else 0.45
+        poc_note = f" | POC={v16_snaps[i].poc_price} MA100={v16_snaps[i].ma_100_value}" if v16_snaps is not None else ""
+        analysis_txt = (
+            f"Entry {'LONG' if cand == 1 else 'SHORT'} @ {ent:.2f} | Confluence({len(agree_list)}): {', '.join(agree_list)} | "
+            f"HTF D1={d1_tr:+.2f} H4={h4_tr:+.2f} ADX={adx_14[i]:.1f}{poc_note} | Sizing={trade_risk:.1f}% ({conviction})"
+        )
         slots.append(
             {
                 "id": tid, "side": cand, "sig": sig_label,
                 "open_ts": ts_list[i + 1].to_pydatetime() if isinstance(ts_list[i + 1], pd.Timestamp) else ts_list[i + 1],
                 "ent": ent, "init_sl": ent - df_c * sd, "cur_sl": ent - df_c * sd,
                 "bep": compute_true_bep(ent, "LONG" if cand == 1 else "SHORT", cur_atr, sp_bps, fee_r),
-                "tp1": ent + df_c * 0.45 * sd, "tp2": tp2_px, "rd": sd,
+                "tp1": ent + df_c * tp1_r_mult * sd, "tp2": tp2_px, "rd": sd,
                 "rem": 1.0, "tp1_hit": False, "tp2_hit": False, "bep_armed": False,
                 "r": -(ent * fee_r / sd),
+                "trade_risk_pct": trade_risk,
+                "conviction": conviction,
+                "analysis": analysis_txt,
             }
         )
     return closed_list
@@ -267,6 +316,7 @@ def _simulate_long_term_4h(
     risk_pct: float,
     max_slots: int = 2,
     cost_mult: float = 1.0,
+    use_v16_conviction: bool = False,
 ) -> list[V14Trade]:
     """High-Stake Long-Term 4H/1D Book: SuperTrend+20EMA + MFI(14) + Uncapped 50% 4H SuperTrend Runner."""
     w = df_1h.copy()
@@ -357,7 +407,8 @@ def _simulate_long_term_4h(
                         side="LONG" if s["side"] == 1 else "SHORT", trigger_signal=s["sig"],
                         opened_at_utc=s["open_ts"], closed_at_utc=ts,
                         entry_price=round(s["ent"], 2), stop_loss=round(s["init_sl"], 2),
-                        exit_reason=reason, realized_r=round(s["r"], 3), risk_pct=risk_pct,
+                        exit_reason=reason, realized_r=round(s["r"], 3), risk_pct=s["trade_risk_pct"],
+                        conviction_tier=s["conviction"], entry_analysis=s["analysis"],
                     )
                 )
             else:
@@ -380,19 +431,35 @@ def _simulate_long_term_4h(
                 lt_sig = "4H_LT_SUPERTREND_MFI_EMA20"
 
         if cand != 0:
+            agree_ct = int(v14["st_ema_sig"][i] == cand) + int(v14["mfi_ema_sig"][i] == cand) + int(v14["rsi_mom_sig"][i] == cand)
+            if use_v16_conviction and agree_ct < 2:
+                continue
             df_c = float(cand)
             ent = opens[i + 1] * (1.0 + df_c * (sp_bps / 20_000.0))
             sd = 2.4 * cur_atr
             tid += 1
             last_bar = i
+            lt_tp1_r = 0.32 if use_v16_conviction else 1.50
+            lt_trade_risk = risk_pct
+            lt_conv = "LONG_TERM_STANDARD"
+            if use_v16_conviction:
+                lt_trade_risk = 15.0 if agree_ct >= 3 else 10.0
+                lt_conv = "LT_ULTRA_HIGH (15%)" if agree_ct >= 3 else "LT_HIGH (10%)"
+            lt_analysis = (
+                f"4H Swing {'LONG' if cand == 1 else 'SHORT'} @ {ent:.2f} | {lt_sig} | "
+                f"Agree={agree_ct}/3 | MFI={mfi_14[i]:.1f} EMA200={e200[i]:.2f} | Sizing={lt_trade_risk:.1f}% ({lt_conv})"
+            )
             slots.append(
                 {
                     "id": tid, "side": cand, "sig": lt_sig,
                     "open_ts": ts_list[i + 1].to_pydatetime() if isinstance(ts_list[i + 1], pd.Timestamp) else ts_list[i + 1],
                     "ent": ent, "init_sl": ent - df_c * sd, "cur_sl": ent - df_c * sd,
                     "bep": compute_true_bep(ent, "LONG" if cand == 1 else "SHORT", cur_atr, sp_bps, fee_r),
-                    "tp1": ent + df_c * 1.50 * sd, "tp2": ent + df_c * 3.50 * sd, "rd": sd,
+                    "tp1": ent + df_c * lt_tp1_r * sd, "tp2": ent + df_c * 3.50 * sd, "rd": sd,
                     "rem": 1.0, "tp1_hit": False, "tp2_hit": False, "r": -(ent * fee_r / sd),
+                    "trade_risk_pct": lt_trade_risk,
+                    "conviction": lt_conv,
+                    "analysis": lt_analysis,
                 }
             )
     return closed_list
@@ -501,19 +568,42 @@ def run_v14_jan_nov_2026(
     s_xau = max(200, int(np.searchsorted(df_xau["timestamp_utc"], pd.Timestamp(start_date, tz="UTC"))))
     s_btc = max(200, int(np.searchsorted(df_btc["timestamp_utc"], pd.Timestamp(start_date, tz="UTC"))))
 
+    use_v16 = False
     if profile == "SAFE_CERTIFIED":
         st_risk, lt_risk, use_v15 = 0.85, 1.75, False
     elif profile == "MAX_ALPHA_LONGTERM":
         st_risk, lt_risk, use_v15 = 1.50, 3.50, False
-    else:  # HYPER_5X
+    elif profile == "HYPER_5X":
         st_risk, lt_risk, use_v15 = 5.00, 12.50, True
+    else:  # V16_CONVICTION (Min 5% -> Dynamic 8%-15% on High Confirmation, >80% Win/BEP Target)
+        st_risk, lt_risk, use_v15, use_v16 = 5.00, 10.00, True, True
 
     def _run_books(cm: float) -> list[V14Trade]:
         out: list[V14Trade] = []
-        out.extend(_simulate_short_term_1h(df_xau, AssetSymbol.XAUUSD, s_xau, risk_pct=st_risk, max_slots=4, cost_mult=cm, use_v15=use_v15))
-        out.extend(_simulate_short_term_1h(df_btc, AssetSymbol.BTCUSDT, s_btc, risk_pct=st_risk, max_slots=4, cost_mult=cm, use_v15=use_v15))
-        out.extend(_simulate_long_term_4h(df_xau, AssetSymbol.XAUUSD, start_date, risk_pct=lt_risk, max_slots=2, cost_mult=cm))
-        out.extend(_simulate_long_term_4h(df_btc, AssetSymbol.BTCUSDT, start_date, risk_pct=lt_risk, max_slots=2, cost_mult=cm))
+        out.extend(
+            _simulate_short_term_1h(
+                df_xau, AssetSymbol.XAUUSD, s_xau, risk_pct=st_risk, max_slots=4, cost_mult=cm,
+                use_v15=use_v15, use_v16_conviction=use_v16,
+            )
+        )
+        out.extend(
+            _simulate_short_term_1h(
+                df_btc, AssetSymbol.BTCUSDT, s_btc, risk_pct=st_risk, max_slots=4, cost_mult=cm,
+                use_v15=use_v15, use_v16_conviction=use_v16,
+            )
+        )
+        out.extend(
+            _simulate_long_term_4h(
+                df_xau, AssetSymbol.XAUUSD, start_date, risk_pct=lt_risk, max_slots=2, cost_mult=cm,
+                use_v16_conviction=use_v16,
+            )
+        )
+        out.extend(
+            _simulate_long_term_4h(
+                df_btc, AssetSymbol.BTCUSDT, start_date, risk_pct=lt_risk, max_slots=2, cost_mult=cm,
+                use_v16_conviction=use_v16,
+            )
+        )
         return out
 
     t_1x = _run_books(1.0)
@@ -546,8 +636,16 @@ def run_v14_jan_nov_2026(
     top_t = sorted(ordered, key=lambda t: t.pnl_idr, reverse=True)[:8]
 
     methodology = {
-        "method_name": f"V15 Multi-Horizon Dual-Book ({profile})" if use_v15 else f"V14 Multi-Horizon Dual-Book ({profile})",
-        "risk_per_trade_pct": {"short_term": st_risk, "long_term": lt_risk},
+        "method_name": (
+            f"V16 Conviction Multi-Horizon ({profile})"
+            if use_v16
+            else (f"V15 Multi-Horizon Dual-Book ({profile})" if use_v15 else f"V14 Multi-Horizon Dual-Book ({profile})")
+        ),
+        "risk_per_trade_pct": (
+            {"short_term": "5.0%–12.0% (dynamic)", "long_term": "10.0%–15.0% (dynamic)"}
+            if use_v16
+            else {"short_term": st_risk, "long_term": lt_risk}
+        ),
         "timeframes": {"short_term": "1H (multi-slot up to 4)", "long_term": "4H/1D (high-stake runner up to 2)"},
         "indicators_used": [
             "MMXM / Inversion FVG",
@@ -569,10 +667,25 @@ def run_v14_jan_nov_2026(
                 if use_v15
                 else []
             ),
+            *(
+                [
+                    "Simple Price Action: Double Top (M) / Double Bottom (W) Retest",
+                    "SMC Bearish/Bullish Order Block + FVG + BOS Retrace",
+                    "Volume Profile High-VP Area (POC) + Trendline Breakout Retest",
+                    "100 Moving Average + High Volume Profile Confluence",
+                ]
+                if use_v16
+                else []
+            ),
         ],
         "rules_summary": (
-            "HTF 1D/4H trend alignment + Weekly VWAP + Early-BEP shield (+0.45R) + "
-            "Wall-aware SL/TP + Avoid-to-Trade-News cool-down + Self-learning SL archive."
+            "Strict >=2 confluence gate + ADX>=18 + Early-BEP Shield (+0.28R ST / +0.45R LT) + "
+            "Dynamic Conviction Sizing (5% base -> 8%–15% high confirmation) + Self-Learning Archive."
+            if use_v16
+            else (
+                "HTF 1D/4H trend alignment + Weekly VWAP + Early-BEP shield (+0.45R) + "
+                "Wall-aware SL/TP + Avoid-to-Trade-News cool-down + Self-learning SL archive."
+            )
         ),
     }
 
@@ -605,6 +718,9 @@ def run_v14_jan_nov_2026(
             _write_v14_report(rep, Path("reports/backtest_jan_nov_2026_v14_multi_horizon.md"))
         elif profile == "HYPER_5X":
             _write_v14_report(rep, Path("reports/backtest_jan_nov_2026_v15_5x_risk.md"))
+            _archive_backtest_lessons(rep)
+        elif profile == "V16_CONVICTION":
+            _write_v14_report(rep, Path("reports/backtest_jan_nov_2026_v16_conviction.md"))
             _archive_backtest_lessons(rep)
     return rep
 
@@ -641,7 +757,7 @@ def _archive_backtest_lessons(rep: V14PortfolioReport) -> None:
             direction=t.side,
             outcome=outcome,
             pnl_pct=t.trade_return_pct,
-            root_cause=f"{t.exit_reason} at {t.realized_r:+.2f}R on {t.trigger_signal}",
+            root_cause=t.entry_analysis or f"{t.exit_reason} at {t.realized_r:+.2f}R on {t.trigger_signal}",
             corrective_action=(
                 "Require tighter HTF + News Cool-Down confluence before re-entry"
                 if outcome == "SL"
@@ -706,14 +822,14 @@ def _write_v14_report(rep: V14PortfolioReport, path: Path) -> None:
 
 
 def main() -> None:
-    for prof in ("SAFE_CERTIFIED", "MAX_ALPHA_LONGTERM", "HYPER_5X"):
+    for prof in ("SAFE_CERTIFIED", "MAX_ALPHA_LONGTERM", "HYPER_5X", "V16_CONVICTION"):
         rep = run_v14_jan_nov_2026(
             start_date="2026-01-01",
             end_date="2026-11-30",
             profile=prof,
-            export_report=(prof in {"MAX_ALPHA_LONGTERM", "HYPER_5X"}),
+            export_report=(prof in {"MAX_ALPHA_LONGTERM", "HYPER_5X", "V16_CONVICTION"}),
         )
-        print(f"\n==================== V15 MULTI-HORIZON [{prof}] (JAN–NOV 2026) ====================")
+        print(f"\n==================== V16 MULTI-HORIZON [{prof}] (JAN–NOV 2026) ====================")
         print(
             f"Portfolio: Rp{rep.initial_idr:,.0f} -> Rp{rep.final_idr:,.0f} ({rep.net_return_pct:+.2f}%) | "
             f"T={rep.total_trades} (ST={rep.short_term_trades}, LT={rep.long_term_trades}) | "

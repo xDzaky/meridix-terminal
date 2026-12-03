@@ -1037,6 +1037,52 @@ async function loadKnowledgeArchive(): Promise<void> {
   }
 }
 
+async function loadAnalysisHistory(): Promise<void> {
+  try {
+    const res = await fetch(`${apiBase()}/api/v1/analysis-history?limit=30`);
+    if (!res.ok) return;
+    const data = (await res.json()) as {
+      entries?: Array<{
+        asset: string;
+        horizon: string;
+        direction: string;
+        pattern_key: string;
+        outcome: string;
+        pnl_pct: number;
+        root_cause: string;
+      }>;
+    };
+    const body = document.getElementById("analysis-history-body");
+    const pill = document.getElementById("analysis-history-pill");
+    if (!body || !Array.isArray(data.entries)) return;
+    body.replaceChildren();
+    if (pill) {
+      pill.textContent = `${data.entries.length} archived entries`;
+    }
+    for (const item of data.entries.slice(0, 20)) {
+      const tr = document.createElement("tr");
+      const cells = [
+        `${item.asset} (${item.horizon})`,
+        `${item.direction} • ${item.pattern_key.toUpperCase()}`,
+        `${item.outcome} (${item.pnl_pct >= 0 ? "+" : ""}${item.pnl_pct.toFixed(2)}%)`,
+        item.root_cause,
+      ];
+      cells.forEach((txt, idx) => {
+        const td = document.createElement("td");
+        if (idx < 3) td.className = "tabular";
+        if (idx === 2) {
+          td.style.color = item.outcome === "SL" ? "var(--signal-sell)" : "var(--signal-buy)";
+        }
+        td.textContent = txt;
+        tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    }
+  } catch {
+    // Ignore transient history fetch errors
+  }
+}
+
 function renderAll(): void {
   renderConnectionBadge();
   renderTabs();
@@ -1055,6 +1101,14 @@ function renderAll(): void {
 }
 
 function bindEvents(): void {
+  const liveTfSelect = document.getElementById("timeframe-select") as HTMLSelectElement | null;
+  if (liveTfSelect) {
+    liveTfSelect.addEventListener("change", () => {
+      state.timeframe = liveTfSelect.value;
+      void fetchRealHistoricalBars();
+    });
+  }
+
   const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>(".asset-tab"));
   tabs.forEach((btn, index) => {
     btn.addEventListener("click", () => {
@@ -1247,7 +1301,11 @@ document.addEventListener("DOMContentLoaded", () => {
   void loadInitialDashboard().then(() => {
     void fetchRealHistoricalBars();
     void loadKnowledgeArchive();
+    void loadAnalysisHistory();
     connectWebSocket();
     void runMultiYearBacktestLab();
+    window.setInterval(() => {
+      void fetchRealHistoricalBars();
+    }, 20_000);
   });
 });

@@ -15,6 +15,7 @@ from src.quant.indicators_v15 import (
     news_spike_cooldown_filter,
     rolling_vwap,
 )
+from src.quant.indicators_v16 import evaluate_v16_series
 
 
 def test_v15_indicators_strict_causal_invariance() -> None:
@@ -131,4 +132,31 @@ def test_knowledge_archive_persists_and_penalizes_sl_patterns(tmp_path: Path) ->
     assert summary["counts"]["analyses_count"] == 1
     assert summary["counts"]["lessons_count"] == 4
     assert summary["counts"]["sl_lessons_count"] == 4
-    assert len(summary["knowledge_base"]) >= 8
+    assert len(summary["knowledge_base"]) >= 12
+
+
+def test_v16_indicators_strict_causal_invariance() -> None:
+    """Modifying future bars must NEVER alter V16 outputs at earlier indices (zero look-ahead)."""
+    rng = np.random.default_rng(108)
+    n = 150
+    closes = 60000.0 + np.cumsum(rng.normal(0.0, 120.0, size=n))
+    opens = np.concatenate([[closes[0]], closes[:-1]])
+    highs = np.maximum(opens, closes) + np.abs(rng.normal(60.0, 25.0, size=n))
+    lows = np.minimum(opens, closes) - np.abs(rng.normal(60.0, 25.0, size=n))
+    volumes = np.abs(rng.normal(500.0, 100.0, size=n)) + 5.0
+    atr_arr = np.full(n, 180.0, dtype=np.float64)
+
+    base = evaluate_v16_series(opens, highs, lows, closes, volumes, atr_arr)
+
+    closes_mut = closes.copy()
+    highs_mut = highs.copy()
+    lows_mut = lows.copy()
+    opens_mut = opens.copy()
+    closes_mut[121:] += 8000.0
+    highs_mut[121:] += 8500.0
+    lows_mut[121:] += 7500.0
+    opens_mut[121:] += 7900.0
+
+    mutated = evaluate_v16_series(opens_mut, highs_mut, lows_mut, closes_mut, volumes, atr_arr)
+    for idx in range(121):
+        assert base[idx] == mutated[idx], f"V16 look-ahead leak at index {idx}"

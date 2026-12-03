@@ -190,6 +190,23 @@ class SignalIntelligenceService:
             raw_news = await self.news_monitor.fetch_raw_headlines(asset=asset, as_of_utc=ref)
             scored = self.sentiment_engine.score_headlines(raw_news)
             await self.store.save_news(scored)
+            try:
+                from src.analytics.knowledge_archive import KnowledgeArchive
+
+                archive = KnowledgeArchive()
+                for item in scored:
+                    archive.archive_news(
+                        news_id=item.event_id,
+                        published_utc=item.published_utc.isoformat(),
+                        asset=item.asset.value,
+                        source=item.source,
+                        headline=item.headline,
+                        url=item.url or "",
+                        sentiment_score=float(item.sentiment_score),
+                        impact_level="HIGH" if abs(float(item.sentiment_score)) >= 0.45 else "MEDIUM",
+                    )
+            except Exception:
+                pass
             for item in scored:
                 await self.bus.publish(NEWS_SCORED_STREAM, item.model_dump(mode="json"))
 

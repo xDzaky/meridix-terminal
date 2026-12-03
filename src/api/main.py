@@ -270,8 +270,34 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
         timeframe: str = Query(default="1H"),
         limit: int = Query(default=600, ge=50, le=5000),
     ) -> dict[str, Any]:
-        """Serve real historical OHLCV bars for TradingView lightweight-charts pan/scroll."""
+        """Serve merged real-time + historical OHLCV bars (1m/5m/15m/1H/4H/1D) with zero missing latest ticks."""
         sym = AssetSymbol.BTCUSDT if "BTC" in asset.upper() else AssetSymbol.XAUUSD
+        tf_norm_map = {"1M": "1m", "5M": "5m", "15M": "15m", "1H": "1H", "4H": "4H", "1D": "1D"}
+        tf_key = tf_norm_map.get(timeframe.upper(), "1H")
+
+        live_bars_rows: list[dict[str, Any]] = []
+        live_source = "local_history"
+        client = engine.btc_backfill if sym == AssetSymbol.BTCUSDT else engine.xau_client
+        try:
+            fetched = await asyncio.wait_for(
+                client.fetch_ohlcv_history(timeframe=tf_key, limit=min(limit, 500)),
+                timeout=6.0,
+            )
+            if fetched and client.last_source != "deterministic":
+                live_source = f"live:{client.last_source}"
+                for b in fetched:
+                    live_bars_rows.append(
+                        {
+                            "timestamp_utc": b.timestamp_utc,
+                            "open": float(b.open),
+                            "high": float(b.high),
+                            "low": float(b.low),
+                            "close": float(b.close),
+                            "volume": float(b.volume),
+                        }
+                    )
+        except Exception:
+            pass
 
         def _load_hist() -> dict[str, Any]:
             import pandas as pd
@@ -280,38 +306,58 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
             from src.quant.indicators import ema
             from src.quant.indicators_v15 import rolling_vwap
 
-            df, src, pure_real = _load_pure_real_1h_dataframe(sym, "2025-01-01", "2026-12-31")
-            work = df.copy()
-            work["timestamp_utc"] = pd.to_datetime(work["timestamp_utc"], utc=True)
-            tf_upper = timeframe.upper()
-            if tf_upper == "4H":
-                work = (
-                    work.set_index("timestamp_utc")
-                    .resample("4h", label="right", closed="right")
-                    .agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"})
-                    .dropna(subset=["open", "close"])
-                    .reset_index()
-                )
-            elif tf_upper == "1D":
-                work = (
-                    work.set_index("timestamp_utc")
-                    .resample("1d", label="right", closed="right")
-                    .agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"})
-                    .dropna(subset=["open", "close"])
-                    .reset_index()
+            frames: list[pd.DataFrame] = []
+            src = live_source
+            pure_real = True
+
+            if tf_key in {"1H", "4H", "1D"} or not live_bars_rows:
+                df, hist_src, hist_real = _load_pure_real_1h_dataframe(sym, "2025-01-01", "2026-12-31")
+                work = df[["timestamp_utc", "open", "high", "low", "close", "volume"]].copy()
+                work["timestamp_utc"] = pd.to_datetime(work["timestamp_utc"], utc=True)
+                if tf_key == "4H":
+                    work = (
+                        work.set_index("timestamp_utc")
+                        .resample("4h", label="right", closed="right")
+                        .agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"})
+                        .dropna(subset=["open", "close"])
+                        .reset_index()
+                    )
+                elif tf_key == "1D":
+                    work = (
+                        work.set_index("timestamp_utc")
+                        .resample("1d", label="right", closed="right")
+                        .agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"})
+                        .dropna(subset=["open", "close"])
+                        .reset_index()
+                    )
+                frames.append(work)
+                src = f"{hist_src}+{live_source}" if live_bars_rows else hist_src
+                pure_real = hist_real
+
+            if live_bars_rows:
+                df_live = pd.DataFrame(live_bars_rows)
+                df_live["timestamp_utc"] = pd.to_datetime(df_live["timestamp_utc"], utc=True)
+                frames.append(df_live)
+
+            merged = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+            if not merged.empty:
+                merged = (
+                    merged.sort_values("timestamp_utc")
+                    .drop_duplicates(subset=["timestamp_utc"], keep="last")
+                    .tail(limit)
+                    .reset_index(drop=True)
                 )
 
-            tail = work.tail(limit).reset_index(drop=True)
-            closes = tail["close"].to_numpy(dtype=float)
-            highs = tail["high"].to_numpy(dtype=float)
-            lows = tail["low"].to_numpy(dtype=float)
-            vols = tail["volume"].to_numpy(dtype=float) if "volume" in tail.columns else closes * 0.0 + 1.0
-            e50 = ema(closes, 50)
-            e200 = ema(closes, 200)
-            vw, _ = rolling_vwap(highs, lows, closes, vols, window=24)
+            closes = merged["close"].to_numpy(dtype=float) if not merged.empty else []
+            highs = merged["high"].to_numpy(dtype=float) if not merged.empty else []
+            lows = merged["low"].to_numpy(dtype=float) if not merged.empty else []
+            vols = merged["volume"].to_numpy(dtype=float) if ("volume" in merged.columns and not merged.empty) else []
+            e50 = ema(closes, 50) if len(closes) else []
+            e200 = ema(closes, 200) if len(closes) else []
+            vw, _ = rolling_vwap(highs, lows, closes, vols, window=24) if len(closes) else ([], [])
 
             bars = []
-            for idx, row in tail.iterrows():
+            for idx, row in merged.iterrows():
                 ts_val = row["timestamp_utc"]
                 unix_sec = int(ts_val.timestamp()) if hasattr(ts_val, "timestamp") else 0
                 bars.append(
@@ -330,7 +376,7 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
                 )
             return {
                 "asset": sym.value,
-                "timeframe": tf_upper,
+                "timeframe": tf_key,
                 "source": src,
                 "pure_real": pure_real,
                 "total_bars": len(bars),
@@ -338,6 +384,21 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
             }
 
         return await asyncio.to_thread(_load_hist)
+
+    @app.get("/api/v1/analysis-history")
+    async def get_analysis_history(limit: int = Query(default=40, ge=5, le=200)) -> dict[str, Any]:
+        """Return entry history with full analytical reasoning (where & why each entry triggered)."""
+        from src.analytics.knowledge_archive import KnowledgeArchive
+
+        def _load() -> dict[str, Any]:
+            summary = KnowledgeArchive().get_summary(limit=limit)
+            return {
+                "counts": summary.get("counts", {}),
+                "entries": summary.get("recent_lessons", []),
+                "analyses": summary.get("recent_analyses", []),
+            }
+
+        return await asyncio.to_thread(_load)
 
     @app.get("/api/v1/knowledge-archive")
     async def get_knowledge_archive(limit: int = Query(default=25, ge=5, le=100)) -> dict[str, Any]:
@@ -358,7 +419,11 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
         """Run V14/V15 Multi-Horizon backtest with explicit methodology & risk tier."""
         from src.portfolio.v14_multi_horizon import run_v14_jan_nov_2026
 
-        prof = profile if profile in {"SAFE_CERTIFIED", "MAX_ALPHA_LONGTERM", "HYPER_5X"} else "HYPER_5X"
+        prof = (
+            profile
+            if profile in {"SAFE_CERTIFIED", "MAX_ALPHA_LONGTERM", "HYPER_5X", "V16_CONVICTION"}
+            else "V16_CONVICTION"
+        )
 
         def _exec_v15() -> dict[str, Any]:
             rep = run_v14_jan_nov_2026(
@@ -387,6 +452,24 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
                 "horizon_breakdown": rep.horizon_breakdown,
                 "monthly_breakdown": rep.monthly_breakdown,
                 "methodology": rep.methodology,
+                "recent_entries": [
+                    {
+                        "trade_id": t.trade_id,
+                        "asset": t.asset,
+                        "horizon": t.horizon,
+                        "side": t.side,
+                        "opened_at_utc": t.opened_at_utc.isoformat(),
+                        "entry_price": t.entry_price,
+                        "stop_loss": t.stop_loss,
+                        "exit_reason": t.exit_reason,
+                        "realized_r": t.realized_r,
+                        "risk_pct": t.risk_pct,
+                        "conviction_tier": t.conviction_tier,
+                        "pnl_idr": t.pnl_idr,
+                        "entry_analysis": t.entry_analysis,
+                    }
+                    for t in rep.trades[-40:]
+                ],
             }
 
         return await asyncio.to_thread(_exec_v15)

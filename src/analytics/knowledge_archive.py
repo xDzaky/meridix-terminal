@@ -127,6 +127,34 @@ SEED_TECHNICAL_KNOWLEDGE: tuple[tuple[str, str, str, str, float], ...] = (
         "Align HTF bias, Supertrend regime, 20 EMA slope, and ICT liquidity/FVG zone.",
         1.3,
     ),
+    (
+        "double_top_bottom_retest",
+        "Simple Price Action: Double Top/Bottom + Retest",
+        "PRICE_ACTION",
+        "Enter on neckline breakout & retest rejection after Double Top (M) or Double Bottom (W).",
+        1.3,
+    ),
+    (
+        "ob_fvg_bos_retrace",
+        "SMC Order Block + FVG + BOS Retrace",
+        "SMC_ICT",
+        "After BOS leaves an FVG and Order Block, enter on liquidity sweep retrace into OB+FVG.",
+        1.45,
+    ),
+    (
+        "vp_high_node_retest",
+        "Volume Profile High-VP Area + Trendline Breakout Retest",
+        "VOLUME_PROFILE",
+        "Enter on pullback retest into High Volume Profile (POC) supply/demand after trendline break.",
+        1.25,
+    ),
+    (
+        "ma100_vp_confluence",
+        "100 Moving Average + High Volume Profile Retest",
+        "CONFLUENCE",
+        "High-conviction entry when price retests both the 100 MA and High-VP POC zone with rejection.",
+        1.4,
+    ),
 )
 
 
