@@ -343,7 +343,8 @@ let tvToolMode: DrawingToolMode = "cursor";
 let tvUserDrawings: UserDrawing[] = [];
 let tvDraftDrawing: UserDrawing | null = null;
 let tvOverlayCanvas: HTMLCanvasElement | null = null;
-const tvIndicatorFlags = { ema50: true, ema200: true, vwap: true, bb: true };
+let tvSelectedPositionTime: number | null = null;
+const tvIndicatorFlags = { ema50: true, ema200: true, vwap: true, bb: false };
 
 function nearestTimeCoord(targetSec: number): number | null {
   if (!tvChartInstance || tvSortedTimes.length === 0) return null;
@@ -458,47 +459,46 @@ function redrawTradingViewOverlay(): void {
       ctx.textAlign = "left";
     }
 
-    // 3. Historical & Real-Time Signal R:R Position Boxes (Green TP + Red SL + Arrow)
-    for (const pos of tvCurrentAnnotations.positions) {
-      const x1 = nearestTimeCoord(pos.t_start);
-      const x2 = nearestTimeCoord(pos.t_end);
-      const yEnt = tvCandleSeries.priceToCoordinate(pos.entry);
-      const yTp = tvCandleSeries.priceToCoordinate(pos.tp);
-      const ySl = tvCandleSeries.priceToCoordinate(pos.sl);
-      if (x1 === null || x2 === null || yEnt === null || yTp === null || ySl === null) continue;
-      const boxW = Math.max(Math.abs(x2 - x1), 36);
+    // 3. Draw ONLY the active/selected R:R Position Box (prevents overlapping green/red clutter!)
+    const posList = tvCurrentAnnotations.positions;
+    const activePos =
+      posList.find((p) => tvSelectedPositionTime !== null && p.t_start === tvSelectedPositionTime) ??
+      (posList.length > 0 ? posList[posList.length - 1] : null);
+    if (activePos) {
+      const x1 = nearestTimeCoord(activePos.t_start);
+      const x2 = nearestTimeCoord(activePos.t_end);
+      const yEnt = tvCandleSeries.priceToCoordinate(activePos.entry);
+      const yTp = tvCandleSeries.priceToCoordinate(activePos.tp);
+      const ySl = tvCandleSeries.priceToCoordinate(activePos.sl);
+      if (x1 !== null && x2 !== null && yEnt !== null && yTp !== null && ySl !== null) {
+        const boxW = Math.max(Math.abs(x2 - x1), 42);
+        ctx.globalAlpha = 0.22;
+        ctx.fillStyle = colors.buy;
+        ctx.fillRect(x1, Math.min(yEnt, yTp), boxW, Math.abs(yTp - yEnt));
+        ctx.fillStyle = colors.sell;
+        ctx.fillRect(x1, Math.min(yEnt, ySl), boxW, Math.abs(ySl - yEnt));
 
-      // TP Green Zone
-      ctx.globalAlpha = 0.24;
-      ctx.fillStyle = colors.buy;
-      ctx.fillRect(x1, Math.min(yEnt, yTp), boxW, Math.abs(yTp - yEnt));
-      // SL Red Zone
-      ctx.fillStyle = colors.sell;
-      ctx.fillRect(x1, Math.min(yEnt, ySl), boxW, Math.abs(ySl - yEnt));
+        ctx.globalAlpha = 0.9;
+        ctx.strokeStyle = colors.inkPrimary;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x1, yEnt);
+        ctx.lineTo(x1 + boxW, yEnt);
+        ctx.stroke();
 
-      // Entry Horizontal Divider
-      ctx.globalAlpha = 0.9;
-      ctx.strokeStyle = colors.inkPrimary;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(x1, yEnt);
-      ctx.lineTo(x1 + boxW, yEnt);
-      ctx.stroke();
+        const ax2 = x1 + boxW - 6;
+        const ay2 = yTp + (activePos.side === "LONG" ? 8 : -8);
+        ctx.strokeStyle = colors.inkPrimary;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x1 + 4, yEnt);
+        ctx.lineTo(ax2, ay2);
+        ctx.stroke();
 
-      // Directional Trajectory Arrow inside TP zone (like ICT Entry Method image!)
-      const ax2 = x1 + boxW - 6;
-      const ay2 = yTp + (pos.side === "LONG" ? 8 : -8);
-      ctx.strokeStyle = colors.inkPrimary;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(x1 + 4, yEnt);
-      ctx.lineTo(ax2, ay2);
-      ctx.stroke();
-
-      // Label badge
-      ctx.fillStyle = pos.side === "LONG" ? colors.buy : colors.sell;
-      ctx.font = `700 9px ${colors.fontMono}`;
-      ctx.fillText(pos.label, x1 + 4, Math.min(yEnt, yTp) - 4);
+        ctx.fillStyle = activePos.side === "LONG" ? colors.buy : colors.sell;
+        ctx.font = `700 10px ${colors.fontMono}`;
+        ctx.fillText(activePos.label, x1 + 4, Math.min(yEnt, yTp) - 5);
+      }
     }
   }
 
@@ -612,6 +612,7 @@ export function toggleTradingViewIndicator(key: "ema50" | "ema200" | "vwap" | "b
 }
 
 export function jumpTradingViewToTime(unixSec: number): void {
+  tvSelectedPositionTime = unixSec;
   if (!tvChartInstance || tvSortedTimes.length === 0) return;
   let idx = tvSortedTimes.findIndex((t) => t >= unixSec);
   if (idx < 0) idx = tvSortedTimes.length - 1;

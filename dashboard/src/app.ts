@@ -948,7 +948,8 @@ function renderChartAnalysisStrip(): void {
     btn.type = "button";
     btn.className = "tv-signal-chip tabular";
     const dt = new Date(pos.t_start * 1000).toISOString().slice(5, 16).replace("T", " ");
-    btn.textContent = `${pos.side} @ ${pos.entry} (${dt}) • ${pos.reason}`;
+    const stTag = (pos as { status?: string }).status ? ` [${(pos as { status?: string }).status}]` : "";
+    btn.textContent = `${pos.side}${stTag} @ ${pos.entry} (${dt}) • ${pos.reason}`;
     btn.style.borderColor = pos.side === "LONG" ? "var(--signal-buy)" : "var(--signal-sell)";
     btn.addEventListener("click", () => jumpTradingViewToTime(pos.t_start));
     strip.appendChild(btn);
@@ -996,28 +997,20 @@ async function fetchRealHistoricalBars(): Promise<void> {
       latestChartAnnotations = data.annotations;
     }
     if (Array.isArray(data.bars) && data.bars.length > 0) {
-      const merged = new Map<string, ChartOverlayBar & { bb_upper?: number | null; bb_lower?: number | null }>();
-      for (const b of data.bars) {
-        merged.set(b.timestamp_utc, {
-          timestamp_utc: b.timestamp_utc,
-          open: b.open,
-          high: b.high,
-          low: b.low,
-          close: b.close,
-          ema_50: b.ema_50 ?? null,
-          ema_200: b.ema_200 ?? null,
-          supertrend: b.supertrend ?? null,
-          vwap: b.vwap ?? null,
-          bb_upper: b.bb_upper ?? null,
-          bb_lower: b.bb_lower ?? null,
-        });
-      }
-      for (const b of state.bars) {
-        if (!merged.has(b.timestamp_utc)) {
-          merged.set(b.timestamp_utc, b);
-        }
-      }
-      state.bars = Array.from(merged.values()).sort((a, b) => a.timestamp_utc.localeCompare(b.timestamp_utc));
+      // Replace cleanly with single-timeframe deduplicated bars (prevents sawtooth EMA interleaving!)
+      state.bars = data.bars.map((b) => ({
+        timestamp_utc: b.timestamp_utc,
+        open: b.open,
+        high: b.high,
+        low: b.low,
+        close: b.close,
+        ema_50: b.ema_50 ?? null,
+        ema_200: b.ema_200 ?? null,
+        supertrend: b.supertrend ?? null,
+        vwap: b.vwap ?? null,
+        bb_upper: b.bb_upper ?? null,
+        bb_lower: b.bb_lower ?? null,
+      })) as ChartOverlayBar[];
       const sig = state.signals[state.selectedAsset];
       if (sig) renderLiveChart(sig);
     }

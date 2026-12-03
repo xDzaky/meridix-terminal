@@ -337,6 +337,12 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
             if live_bars_rows:
                 df_live = pd.DataFrame(live_bars_rows)
                 df_live["timestamp_utc"] = pd.to_datetime(df_live["timestamp_utc"], utc=True)
+                if tf_key == "1H":
+                    df_live["timestamp_utc"] = df_live["timestamp_utc"].dt.floor("h")
+                elif tf_key == "4H":
+                    df_live["timestamp_utc"] = df_live["timestamp_utc"].dt.floor("4h")
+                elif tf_key == "1D":
+                    df_live["timestamp_utc"] = df_live["timestamp_utc"].dt.floor("d")
                 frames.append(df_live)
 
             merged = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
