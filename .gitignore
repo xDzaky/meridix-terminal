@@ -21,3 +21,5 @@ dashboard/node_modules/
 dashboard/dist/
 playwright-report/
 test-results/
+supabase/.temp/
+supabase/.branches/

@@ -77,10 +77,12 @@ CREATE TABLE IF NOT EXISTS platform_controls (
 ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE user_wallet_connections ENABLE ROW LEVEL SECURITY;
 ALTER TABLE user_bot_configs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE master_signals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE user_positions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform_controls ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY "Users read own profile" ON profiles FOR SELECT USING (auth.uid() = id);
-CREATE POLICY "Users manage own wallet" ON user_wallet_connections FOR ALL USING (auth.uid() = user_id);
-CREATE POLICY "Users manage own bot config" ON user_bot_configs FOR ALL USING (auth.uid() = user_id);
-CREATE POLICY "Users read own positions" ON user_positions FOR SELECT USING (auth.uid() = user_id);
+CREATE POLICY "Users read own profile" ON profiles FOR SELECT USING ((select auth.uid()) = id);
+CREATE POLICY "Users manage own wallet" ON user_wallet_connections FOR ALL USING ((select auth.uid()) = user_id);
+CREATE POLICY "Users manage own bot config" ON user_bot_configs FOR ALL USING ((select auth.uid()) = user_id);
+CREATE POLICY "Authenticated users read master signals" ON master_signals FOR SELECT TO authenticated USING (true);
+CREATE POLICY "Users read own positions" ON user_positions FOR SELECT USING ((select auth.uid()) = user_id);
