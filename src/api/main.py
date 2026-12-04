@@ -14,7 +14,7 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -284,7 +284,7 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
     async def get_chart_history(
         asset: str = Query(default="XAU/USD"),
         timeframe: str = Query(default="1H"),
-        limit: int = Query(default=1500, ge=50, le=10000),
+        limit: int = Query(default=1500, ge=10, le=10000),
     ) -> dict[str, Any]:
         """Serve merged real-time + full-year historical OHLCV bars (1m/5m/15m/30m/1H/4H/1D) with zero delay."""
         sym = AssetSymbol.BTCUSDT if "BTC" in asset.upper() else AssetSymbol.XAUUSD
@@ -974,6 +974,17 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
         assets_dir = DASHBOARD_DIST_DIR / "assets"
         if assets_dir.is_dir():
             app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="dashboard-assets")
+
+        @app.get("/favicon.ico", include_in_schema=False)
+        async def serve_favicon() -> Response:
+            svg = (
+                "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'>"
+                "<rect width='32' height='32' rx='8' fill='#050507'/>"
+                "<circle cx='16' cy='16' r='10' fill='none' stroke='#00e599' stroke-width='2.2'/>"
+                "<path d='M16 6a14 14 0 0 1 0 20M16 6a14 14 0 0 0 0 20M6 16h20' fill='none' stroke='#00e599' stroke-width='1.8'/>"
+                "</svg>"
+            )
+            return Response(content=svg, media_type="image/svg+xml")
 
         @app.get("/", include_in_schema=False)
         async def serve_landing_page() -> FileResponse:

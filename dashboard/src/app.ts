@@ -1860,18 +1860,20 @@ document.addEventListener("DOMContentLoaded", () => {
   void loadAnalysisHistory();
   // Hydrate both XAU/USD and BTC/USDT live prices immediately for Single Source of Truth (BUG-02)
   const primeBothAssetPrices = async (): Promise<void> => {
-    for (const sym of ["XAU/USD", "BTC/USDT"] as const) {
-      try {
-        const r = await fetch(`${apiBase()}/api/v1/chart/history?asset=${encodeURIComponent(sym)}&timeframe=1H&limit=20`);
-        if (!r.ok) continue;
-        const d = (await r.json()) as { bars?: Array<{ close: number }> };
-        if (Array.isArray(d.bars) && d.bars.length > 0) {
-          marketPriceCache[sym] = d.bars[d.bars.length - 1].close;
+    await Promise.all(
+      (["XAU/USD", "BTC/USDT"] as const).map(async (sym) => {
+        try {
+          const r = await fetch(`${apiBase()}/api/v1/chart/history?asset=${encodeURIComponent(sym)}&timeframe=1H&limit=50`);
+          if (!r.ok) return;
+          const d = (await r.json()) as { bars?: Array<{ close: number }> };
+          if (Array.isArray(d.bars) && d.bars.length > 0) {
+            marketPriceCache[sym] = d.bars[d.bars.length - 1].close;
+          }
+        } catch {
+          // Non-fatal
         }
-      } catch {
-        // Non-fatal
-      }
-    }
+      }),
+    );
     renderMeridixDashboardCards();
   };
   void primeBothAssetPrices();

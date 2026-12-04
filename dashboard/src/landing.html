@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Meridix — Autonomous Non-Custodial Trading Engine for BTC &amp; Gold</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.ico" />
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
@@ -75,35 +76,27 @@
       box-shadow: 0 8px 24px -8px rgba(0, 184, 122, 0.25);
     }
 
-    /* Smooth, eye-friendly light section transitions (prevents sudden blinding flash) */
+    /* Crisp architectural light sections (no blurry fog edges) */
     .soft-light-section {
       position: relative;
-      background: linear-gradient(180deg, #E6ECEA 0%, #EEF3F1 18%, #EEF3F1 82%, #E3EBE8 100%);
-      opacity: 0.72;
-      filter: brightness(0.92);
-      transform: translateY(10px);
-      transition: opacity 0.85s cubic-bezier(0.22, 1, 0.36, 1),
-                  filter 0.9s cubic-bezier(0.22, 1, 0.36, 1),
-                  transform 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+      background: linear-gradient(180deg, #F4F7F6 0%, #EEF3F1 100%);
+      border: 1px solid rgba(0, 229, 153, 0.22);
+      box-shadow: 0 24px 80px -24px rgba(0, 229, 153, 0.14);
+      transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+                  box-shadow 0.55s cubic-bezier(0.22, 1, 0.36, 1);
     }
     .soft-light-section.in-view {
-      opacity: 1;
-      filter: brightness(1);
       transform: translateY(0);
     }
     .soft-mint-section {
       position: relative;
-      background: linear-gradient(180deg, #DFECE6 0%, #E7F2EC 16%, #E7F2EC 84%, #DCEAE3 100%);
-      opacity: 0.72;
-      filter: brightness(0.92);
-      transform: translateY(10px);
-      transition: opacity 0.85s cubic-bezier(0.22, 1, 0.36, 1),
-                  filter 0.9s cubic-bezier(0.22, 1, 0.36, 1),
-                  transform 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+      background: linear-gradient(180deg, #EDF6F2 0%, #E5F1EC 100%);
+      border: 1px solid rgba(0, 229, 153, 0.25);
+      box-shadow: 0 24px 80px -24px rgba(0, 229, 153, 0.16);
+      transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+                  box-shadow 0.55s cubic-bezier(0.22, 1, 0.36, 1);
     }
     .soft-mint-section.in-view {
-      opacity: 1;
-      filter: brightness(1);
       transform: translateY(0);
     }
     .light-ambient-glow {
@@ -204,45 +197,6 @@
             Try Free Paper Mode
           </a>
           <span class="font-mono text-xs text-zinc-400">0% custody &middot; 0.05% on-chain builder fee</span>
-        </div>
-      </div>
-
-      <!-- Clean, Neatly Aligned Infrastructure & Ecosystem Bar -->
-      <div class="mt-20 border-t border-white/10 pt-8">
-        <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <p class="font-mono text-[11px] uppercase tracking-widest text-zinc-500">
-            Executed on-chain &amp; powered by institutional market infrastructure
-          </p>
-          <span class="inline-flex items-center gap-1.5 font-mono text-[11px] text-mint">
-            <span class="h-1.5 w-1.5 rounded-full bg-mint animate-pulse"></span>
-            24/7 Active Settlement
-          </span>
-        </div>
-        <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
-          <div class="flex items-center justify-center gap-2 rounded-xl border border-mint/25 bg-mint/[0.06] px-3.5 py-2.5 text-xs font-semibold text-white">
-            <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-mint"></span>
-            <span class="truncate">Hyperliquid</span>
-          </div>
-          <div class="flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.025] px-3.5 py-2.5 text-xs font-medium text-zinc-300">
-            <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-zinc-500"></span>
-            <span class="truncate">Arbitrum</span>
-          </div>
-          <div class="flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.025] px-3.5 py-2.5 text-xs font-medium text-zinc-300">
-            <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-zinc-500"></span>
-            <span class="truncate">Paxos PAXG</span>
-          </div>
-          <div class="flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.025] px-3.5 py-2.5 text-xs font-medium text-zinc-300">
-            <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-zinc-500"></span>
-            <span class="truncate">Multi-Venue Depth</span>
-          </div>
-          <div class="flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.025] px-3.5 py-2.5 text-xs font-medium text-zinc-300">
-            <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-zinc-500"></span>
-            <span class="truncate">Macro Telemetry</span>
-          </div>
-          <div class="flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.025] px-3.5 py-2.5 text-xs font-medium text-zinc-300">
-            <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-zinc-500"></span>
-            <span class="truncate">On-Chain Custody</span>
-          </div>
         </div>
       </div>
     </div>
@@ -530,11 +484,9 @@
     </div>
   </section>
 
-  <!-- SMOOTH DARK-TO-LIGHT TRANSITION BRIDGE -->
-  <div class="h-16 bg-gradient-to-b from-obsidian via-[#1A2422] to-[#E6ECEA]"></div>
-
-  <!-- SECTION 04: SOFT-TRANSITION LIGHT SECTION (SECURITY & NON-CUSTODIAL ARCHITECTURE) -->
-  <section id="architecture" class="soft-light-section overflow-hidden py-20 text-obsidian sm:py-28">
+  <!-- SECTION 04: CRISP ARCHITECTURAL LIGHT SHEET (SECURITY & NON-CUSTODIAL ARCHITECTURE) -->
+  <div class="bg-obsidian px-3 py-6 sm:px-6 lg:px-8">
+  <section id="architecture" class="soft-light-section mx-auto max-w-[1440px] overflow-hidden rounded-[28px] py-20 text-obsidian sm:rounded-[36px] sm:py-28">
     <div class="light-ambient-glow pointer-events-none absolute inset-0"></div>
     <div class="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
       <div class="max-w-4xl">
@@ -595,9 +547,7 @@
       </div>
     </div>
   </section>
-
-  <!-- SMOOTH LIGHT-TO-DARK TRANSITION BRIDGE -->
-  <div class="h-16 bg-gradient-to-b from-[#E3EBE8] via-[#1B2321] to-[#0B0D10]"></div>
+  </div>
 
   <!-- SECTION 05: DARK AUDITED PERFORMANCE VERIFICATION -->
   <section id="performance" class="bg-[#0B0D10] py-20 sm:py-28">
@@ -652,11 +602,9 @@
     </div>
   </section>
 
-  <!-- SMOOTH DARK-TO-MINT TRANSITION BRIDGE -->
-  <div class="h-16 bg-gradient-to-b from-[#0B0D10] via-[#192622] to-[#DFECE6]"></div>
-
-  <!-- SECTION 06: SOFT-TRANSITION LIGHT MINT PRICING SECTION -->
-  <section id="pricing" class="soft-mint-section overflow-hidden py-20 text-obsidian sm:py-28">
+  <!-- SECTION 06: CRISP ARCHITECTURAL MINT PRICING SHEET -->
+  <div class="bg-[#0B0D10] px-3 py-6 sm:px-6 lg:px-8">
+  <section id="pricing" class="soft-mint-section mx-auto max-w-[1440px] overflow-hidden rounded-[28px] py-20 text-obsidian sm:rounded-[36px] sm:py-28">
     <div class="light-ambient-glow pointer-events-none absolute inset-0"></div>
     <div class="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
       <div class="flex flex-col justify-between gap-6 sm:flex-row sm:items-end">
@@ -773,9 +721,7 @@
       </div>
     </div>
   </section>
-
-  <!-- SMOOTH MINT-TO-DARK TRANSITION BRIDGE -->
-  <div class="h-16 bg-gradient-to-b from-[#DCEAE3] via-[#141E1B] to-obsidian"></div>
+  </div>
 
   <!-- SECTION 07: FINAL DARK CTA & FOOTER -->
   <section class="neon-grid-bg bg-obsidian py-20 sm:py-28">

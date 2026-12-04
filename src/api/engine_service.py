@@ -288,6 +288,12 @@ class SignalIntelligenceService:
             bars_1d = xau_1d if asset == AssetSymbol.XAUUSD else btc_1d
             bars_4h = await self.store.get_bars(asset, "4H", limit=220)
             bars_exec = await self.store.get_bars(asset, timeframe, limit=260)
+            if not bars_exec:
+                # Graceful fallback for intraday timeframes (1m/5m/30m) not yet stored in SQLite
+                for fb_tf in ("15m", "1H", "4H"):
+                    bars_exec = await self.store.get_bars(asset, fb_tf, limit=260)
+                    if bars_exec:
+                        break
             if self.completed_bar_only and bars_exec:
                 tf_len = timedelta(seconds=TIMEFRAME_SECONDS.get(timeframe, 3600))
                 if bars_exec[-1].timestamp_utc + tf_len > ref:
@@ -323,7 +329,7 @@ class SignalIntelligenceService:
                 s_flow = compute_xau_orderflow_score(bars_exec)
                 s_fund = s_fund_xau
                 source_ts = {
-                    "ohlcv": bars_exec[-1].timestamp_utc,
+                    "ohlcv": bars_exec[-1].timestamp_utc if bars_exec else ref,
                     "macro_fred": macro_state.as_of_utc,
                     "cftc_cot": cot_state.report_date_utc,
                     "news_finbert": news_items[0].published_utc if news_items else ref,
@@ -332,7 +338,7 @@ class SignalIntelligenceService:
                 s_flow, _ = compute_btc_orderflow_score(bars_exec)
                 s_fund = s_fund_btc
                 source_ts = {
-                    "ohlcv": bars_exec[-1].timestamp_utc,
+                    "ohlcv": bars_exec[-1].timestamp_utc if bars_exec else ref,
                     "macro_fred": macro_state.as_of_utc,
                     "onchain_cryptoquant": onchain_state.as_of_utc,
                     "news_finbert": news_items[0].published_utc if news_items else ref,
