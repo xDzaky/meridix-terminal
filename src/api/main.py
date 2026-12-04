@@ -62,9 +62,25 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        await engine.startup()
-        yield
-        await engine.shutdown()
+        await engine.bus.connect()
+        await engine.store.connect()
+
+        async def _background_warmup() -> None:
+            try:
+                await engine.bootstrap_market_data()
+                await engine.evaluate_all_assets(timeframe="1H")
+                engine._initialized = True
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logging.getLogger(__name__).warning("Background warmup warning: %s", exc)
+
+        warmup_task = asyncio.create_task(_background_warmup())
+        try:
+            yield
+        finally:
+            warmup_task.cancel()
+            await engine.shutdown()
 
     app = FastAPI(
         title="XAU & BTC Real-Time Market Signal Intelligence API",
