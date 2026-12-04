@@ -13,7 +13,7 @@ import json
 import secrets
 import sqlite3
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
@@ -62,16 +62,40 @@ CREATE TABLE IF NOT EXISTS user_bot_configs (
     updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS subscriptions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    plan_code TEXT NOT NULL DEFAULT 'FREE' CHECK (plan_code IN ('FREE', 'PRO_MONTHLY')),
+    status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'EXPIRED', 'CANCELLED')),
+    provider TEXT NOT NULL DEFAULT 'ADMIN_TESTNET' CHECK (provider IN ('ADMIN_TESTNET', 'MIDTRANS', 'STRIPE', 'CRYPTO_USDC')),
+    amount_usd REAL NOT NULL DEFAULT 0.0,
+    current_period_start TEXT NOT NULL,
+    current_period_end TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS revenue_ledger (
+    id TEXT PRIMARY KEY,
+    user_id TEXT,
+    source TEXT NOT NULL CHECK (source IN ('SUBSCRIPTION', 'BUILDER_FEE')),
+    amount_usd REAL NOT NULL DEFAULT 0.0,
+    tx_hash_or_invoice TEXT,
+    recorded_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS user_positions (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
     asset TEXT NOT NULL,
+    hl_symbol TEXT NOT NULL DEFAULT 'BTC',
+    cloid TEXT UNIQUE,
     side TEXT NOT NULL,
     state TEXT NOT NULL DEFAULT 'OPEN_INITIAL',
     entry_price REAL NOT NULL,
     current_sl REAL NOT NULL,
     qty_initial REAL NOT NULL,
     qty_remaining REAL NOT NULL,
+    accumulated_funding_usd REAL NOT NULL DEFAULT 0.0,
     realized_pnl_usd REAL NOT NULL DEFAULT 0.0,
     builder_fee_paid_usd REAL NOT NULL DEFAULT 0.0,
     exit_reason TEXT,
@@ -106,6 +130,17 @@ class MeridixPlatformStore:
         now = datetime.now(UTC).isoformat()
         with self._connect() as conn:
             conn.executescript(MERIDIX_DDL)
+            # Safe idempotent migrations for existing local SQLite databases
+            pos_cols = {
+                str(r["name"])
+                for r in conn.execute("PRAGMA table_info(user_positions)").fetchall()
+            }
+            if "hl_symbol" not in pos_cols:
+                conn.execute("ALTER TABLE user_positions ADD COLUMN hl_symbol TEXT NOT NULL DEFAULT 'BTC'")
+            if "cloid" not in pos_cols:
+                conn.execute("ALTER TABLE user_positions ADD COLUMN cloid TEXT")
+            if "accumulated_funding_usd" not in pos_cols:
+                conn.execute("ALTER TABLE user_positions ADD COLUMN accumulated_funding_usd REAL NOT NULL DEFAULT 0.0")
             conn.execute(
                 """
                 INSERT OR IGNORE INTO platform_controls (key, value_json, updated_at)
@@ -113,13 +148,22 @@ class MeridixPlatformStore:
                 """,
                 (json.dumps({"active": False, "reason": ""}), now),
             )
-            # Seed default SUPER_ADMIN profile for local owner terminal
+            # Seed default SUPER_ADMIN profile & active owner subscription for local terminal
             conn.execute(
                 """
                 INSERT OR IGNORE INTO profiles (id, email, wallet_address, role, created_at)
                 VALUES ('owner-super-admin', 'owner@meridix.io', ?, 'SUPER_ADMIN', ?)
                 """,
                 (MERIDIX_BUILDER_WALLET, now),
+            )
+            owner_exp = (datetime.now(UTC) + timedelta(days=365)).isoformat()
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO subscriptions
+                (id, user_id, plan_code, status, provider, amount_usd, current_period_start, current_period_end, created_at)
+                VALUES ('sub-owner-super-admin', 'owner-super-admin', 'PRO_MONTHLY', 'ACTIVE', 'ADMIN_TESTNET', 0.0, ?, ?, ?)
+                """,
+                (now, owner_exp, now),
             )
             conn.execute(
                 """
@@ -192,12 +236,11 @@ class MeridixPlatformStore:
                     now,
                 ),
             )
-            # Upgrade TRADER_FREE -> TRADER_PRO once wallet + builder fee approved
-            if builder_fee_approved:
-                conn.execute(
-                    "UPDATE profiles SET role = 'TRADER_PRO', wallet_address = COALESCE(wallet_address, ?) WHERE id = ? AND role = 'TRADER_FREE'",
-                    (user_main_address, user_id),
-                )
+            # Link wallet address on profile; role upgrade requires active subscription (Hybrid Billing Gate)
+            conn.execute(
+                "UPDATE profiles SET wallet_address = COALESCE(wallet_address, ?) WHERE id = ?",
+                (user_main_address, user_id),
+            )
 
         return {
             "user_id": user_id,
@@ -270,22 +313,202 @@ class MeridixPlatformStore:
             row = conn.execute("SELECT value_json FROM platform_controls WHERE key = 'global_kill_switch'").fetchone()
         return json.loads(row["value_json"]) if row else {"active": False, "reason": ""}
 
+    def get_profile(self, user_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM profiles WHERE id = ?", (user_id,)).fetchone()
+        return dict(row) if row else None
+
+    def get_active_wallet(self, user_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM user_wallet_connections WHERE user_id = ? AND is_active = 1 ORDER BY created_at DESC LIMIT 1",
+                (user_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def get_latest_subscription(self, user_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM subscriptions WHERE user_id = ? ORDER BY current_period_end DESC LIMIT 1",
+                (user_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def grant_pro_subscription(
+        self,
+        *,
+        user_id: str,
+        days: int = 30,
+        amount_usd: float = 29.0,
+        provider: Literal["ADMIN_TESTNET", "MIDTRANS", "STRIPE", "CRYPTO_USDC"] = "ADMIN_TESTNET",
+        actor_role: str = "SUPER_ADMIN",
+        status: Literal["ACTIVE", "EXPIRED", "CANCELLED"] = "ACTIVE",
+        invoice_ref: str | None = None,
+    ) -> dict[str, Any]:
+        """SUPER_ADMIN or payment webhook grants/updates TRADER_PRO subscription & records revenue."""
+        if actor_role != "SUPER_ADMIN":
+            raise PermissionError("Only SUPER_ADMIN may grant or modify Pro subscriptions.")
+        now_dt = datetime.now(UTC)
+        now = now_dt.isoformat()
+        period_end = (now_dt + timedelta(days=days)).isoformat()
+        sub_id = str(uuid.uuid4())
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO subscriptions
+                (id, user_id, plan_code, status, provider, amount_usd, current_period_start, current_period_end, created_at)
+                VALUES (?, ?, 'PRO_MONTHLY', ?, ?, ?, ?, ?, ?)
+                """,
+                (sub_id, user_id, status, provider, float(amount_usd), now, period_end, now),
+            )
+            if status == "ACTIVE" and days > 0:
+                conn.execute(
+                    "UPDATE profiles SET role = 'TRADER_PRO' WHERE id = ? AND role = 'TRADER_FREE'",
+                    (user_id,),
+                )
+        if status == "ACTIVE" and amount_usd > 0:
+            self.record_revenue(
+                user_id=user_id,
+                source="SUBSCRIPTION",
+                amount_usd=float(amount_usd),
+                tx_hash_or_invoice=invoice_ref or f"{provider}:{sub_id[:8]}",
+            )
+        return {
+            "id": sub_id,
+            "user_id": user_id,
+            "plan_code": "PRO_MONTHLY",
+            "status": status,
+            "provider": provider,
+            "amount_usd": float(amount_usd),
+            "current_period_start": now,
+            "current_period_end": period_end,
+        }
+
+    def record_revenue(
+        self,
+        *,
+        user_id: str | None,
+        source: Literal["SUBSCRIPTION", "BUILDER_FEE"],
+        amount_usd: float,
+        tx_hash_or_invoice: str | None = None,
+    ) -> dict[str, Any]:
+        rid = str(uuid.uuid4())
+        now = datetime.now(UTC).isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO revenue_ledger (id, user_id, source, amount_usd, tx_hash_or_invoice, recorded_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (rid, user_id, source, float(amount_usd), tx_hash_or_invoice, now),
+            )
+        return {
+            "id": rid,
+            "user_id": user_id,
+            "source": source,
+            "amount_usd": float(amount_usd),
+            "tx_hash_or_invoice": tx_hash_or_invoice,
+            "recorded_at": now,
+        }
+
+    def get_revenue_summary(self, limit: int = 15) -> dict[str, Any]:
+        with self._connect() as conn:
+            totals = conn.execute(
+                """
+                SELECT
+                    COALESCE(SUM(CASE WHEN source = 'SUBSCRIPTION' THEN amount_usd ELSE 0 END), 0.0) AS subscription_usd,
+                    COALESCE(SUM(CASE WHEN source = 'BUILDER_FEE' THEN amount_usd ELSE 0 END), 0.0) AS builder_fee_usd,
+                    COALESCE(SUM(amount_usd), 0.0) AS total_usd
+                FROM revenue_ledger
+                """
+            ).fetchone()
+            rows = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT id, user_id, source, amount_usd, tx_hash_or_invoice, recorded_at FROM revenue_ledger ORDER BY recorded_at DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+            ]
+        return {
+            "subscription_usd": round(float(totals["subscription_usd"]), 4) if totals else 0.0,
+            "builder_fee_usd": round(float(totals["builder_fee_usd"]), 4) if totals else 0.0,
+            "total_usd": round(float(totals["total_usd"]), 4) if totals else 0.0,
+            "entries": rows,
+        }
+
+    def has_cloid(self, cloid: str) -> bool:
+        with self._connect() as conn:
+            row = conn.execute("SELECT 1 FROM user_positions WHERE cloid = ? LIMIT 1", (cloid,)).fetchone()
+        return row is not None
+
+    def list_open_positions(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM user_positions WHERE state != 'CLOSED' ORDER BY opened_at DESC"
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def update_position_state(
+        self,
+        *,
+        position_id: str,
+        state: str,
+        current_sl: float | None = None,
+        qty_remaining: float | None = None,
+        accumulated_funding_usd: float | None = None,
+        exit_reason: str | None = None,
+    ) -> None:
+        now = datetime.now(UTC).isoformat()
+        with self._connect() as conn:
+            cur = conn.execute("SELECT * FROM user_positions WHERE id = ?", (position_id,)).fetchone()
+            if not cur:
+                return
+            closed_at = now if state == "CLOSED" else cur["closed_at"]
+            conn.execute(
+                """
+                UPDATE user_positions
+                SET state = ?,
+                    current_sl = ?,
+                    qty_remaining = ?,
+                    accumulated_funding_usd = ?,
+                    exit_reason = ?,
+                    closed_at = ?
+                WHERE id = ?
+                """,
+                (
+                    state,
+                    float(current_sl) if current_sl is not None else float(cur["current_sl"]),
+                    float(qty_remaining) if qty_remaining is not None else float(cur["qty_remaining"]),
+                    float(accumulated_funding_usd)
+                    if accumulated_funding_usd is not None
+                    else float(cur["accumulated_funding_usd"]),
+                    exit_reason if exit_reason is not None else cur["exit_reason"],
+                    closed_at,
+                    position_id,
+                ),
+            )
+
     def get_active_pro_subscribers(self, asset: str) -> list[dict[str, Any]]:
-        """Return all active TRADER_PRO / SUPER_ADMIN users subscribed to `asset` with approved wallets."""
+        """Return all active TRADER_PRO / SUPER_ADMIN users with valid subscription + approved wallet."""
+        now = datetime.now(UTC).isoformat()
         with self._connect() as conn:
             rows = conn.execute(
                 """
-                SELECT p.id AS user_id, p.role, c.strategy_mode, c.enabled_assets_json,
+                SELECT DISTINCT p.id AS user_id, p.role, c.strategy_mode, c.enabled_assets_json,
                        c.risk_per_trade_pct, c.max_leverage, c.daily_loss_limit_pct,
                        w.network, w.user_main_address, w.agent_public_address,
                        w.encrypted_agent_private_key, w.builder_fee_approved, w.approved_max_fee_bps
                 FROM profiles p
                 JOIN user_bot_configs c ON c.user_id = p.id
                 JOIN user_wallet_connections w ON w.user_id = p.id AND w.is_active = 1
+                JOIN subscriptions s ON s.user_id = p.id
                 WHERE p.role IN ('TRADER_PRO', 'SUPER_ADMIN')
                   AND c.bot_enabled = 1
                   AND w.builder_fee_approved = 1
-                """
+                  AND s.status = 'ACTIVE'
+                  AND s.current_period_end > ?
+                """,
+                (now,),
             ).fetchall()
         out: list[dict[str, Any]] = []
         for r in rows:
@@ -305,6 +528,9 @@ class MeridixPlatformStore:
         entry_price: float,
         current_sl: float,
         qty_initial: float,
+        hl_symbol: str | None = None,
+        cloid: str | None = None,
+        accumulated_funding_usd: float = 0.0,
         realized_pnl_usd: float = 0.0,
         builder_fee_paid_usd: float = 0.0,
         state: str = "OPEN_INITIAL",
@@ -312,20 +538,28 @@ class MeridixPlatformStore:
     ) -> dict[str, Any]:
         pid = str(uuid.uuid4())
         now = datetime.now(UTC).isoformat()
+        sym = hl_symbol or ("PAXG" if "XAU" in asset.upper() or "PAXG" in asset.upper() else "BTC")
         with self._connect() as conn:
             conn.execute(
                 """
                 INSERT INTO user_positions
-                (id, user_id, asset, side, state, entry_price, current_sl, qty_initial, qty_remaining,
-                 realized_pnl_usd, builder_fee_paid_usd, exit_reason, opened_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (id, user_id, asset, hl_symbol, cloid, side, state, entry_price, current_sl, qty_initial, qty_remaining,
+                 accumulated_funding_usd, realized_pnl_usd, builder_fee_paid_usd, exit_reason, opened_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
-                    pid, user_id, asset, side, state, entry_price, current_sl, qty_initial, qty_initial,
-                    realized_pnl_usd, builder_fee_paid_usd, exit_reason, now,
+                    pid, user_id, asset, sym, cloid, side, state, entry_price, current_sl, qty_initial, qty_initial,
+                    accumulated_funding_usd, realized_pnl_usd, builder_fee_paid_usd, exit_reason, now,
                 ),
             )
-        return {"id": pid, "user_id": user_id, "asset": asset, "side": side, "state": state}
+        if builder_fee_paid_usd > 0:
+            self.record_revenue(
+                user_id=user_id,
+                source="BUILDER_FEE",
+                amount_usd=builder_fee_paid_usd,
+                tx_hash_or_invoice=cloid or pid,
+            )
+        return {"id": pid, "user_id": user_id, "asset": asset, "hl_symbol": sym, "cloid": cloid, "side": side, "state": state}
 
     def get_platform_overview(self, user_id: str = "owner-super-admin") -> dict[str, Any]:
         with self._connect() as conn:
@@ -363,6 +597,8 @@ class MeridixPlatformStore:
                 "enabled_assets": json.loads(cfg["enabled_assets_json"]),
             } if cfg else {},
             "wallet_connection": dict(wallet) if wallet else None,
+            "subscription": self.get_latest_subscription(user_id),
+            "revenue": self.get_revenue_summary(limit=10),
             "stats": dict(stats) if stats else {},
             "recent_positions": recent_pos,
         }

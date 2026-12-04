@@ -41,6 +41,10 @@ def test_multi_user_non_custodial_fanout_isolation_and_kill_switch(tmp_path: Pat
     assert conn_a["builder_wallet"] == MERIDIX_BUILDER_WALLET
     assert conn_a["agent_public_address"] != conn_b["agent_public_address"]
 
+    # Grant Pro subscriptions to both Alice & Bob via SUPER_ADMIN (Hybrid Billing Gate)
+    store.grant_pro_subscription(user_id=u_a["id"], days=30, amount_usd=29.0, actor_role="SUPER_ADMIN")
+    store.grant_pro_subscription(user_id=u_b["id"], days=30, amount_usd=29.0, actor_role="SUPER_ADMIN")
+
     store.update_bot_config(user_id=u_a["id"], bot_enabled=True, risk_per_trade_pct=5.0, max_leverage=10)
     store.update_bot_config(user_id=u_b["id"], bot_enabled=True, risk_per_trade_pct=5.0, max_leverage=10)
 

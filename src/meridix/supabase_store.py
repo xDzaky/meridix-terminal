@@ -27,6 +27,8 @@ load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=False)
 ALLOWED_TABLES: frozenset[str] = frozenset(
     {
         "profiles",
+        "subscriptions",
+        "revenue_ledger",
         "user_wallet_connections",
         "user_bot_configs",
         "master_signals",

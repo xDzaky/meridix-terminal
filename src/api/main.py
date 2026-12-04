@@ -694,7 +694,14 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
         enabled_assets = [str(a) for a in assets] if isinstance(assets, list) else ["BTC/USDT", "XAU/USD", "ETH/USDT"]
 
         def _exec() -> dict[str, Any]:
-            return MeridixPlatformStore().update_bot_config(
+            store = MeridixPlatformStore()
+            if bot_enabled:
+                from src.meridix.billing_guard import check_execution_entitlement
+
+                decision = check_execution_entitlement(store, uid)
+                if not decision.allowed:
+                    raise PermissionError(f"Bot activation denied: {decision.reason}")
+            return store.update_bot_config(
                 user_id=uid,
                 bot_enabled=bot_enabled,
                 strategy_mode=strategy_mode,
@@ -703,7 +710,10 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
                 enabled_assets=enabled_assets,
             )
 
-        return await asyncio.to_thread(_exec)
+        try:
+            return await asyncio.to_thread(_exec)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
 
     @app.post("/api/v1/meridix/admin/kill-switch")
     async def toggle_meridix_kill_switch(payload: dict[str, Any]) -> dict[str, Any]:
@@ -721,6 +731,77 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
             return await asyncio.to_thread(_exec)
         except PermissionError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+    @app.get("/api/v1/meridix/billing/status")
+    async def get_meridix_billing_status(user_id: str = Query(default="owner-super-admin")) -> dict[str, Any]:
+        """Return Hybrid Billing Gate status (RBAC role, subscription validity, Builder Fee approval)."""
+        from dataclasses import asdict
+
+        from src.meridix.billing_guard import check_execution_entitlement
+        from src.meridix.platform_store import MeridixPlatformStore
+
+        def _load() -> dict[str, Any]:
+            return asdict(check_execution_entitlement(MeridixPlatformStore(), user_id))
+
+        return await asyncio.to_thread(_load)
+
+    @app.post("/api/v1/meridix/admin/grant-pro")
+    async def admin_grant_pro_subscription(payload: dict[str, Any]) -> dict[str, Any]:
+        """SUPER_ADMIN endpoint to grant TRADER_PRO subscription for testnet or manual activation."""
+        from src.meridix.platform_store import MeridixPlatformStore
+
+        uid = str(payload.get("user_id") or "owner-super-admin")
+        days = int(payload.get("days", 30))
+        amount_usd = float(payload.get("amount_usd", 29.0))
+        provider = str(payload.get("provider") or "ADMIN_TESTNET")
+        if provider not in {"ADMIN_TESTNET", "MIDTRANS", "STRIPE", "CRYPTO_USDC"}:
+            provider = "ADMIN_TESTNET"
+        actor_role = str(payload.get("actor_role") or "SUPER_ADMIN")
+
+        def _exec() -> dict[str, Any]:
+            return MeridixPlatformStore().grant_pro_subscription(
+                user_id=uid,
+                days=days,
+                amount_usd=amount_usd,
+                provider=provider,  # type: ignore[arg-type]
+                actor_role=actor_role,
+            )
+
+        try:
+            return await asyncio.to_thread(_exec)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+    @app.get("/api/v1/meridix/admin/revenue")
+    async def get_meridix_admin_revenue(limit: int = Query(default=15, ge=1, le=100)) -> dict[str, Any]:
+        """Return Hybrid Revenue Ledger (Fixed Subscriptions + On-Chain Builder Fees)."""
+        from src.meridix.platform_store import MeridixPlatformStore
+
+        return await asyncio.to_thread(lambda: MeridixPlatformStore().get_revenue_summary(limit=limit))
+
+    @app.get("/api/v1/meridix/guards/status")
+    async def get_meridix_perps_guards_status() -> dict[str, Any]:
+        """Return live status of the 5 Hyperliquid Perpetual Futures Safety Guards."""
+        from src.meridix.billing_guard import get_builder_param
+        from src.meridix.hl_perps_guards import (
+            DEFAULT_SZ_DECIMALS,
+            MAX_EFFECTIVE_LEVERAGE,
+            check_paxg_weekend_and_spread_guard,
+        )
+
+        paxg_liq = check_paxg_weekend_and_spread_guard(hl_symbol="PAXG")
+        btc_liq = check_paxg_weekend_and_spread_guard(hl_symbol="BTC")
+        return {
+            "venue": "Hyperliquid Perpetual Futures",
+            "builder_param": get_builder_param(),
+            "margin_mode": "ISOLATED (is_cross=False)",
+            "min_free_margin_pct": 70,
+            "max_basis_deviation_pct": 1.5,
+            "max_effective_leverage": MAX_EFFECTIVE_LEVERAGE,
+            "sz_decimals": DEFAULT_SZ_DECIMALS,
+            "paxg_liquidity_guard": {"allowed": paxg_liq.allowed, "reason": paxg_liq.reason},
+            "btc_liquidity_guard": {"allowed": btc_liq.allowed, "reason": btc_liq.reason},
+        }
 
     @app.get("/api/v1/knowledge-archive")
     async def get_knowledge_archive(limit: int = Query(default=25, ge=5, le=100)) -> dict[str, Any]:

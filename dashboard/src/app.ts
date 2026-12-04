@@ -1238,6 +1238,8 @@ async function loadMeridixPlatformOverview(): Promise<void> {
       kill_switch?: { active: boolean; reason: string };
       bot_config?: { bot_enabled: boolean; strategy_mode: string; risk_per_trade_pct: number; max_leverage: number };
       stats?: { total_users: number; active_bots: number; total_builder_fee_usd: number };
+      revenue?: { subscription_usd: number; builder_fee_usd: number; total_usd: number };
+      supabase?: { mode: string };
       recent_lessons?: Array<{ asset: string; horizon: string; direction: string; pattern_key: string; outcome: string; pnl_pct: number }>;
     };
 
@@ -1304,15 +1306,19 @@ async function loadMeridixPlatformOverview(): Promise<void> {
       }
     }
 
-    // Admin Revenue & Stats Grid
+    // Admin Hybrid Revenue, Supabase & Stats Grid
     const adminGrid = document.getElementById("admin-stats-grid");
     if (adminGrid && data.stats) {
       adminGrid.replaceChildren();
+      const subRev = Number(data.revenue?.subscription_usd ?? 0);
+      const bldRev = Number(data.revenue?.builder_fee_usd ?? data.stats.total_builder_fee_usd ?? 0);
       const rows: Array<[string, string]> = [
         ["Builder Wallet", data.builder_wallet ?? "0xdefB...089F"],
-        ["Total Registered Users", String(data.stats.total_users ?? 1)],
-        ["Active 24/7 Bots", String(data.stats.active_bots ?? 1)],
-        ["Builder Fee Revenue", `$${Number(data.stats.total_builder_fee_usd ?? 0).toFixed(4)}`],
+        ["Registered Users / Active Bots", `${data.stats.total_users ?? 1} / ${data.stats.active_bots ?? 1}`],
+        ["Subscription Revenue", `$${subRev.toFixed(2)}`],
+        ["Builder Fee Revenue", `$${bldRev.toFixed(4)}`],
+        ["Supabase Sync", data.supabase?.mode ?? "LOCAL_SQLITE_ONLY"],
+        ["Perps Guards", "Isolated • BTC≤5x • PAXG≤10x"],
       ];
       for (const [k, v] of rows) {
         const box = document.createElement("div");
@@ -1333,6 +1339,27 @@ async function loadMeridixPlatformOverview(): Promise<void> {
 }
 
 function bindEvents(): void {
+  const grantProBtn = document.getElementById("admin-grant-pro-btn");
+  grantProBtn?.addEventListener("click", async () => {
+    const out = document.getElementById("admin-grant-status");
+    try {
+      const res = await fetch(`${apiBase()}/api/v1/meridix/admin/grant-pro`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: "owner-super-admin", days: 30, amount_usd: 29.0, provider: "ADMIN_TESTNET", actor_role: "SUPER_ADMIN" }),
+      });
+      const payload = (await res.json()) as { current_period_end?: string; detail?: string };
+      if (out) {
+        out.textContent = res.ok
+          ? `PRO ACTIVE until ${String(payload.current_period_end ?? "").slice(0, 10)}`
+          : `Denied: ${payload.detail ?? res.status}`;
+      }
+      await loadMeridixPlatformOverview();
+    } catch {
+      if (out) out.textContent = "Failed to grant Pro subscription.";
+    }
+  });
+
   const liveTfSelect = document.getElementById("timeframe-select") as HTMLSelectElement | null;
   if (liveTfSelect) {
     liveTfSelect.addEventListener("change", () => {

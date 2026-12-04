@@ -1,0 +1,34 @@
+# MERIDIX Phase 1 — Local Laptop Testing Stack (< 1.1 GB RAM, HYPERLIQUID_NETWORK=testnet)
+# Usage: docker compose -f infra/docker-compose.local.yml up --build
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: meridix-redis-local
+    command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "6379:6379"
+    mem_limit: 192m
+    restart: unless-stopped
+
+  meridix-api:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    container_name: meridix-api-local
+    env_file:
+      - ../.env
+    environment:
+      APP_ENV: local
+      HYPERLIQUID_NETWORK: testnet
+      REDIS_URL: redis://redis:6379/0
+      MERIDIX_BUILDER_ADDRESS: 0xdefBde7C8Fbf4b48f940566Cb5fC262347Fa089F
+      MERIDIX_BUILDER_FEE_TENTHS_BPS: "50"
+    ports:
+      - "8000:8000"
+    depends_on:
+      - redis
+    volumes:
+      - ../data:/app/data
+    mem_limit: 768m
+    restart: unless-stopped

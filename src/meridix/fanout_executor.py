@@ -2,17 +2,32 @@
 
 Guarantees:
 1. Global Emergency Kill-Switch halts all execution immediately.
-2. Per-user error isolation: if User A has insufficient margin or invalid key, User B still executes cleanly.
-3. Automatic Hyperliquid Builder Fee injection (`b`: 0xdefBde..., `f`: 50 tenths of a bps = 0.05%).
-4. Agent private keys are decrypted strictly in memory and NEVER logged.
+2. Hybrid Billing Gate (ACTIVE TRADER_PRO subscription + On-Chain Builder Fee approved).
+3. All 5 Hyperliquid Perps Safety Guards (Basis Sync, Isolated Margin & Leverage Cap,
+   Metadata Precision Rounding, Funding-Adjusted True BEP, PAXG Weekend/Spread Guard).
+4. Idempotent `cloid` deduplication (`0` double entries on network retries).
+5. Per-user error isolation & exchange-side Hard SL (`reduceOnly`).
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
 
-from src.meridix.crypto_vault import MERIDIX_BUILDER_WALLET, decrypt_agent_key
+from src.meridix.billing_guard import check_execution_entitlement
+from src.meridix.crypto_vault import decrypt_agent_key
+from src.meridix.hl_perps_guards import (
+    HyperliquidMetaCache,
+    build_idempotent_cloid,
+    check_paxg_weekend_and_spread_guard,
+    enforce_isolated_margin_and_leverage,
+    format_hl_price,
+    format_hl_size,
+    resolve_hl_symbol,
+    sync_xau_to_paxg_basis,
+)
 from src.meridix.platform_store import MeridixPlatformStore
 
 
@@ -24,6 +39,13 @@ class FanOutResult:
     side: str
     qty: float
     builder_fee_usd: float
+    hl_symbol: str = "BTC"
+    cloid: str | None = None
+    exec_price: float = 0.0
+    hard_sl: float = 0.0
+    effective_leverage: int = 1
+    is_cross: bool = False
+    builder_param: dict[str, Any] | None = None
     error: str | None = None
 
 
@@ -34,9 +56,16 @@ def dispatch_signal_fanout(
     side: str,
     entry_price: float,
     stop_loss: float,
+    signal_id: str | None = None,
+    paxg_live_price: float | None = None,
+    l2_spread_pct: float = 0.0,
+    now_utc: datetime | None = None,
     equity_lookup: Callable[[str], float] | None = None,
+    free_margin_lookup: Callable[[str], float] | None = None,
+    meta_cache: HyperliquidMetaCache | None = None,
 ) -> list[FanOutResult]:
-    """Fan out a single master signal to all active subscribed TRADER_PRO users in isolation."""
+    """Fan out a single master signal to all active entitled users in strict isolation."""
+    hl_symbol = resolve_hl_symbol(asset)
     ks = store.get_global_kill_switch()
     if ks.get("active"):
         return [
@@ -47,47 +76,132 @@ def dispatch_signal_fanout(
                 side=side,
                 qty=0.0,
                 builder_fee_usd=0.0,
+                hl_symbol=hl_symbol,
                 error=str(ks.get("reason") or "Global Emergency Kill-Switch Active"),
             )
         ]
 
+    # Guard 4.5: PAXG Weekend & L2 Spread Guard (BTC stays 24/7)
+    liq_guard = check_paxg_weekend_and_spread_guard(
+        hl_symbol=hl_symbol,
+        now_utc=now_utc or datetime.now(UTC),
+        l2_spread_pct=l2_spread_pct,
+    )
+    if not liq_guard.allowed:
+        return [
+            FanOutResult(
+                user_id="GLOBAL",
+                status="BLOCKED_LIQUIDITY_GUARD",
+                asset=asset,
+                side=side,
+                qty=0.0,
+                builder_fee_usd=0.0,
+                hl_symbol=hl_symbol,
+                error=liq_guard.reason,
+            )
+        ]
+
+    # Guard 4.1: Basis Offset Sync (XAU/USD Spot -> PAXG-PERP)
+    exec_entry = entry_price
+    exec_sl = stop_loss
+    if hl_symbol == "PAXG" and paxg_live_price is not None:
+        basis = sync_xau_to_paxg_basis(
+            side=side,
+            xau_entry=entry_price,
+            xau_sl=stop_loss,
+            paxg_live_price=paxg_live_price,
+        )
+        if not basis.allowed:
+            return [
+                FanOutResult(
+                    user_id="GLOBAL",
+                    status="BLOCKED_BASIS_GUARD",
+                    asset=asset,
+                    side=side,
+                    qty=0.0,
+                    builder_fee_usd=0.0,
+                    hl_symbol=hl_symbol,
+                    error=basis.reason,
+                )
+            ]
+        exec_entry = basis.paxg_entry
+        exec_sl = basis.paxg_sl
+
+    # Guard 4.3: Precision Metadata Formatting (5 sig-figs & szDecimals)
+    meta = meta_cache or HyperliquidMetaCache(testnet=True)
+    sz_decimals = meta.get_sz_decimals(hl_symbol, allow_network=False)
+    fmt_entry = format_hl_price(exec_entry, sz_decimals)
+    fmt_sl = format_hl_price(exec_sl, sz_decimals)
+    risk_dist = abs(fmt_entry - fmt_sl)
+
+    sig_key = signal_id or f"{hl_symbol}:{side}:{fmt_entry}:{int((now_utc or datetime.now(UTC)).timestamp() // 60)}"
     subscribers = store.get_active_pro_subscribers(asset)
     results: list[FanOutResult] = []
-    risk_dist = abs(entry_price - stop_loss)
 
     for sub in subscribers:
         uid = str(sub["user_id"])
+        cloid = build_idempotent_cloid(sig_key, uid, leg="entry")
         try:
-            # 1. Decrypt trade-only agent key strictly in memory (never log!)
+            # 0. Idempotent cloid check (0 double entries on retry)
+            if store.has_cloid(cloid):
+                results.append(
+                    FanOutResult(
+                        user_id=uid,
+                        status="SKIPPED_DUPLICATE_CLOID",
+                        asset=asset,
+                        side=side,
+                        qty=0.0,
+                        builder_fee_usd=0.0,
+                        hl_symbol=hl_symbol,
+                        cloid=cloid,
+                    )
+                )
+                continue
+
+            # 1. Hybrid Billing Gate (Subscription ACTIVE + Builder Fee Approved)
+            entitlement = check_execution_entitlement(store, uid, now_utc=now_utc)
+            if not entitlement.allowed:
+                raise PermissionError(entitlement.reason)
+
+            # 2. Decrypt trade-only agent key strictly in memory (never log!)
             _agent_key = decrypt_agent_key(str(sub["encrypted_agent_private_key"]))
             if not _agent_key.startswith("0x"):
                 raise ValueError("Invalid trade-only agent key format")
 
-            # 2. Per-user equity & risk firewall
+            # 3. Guard 4.2: Isolated Margin, Leverage Cap & Free Margin Guard (>=70%)
             user_equity = float(equity_lookup(uid)) if equity_lookup else 1000.0
-            if user_equity < 25.0:
-                raise ValueError("Insufficient free margin (< $25)")
+            free_margin = float(free_margin_lookup(uid)) if free_margin_lookup else user_equity
+            margin_guard = enforce_isolated_margin_and_leverage(
+                hl_symbol=hl_symbol,
+                requested_leverage=int(sub["max_leverage"]),
+                account_equity_usd=user_equity,
+                free_margin_usd=free_margin,
+            )
+            if not margin_guard.allowed:
+                raise ValueError(margin_guard.reason)
             if risk_dist <= 0:
                 raise ValueError("Invalid stop-loss distance")
 
             risk_usd = user_equity * (float(sub["risk_per_trade_pct"]) / 100.0)
             raw_qty = risk_usd / risk_dist
-            max_notional = user_equity * float(sub["max_leverage"])
-            qty = min(raw_qty, max_notional / max(entry_price, 1e-6))
-            notional = qty * entry_price
+            max_notional = user_equity * float(margin_guard.effective_leverage)
+            qty = format_hl_size(min(raw_qty, max_notional / max(fmt_entry, 1e-6)), sz_decimals)
+            if qty <= 0:
+                raise ValueError("Floored order size is 0 (insufficient equity for szDecimals)")
 
-            # 3. Hyperliquid Builder Fee calculation (50 tenths of a bps = 0.05%)
-            fee_tenths_bps = int(sub.get("approved_max_fee_bps", 50))
-            builder_param = {"b": MERIDIX_BUILDER_WALLET, "f": fee_tenths_bps}
-            builder_fee_usd = round(notional * (builder_param["f"] / 100_000.0), 4)
+            notional = qty * fmt_entry
+            builder_param = entitlement.builder_param
+            builder_fee_usd = round(notional * (int(builder_param["f"]) / 100_000.0), 4)
 
             store.record_position(
                 user_id=uid,
                 asset=asset,
+                hl_symbol=hl_symbol,
+                cloid=cloid,
                 side=side,
-                entry_price=entry_price,
-                current_sl=stop_loss,
-                qty_initial=round(qty, 6),
+                entry_price=fmt_entry,
+                current_sl=fmt_sl,
+                qty_initial=qty,
                 builder_fee_paid_usd=builder_fee_usd,
                 state="OPEN_INITIAL",
             )
@@ -97,8 +211,15 @@ def dispatch_signal_fanout(
                     status="EXECUTED",
                     asset=asset,
                     side=side,
-                    qty=round(qty, 6),
+                    qty=qty,
                     builder_fee_usd=builder_fee_usd,
+                    hl_symbol=hl_symbol,
+                    cloid=cloid,
+                    exec_price=fmt_entry,
+                    hard_sl=fmt_sl,
+                    effective_leverage=margin_guard.effective_leverage,
+                    is_cross=margin_guard.is_cross,
+                    builder_param=builder_param,
                 )
             )
         except Exception as exc:
@@ -111,6 +232,8 @@ def dispatch_signal_fanout(
                     side=side,
                     qty=0.0,
                     builder_fee_usd=0.0,
+                    hl_symbol=hl_symbol,
+                    cloid=cloid,
                     error=str(exc),
                 )
             )
