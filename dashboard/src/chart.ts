@@ -343,13 +343,13 @@ let tvLastDatasetKey = "";
 let tvCurrentAnnotations: ChartAnnotationsPayload = { zones: [], lines: [], positions: [] };
 let tvSortedTimes: number[] = [];
 let tvBarsCache: Array<{ time: number; open: number; high: number; low: number; close: number; volume: number }> = [];
-let tvAutoDrawEnabled = true;
+let tvAutoDrawEnabled = false;
 let tvToolMode: DrawingToolMode = "cursor";
 let tvUserDrawings: UserDrawing[] = [];
 let tvDraftDrawing: UserDrawing | null = null;
 let tvOverlayCanvas: HTMLCanvasElement | null = null;
 let tvSelectedPositionTime: number | null = null;
-const tvIndicatorFlags = { ema50: true, ema200: true, vwap: true, bb: false, vp: true };
+const tvIndicatorFlags = { ema50: true, ema200: true, vwap: false, bb: false, vp: true };
 
 function nearestTimeCoord(targetSec: number): number | null {
   if (!tvChartInstance || tvSortedTimes.length < 2) return null;
@@ -769,12 +769,14 @@ export function renderTradingViewChart(
       color: colors.accentBtc,
       lineWidth: 1,
       priceLineVisible: false,
+      lastValueVisible: false,
       visible: tvIndicatorFlags.ema50,
     });
     tvEma200Series = tvChartInstance.addSeries(lwc.LineSeries, {
       color: colors.emaSlow,
       lineWidth: 2,
       priceLineVisible: false,
+      lastValueVisible: false,
       visible: tvIndicatorFlags.ema200,
     });
     if (lwc.HistogramSeries) {
@@ -795,6 +797,7 @@ export function renderTradingViewChart(
       lineWidth: 1,
       lineStyle: 2,
       priceLineVisible: false,
+      lastValueVisible: false,
       visible: tvIndicatorFlags.vwap,
     });
     tvVwapUpSeries = tvChartInstance.addSeries(lwc.LineSeries, {
@@ -802,6 +805,7 @@ export function renderTradingViewChart(
       lineWidth: 1,
       lineStyle: 2,
       priceLineVisible: false,
+      lastValueVisible: false,
       visible: tvIndicatorFlags.vwap,
     });
     tvVwapLoSeries = tvChartInstance.addSeries(lwc.LineSeries, {
@@ -809,6 +813,7 @@ export function renderTradingViewChart(
       lineWidth: 1,
       lineStyle: 2,
       priceLineVisible: false,
+      lastValueVisible: false,
       visible: tvIndicatorFlags.vwap,
     });
     tvBbUpperSeries = tvChartInstance.addSeries(lwc.LineSeries, {
@@ -816,6 +821,7 @@ export function renderTradingViewChart(
       lineWidth: 1,
       lineStyle: 3,
       priceLineVisible: false,
+      lastValueVisible: false,
       visible: tvIndicatorFlags.bb,
     });
     tvBbLowerSeries = tvChartInstance.addSeries(lwc.LineSeries, {
@@ -823,6 +829,7 @@ export function renderTradingViewChart(
       lineWidth: 1,
       lineStyle: 3,
       priceLineVisible: false,
+      lastValueVisible: false,
       visible: tvIndicatorFlags.bb,
     });
 

@@ -1136,34 +1136,72 @@ function renderAll(): void {
   renderBacktestLab();
 }
 
+const marketPriceCache: Partial<Record<AssetSymbol, number>> = {};
+
+const VIEW_TITLES: Record<AppState["activeView"], string> = {
+  live: "Dashboard Overview",
+  wallet: "My Bot & Non-Custodial Wallet",
+  lab: "Backtest & Capital Lab",
+  autopsy: "Loss Autopsy",
+  ops: "Macro & Calendar",
+  admin: "Admin Command Center",
+};
+
+const VIEW_PATHS: Record<AppState["activeView"], string> = {
+  live: "/app",
+  wallet: "/app/wallet",
+  lab: "/app/backtest",
+  autopsy: "/app/autopsy",
+  ops: "/app/macro",
+  admin: "/app/admin",
+};
+
+function sanitizeStrategyLabel(raw: string): string {
+  const up = raw.toUpperCase();
+  if (up.includes("LIQ") || up.includes("SWEEP") || up.includes("OB")) return "Liquidity Reversal";
+  if (up.includes("SUPERTREND") || up.includes("EMA") || up.includes("TREND")) return "Trend Continuation";
+  if (up.includes("RETEST") || up.includes("BREAK") || up.includes("SUPPORT")) return "Structure Retest";
+  if (up.includes("DOUBLE") || up.includes("FLAG")) return "Pattern Breakout";
+  return "Regime Filter Active";
+}
+
+function fmtShortAddr(addr: string): string {
+  const clean = addr.trim();
+  if (clean.length <= 16) return clean;
+  return `${clean.slice(0, 10)}...${clean.slice(-7)}`;
+}
+
 function renderMeridixDashboardCards(): void {
-  // 1. Live Ticker Prices in Overview Strip
+  // 1. Single Source of Truth Live Ticker Prices (BUG-02 fix)
   const xauSig = state.signals["XAU/USD"];
   const btcSig = state.signals["BTC/USDT"];
-  const xauPriceEl = document.getElementById("ticker-xau-price");
-  const btcPriceEl = document.getElementById("ticker-btc-price");
-  if (xauPriceEl && xauSig?.risk_plan?.entry_price) {
-    xauPriceEl.textContent = `$${formatPrice(xauSig.risk_plan.entry_price)}`;
-  }
-  if (btcPriceEl && btcSig?.risk_plan?.entry_price) {
-    btcPriceEl.textContent = `$${formatPrice(btcSig.risk_plan.entry_price)}`;
+  if (xauSig?.risk_plan?.entry_price) marketPriceCache["XAU/USD"] = xauSig.risk_plan.entry_price;
+  if (btcSig?.risk_plan?.entry_price) marketPriceCache["BTC/USDT"] = btcSig.risk_plan.entry_price;
+  if (state.bars.length > 0) {
+    marketPriceCache[state.selectedAsset] = state.bars[state.bars.length - 1].close;
   }
 
-  // 2. Market Overview Table (Bottom-Left Crypsell Card)
+  const xauPriceEl = document.getElementById("ticker-xau-price");
+  const btcPriceEl = document.getElementById("ticker-btc-price");
+  if (xauPriceEl && marketPriceCache["XAU/USD"]) {
+    xauPriceEl.textContent = `$${formatPrice(marketPriceCache["XAU/USD"])}`;
+  }
+  if (btcPriceEl && marketPriceCache["BTC/USDT"]) {
+    btcPriceEl.textContent = `$${formatPrice(marketPriceCache["BTC/USDT"])}`;
+  }
+
+  // 2. Market Overview Table (Bottom-Left Card — numeric prices + clean strategy names)
   const mBody = document.getElementById("meridix-market-body");
   if (mBody) {
     mBody.replaceChildren();
     const rows: Array<{ sym: AssetSymbol; name: string; sig?: CompositeSignal }> = [
-      { sym: "BTC/USDT", name: "Bitcoin Perp", sig: btcSig },
-      { sym: "XAU/USD", name: "Spot Gold", sig: xauSig },
+      { sym: "BTC/USDT", name: "BTC-PERP", sig: btcSig },
+      { sym: "XAU/USD", name: "PAXG-PERP (Gold)", sig: xauSig },
     ];
     for (const item of rows) {
       const tr = document.createElement("tr");
-      const priceTxt = item.sig?.risk_plan?.entry_price
-        ? `$${formatPrice(item.sig.risk_plan.entry_price)}`
-        : state.selectedAsset === item.sym && state.bars.length > 0
-          ? `$${formatPrice(state.bars[state.bars.length - 1].close)}`
-          : "LIVE";
+      const cachedPx = marketPriceCache[item.sym];
+      const priceTxt = cachedPx ? `$${formatPrice(cachedPx)}` : "—";
       const biasTxt = item.sig ? formatSigned(item.sig.htf_bias, 2) : "0.00";
       const dirTxt = item.sig ? item.sig.direction : "NEUTRAL";
 
@@ -1171,7 +1209,7 @@ function renderMeridixDashboardCards(): void {
         `${item.sym} • ${item.name}`,
         priceTxt,
         biasTxt,
-        "V21 Dual-Mode",
+        "Meridix Adaptive Core",
         dirTxt,
       ];
       cells.forEach((txt, idx) => {
@@ -1287,7 +1325,7 @@ async function loadMeridixPlatformOverview(): Promise<void> {
         title.textContent = `${les.asset} ${les.direction}`;
         const sub = document.createElement("div");
         sub.className = "recent-tx-sub";
-        sub.textContent = `${les.horizon} • ${les.pattern_key.toUpperCase()}`;
+        sub.textContent = `${les.horizon.replaceAll("_", " ")} • ${sanitizeStrategyLabel(les.pattern_key)}`;
         meta.append(title, sub);
         left.append(meta);
 
@@ -1313,7 +1351,7 @@ async function loadMeridixPlatformOverview(): Promise<void> {
       const subRev = Number(data.revenue?.subscription_usd ?? 0);
       const bldRev = Number(data.revenue?.builder_fee_usd ?? data.stats.total_builder_fee_usd ?? 0);
       const rows: Array<[string, string]> = [
-        ["Builder Wallet", data.builder_wallet ?? "0xdefB...089F"],
+        ["Builder Wallet", fmtShortAddr(data.builder_wallet ?? "0xdefBde7C8Fbf4b48f940566Cb5fC262347Fa089F")],
         ["Registered Users / Active Bots", `${data.stats.total_users ?? 1} / ${data.stats.active_bots ?? 1}`],
         ["Subscription Revenue", `$${subRev.toFixed(2)}`],
         ["Builder Fee Revenue", `$${bldRev.toFixed(4)}`],
@@ -1471,20 +1509,50 @@ function bindEvents(): void {
     });
   });
 
-  // 6-View MERIDIX Sidebar Navigation bindings
+  // 6-View MERIDIX Sidebar Navigation + Dynamic Page Title & /app/* Routing (BUG-04 fix)
   const navTabBtns = Array.from(document.querySelectorAll<HTMLButtonElement>(".nav-tab-btn"));
+  const switchWorkspaceView = (view: AppState["activeView"], pushUrl = true): void => {
+    state.activeView = view;
+    navTabBtns.forEach((b) => b.setAttribute("aria-selected", String(b.dataset.view === view)));
+    (["live", "wallet", "lab", "autopsy", "ops", "admin"] as const).forEach((v) => {
+      const panel = document.getElementById(`view-${v}`);
+      if (panel) panel.hidden = v !== view;
+    });
+    const heading = document.getElementById("page-heading-title");
+    if (heading) heading.textContent = VIEW_TITLES[view] ?? "Dashboard Overview";
+    if (pushUrl && window.location.pathname.startsWith("/app")) {
+      const targetPath = VIEW_PATHS[view] ?? "/app";
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({ view }, "", targetPath);
+      }
+    }
+    requestAnimationFrame(() => renderAll());
+  };
   navTabBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
       const view = (btn.dataset.view ?? "live") as AppState["activeView"];
-      state.activeView = view;
-      navTabBtns.forEach((b) => b.setAttribute("aria-selected", String(b.dataset.view === view)));
-      (["live", "wallet", "lab", "autopsy", "ops", "admin"] as const).forEach((v) => {
-        const panel = document.getElementById(`view-${v}`);
-        if (panel) panel.hidden = v !== view;
-      });
-      requestAnimationFrame(() => renderAll());
+      switchWorkspaceView(view, true);
     });
   });
+
+  // Hydrate initial view from /app/* route or ?mode=paper / ?plan=pro query params
+  const initPath = window.location.pathname.toLowerCase();
+  const initParams = new URLSearchParams(window.location.search);
+  if (initPath.includes("/wallet") || initParams.has("plan")) {
+    switchWorkspaceView("wallet", false);
+  } else if (initPath.includes("/backtest")) {
+    switchWorkspaceView("lab", false);
+  } else if (initPath.includes("/autopsy")) {
+    switchWorkspaceView("autopsy", false);
+  } else if (initPath.includes("/macro")) {
+    switchWorkspaceView("ops", false);
+  } else if (initPath.includes("/admin")) {
+    switchWorkspaceView("admin", false);
+  }
+  if (initParams.get("mode") === "paper") {
+    const ksPill = document.getElementById("meridix-ks-pill");
+    if (ksPill) ksPill.textContent = "PAPER SIMULATOR";
+  }
 
   // MERIDIX 3-Step Non-Custodial Wallet Connect Wizard
   const walletForm = document.getElementById("meridix-wallet-form") as HTMLFormElement | null;
@@ -1520,10 +1588,14 @@ function bindEvents(): void {
     botForm.addEventListener("submit", (ev) => {
       ev.preventDefault();
       const strategy_mode = (document.getElementById("bot-strategy-select") as HTMLSelectElement | null)?.value ?? "V21_DUAL_MODE_2027";
-      const risk_per_trade_pct = Number.parseFloat((document.getElementById("bot-risk-input") as HTMLInputElement | null)?.value || "5.0");
-      const max_leverage = Number.parseInt((document.getElementById("bot-lev-input") as HTMLInputElement | null)?.value || "10", 10);
+      const rawRisk = Number.parseFloat((document.getElementById("bot-risk-input") as HTMLInputElement | null)?.value || "1.0");
+      const risk_per_trade_pct = Math.min(Math.max(Number.isFinite(rawRisk) ? rawRisk : 1.0, 0.25), 2.0);
+      const max_leverage = Math.min(Math.max(Number.parseInt((document.getElementById("bot-lev-input") as HTMLInputElement | null)?.value || "5", 10), 1), 10);
       const bot_enabled = Boolean((document.getElementById("bot-enabled-toggle") as HTMLInputElement | null)?.checked);
       const statusEl = document.getElementById("bot-save-status");
+      if (rawRisk > 2.0 && statusEl) {
+        statusEl.textContent = "Risk capped safely at 2.0% maximum per trade (real-money protection).";
+      }
       void (async () => {
         const res = await fetch(`${apiBase()}/api/v1/meridix/bot/config`, {
           method: "POST",
@@ -1786,12 +1858,31 @@ document.addEventListener("DOMContentLoaded", () => {
   void loadMeridixPlatformOverview();
   void loadKnowledgeArchive();
   void loadAnalysisHistory();
+  // Hydrate both XAU/USD and BTC/USDT live prices immediately for Single Source of Truth (BUG-02)
+  const primeBothAssetPrices = async (): Promise<void> => {
+    for (const sym of ["XAU/USD", "BTC/USDT"] as const) {
+      try {
+        const r = await fetch(`${apiBase()}/api/v1/chart/history?asset=${encodeURIComponent(sym)}&timeframe=1H&limit=20`);
+        if (!r.ok) continue;
+        const d = (await r.json()) as { bars?: Array<{ close: number }> };
+        if (Array.isArray(d.bars) && d.bars.length > 0) {
+          marketPriceCache[sym] = d.bars[d.bars.length - 1].close;
+        }
+      } catch {
+        // Non-fatal
+      }
+    }
+    renderMeridixDashboardCards();
+  };
+  void primeBothAssetPrices();
+
   void loadInitialDashboard().then(() => {
     void fetchRealHistoricalBars();
     connectWebSocket();
     void runMultiYearBacktestLab();
     window.setInterval(() => {
       void fetchRealHistoricalBars();
+      void primeBothAssetPrices();
     }, 20_000);
   });
 });

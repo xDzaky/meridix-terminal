@@ -38,8 +38,19 @@ const tokensCss = readFileSync(join(srcDir, "styles", "tokens.css"), "utf-8");
 const mainCss = readFileSync(join(srcDir, "styles", "main.css"), "utf-8");
 writeFileSync(join(assetsDir, "styles.css"), `${tokensCss}\n${mainCss}`, "utf-8");
 
-// Copy index.html
+// Copy index.html + landing.html + extracted landing images
 const html = readFileSync(join(srcDir, "index.html"), "utf-8");
 writeFileSync(join(distDir, "index.html"), html, "utf-8");
 
-process.stdout.write("Built dashboard/dist/ successfully (index.html, assets/styles.css, assets/app.js, assets/lightweight-charts.js)\n");
+const landingSrc = join(srcDir, "landing.html");
+if (existsSync(landingSrc)) {
+  copyFileSync(landingSrc, join(distDir, "landing.html"));
+}
+for (const imgName of ["hero-bg.jpg", "meridian-globe.jpg"]) {
+  const imgSrc = join(srcDir, "assets", imgName);
+  if (existsSync(imgSrc)) {
+    copyFileSync(imgSrc, join(assetsDir, imgName));
+  }
+}
+
+process.stdout.write("Built dashboard/dist/ successfully (landing.html, index.html, assets/styles.css, assets/app.js, assets/lightweight-charts.js)\n");

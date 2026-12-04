@@ -408,6 +408,8 @@ body {
   padding: var(--space-2);
   border-radius: var(--radius-sm);
   background-color: var(--bg-elevated);
+  min-width: 0;
+  overflow: hidden;
 }
 
 .kv-label {
@@ -419,6 +421,9 @@ body {
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Candlestick Canvas */
@@ -584,6 +589,24 @@ body {
 
 .data-table-wrap {
   overflow-x: auto;
+}
+
+.ledger-scroll-wrap {
+  max-height: 460px;
+  overflow-y: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.ledger-scroll-wrap thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.sidebar-brand-link {
+  text-decoration: none;
+  color: inherit;
 }
 
 .data-table {

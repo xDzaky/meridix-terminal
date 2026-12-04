@@ -976,7 +976,17 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
             app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="dashboard-assets")
 
         @app.get("/", include_in_schema=False)
-        async def serve_dashboard_index() -> FileResponse:
+        async def serve_landing_page() -> FileResponse:
+            landing = DASHBOARD_DIST_DIR / "landing.html"
+            if landing.is_file():
+                return FileResponse(str(landing))
+            return FileResponse(str(DASHBOARD_DIST_DIR / "index.html"))
+
+        @app.get("/app", include_in_schema=False)
+        @app.get("/app/{subpath:path}", include_in_schema=False)
+        @app.get("/dashboard", include_in_schema=False)
+        async def serve_dashboard_app(subpath: str = "") -> FileResponse:
+            _ = subpath
             return FileResponse(str(DASHBOARD_DIST_DIR / "index.html"))
 
     return app

@@ -21,10 +21,17 @@
     <div class="meridix-layout">
       <!-- Left Fixed Sidebar (Crypsell-inspired MERIDIX Navigation Tree) -->
       <aside class="meridix-sidebar" aria-label="MERIDIX Primary Navigation">
-        <div class="sidebar-brand">
-          <span class="brand-mark" aria-hidden="true">⚡</span>
+        <a href="/" class="sidebar-brand sidebar-brand-link" title="Back to MERIDIX Home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"></circle>
+              <path d="M12 3a14 14 0 0 1 0 18"></path>
+              <path d="M12 3a14 14 0 0 0 0 18"></path>
+              <path d="M3 12h18"></path>
+            </svg>
+          </span>
           <span class="brand-wordmark">MERIDIX</span>
-        </div>
+        </a>
 
         <nav class="sidebar-nav" role="tablist" aria-label="Workspace Sections">
           <button type="button" role="tab" class="nav-tab-btn sidebar-item" id="nav-tab-live" data-view="live" aria-selected="true" aria-controls="view-live">
@@ -47,7 +54,7 @@
               <span>Loss Autopsy</span>
             </button>
             <button type="button" role="tab" class="nav-tab-btn sidebar-item sidebar-child" id="nav-tab-ops" data-view="ops" aria-selected="false" aria-controls="view-ops">
-              <span>Macro &amp; Archive</span>
+              <span>Macro &amp; Calendar</span>
             </button>
           </div>
 
@@ -115,9 +122,9 @@
           </div>
         </header>
 
-        <!-- Dashboard Overview + Live Ticker Strip (Crypsell Reference Row 2) -->
+        <!-- Dynamic Page Header + Live Ticker Strip -->
         <div class="overview-strip">
-          <h1 class="overview-title">Dashboard Overview</h1>
+          <h1 id="page-heading-title" class="overview-title">Dashboard Overview</h1>
           <div class="ticker-strip asset-tabs" role="tablist" aria-label="Target Market Asset">
             <button type="button" role="tab" id="tab-xau" class="asset-tab ticker-pill" data-asset="XAU/USD" aria-selected="true" aria-controls="view-live">
               <span class="ticker-dot ticker-dot-gold" aria-hidden="true">Au</span>
@@ -157,7 +164,7 @@
 
             <div class="tv-toolbar" role="toolbar" aria-label="TradingView Drawing Tools and Indicator Toggles">
               <div class="tv-tool-group">
-                <button type="button" id="tv-autodraw-btn" class="btn-action btn-compact btn-active" aria-pressed="true">Auto-Draw: ON</button>
+                <button type="button" id="tv-autodraw-btn" class="btn-action btn-compact" aria-pressed="false">Auto-Draw: OFF</button>
                 <button type="button" class="btn-action btn-compact tv-tool-btn btn-active" data-tool="cursor" aria-pressed="true">Cursor</button>
                 <button type="button" class="btn-action btn-compact tv-tool-btn" data-tool="trendline" aria-pressed="false">Trendline</button>
                 <button type="button" class="btn-action btn-compact tv-tool-btn" data-tool="hline" aria-pressed="false">H-Line</button>
@@ -167,7 +174,7 @@
               <div class="tv-tool-group">
                 <button type="button" class="btn-action btn-compact tv-ind-btn btn-active" data-ind="ema50" aria-pressed="true">EMA 50</button>
                 <button type="button" class="btn-action btn-compact tv-ind-btn btn-active" data-ind="ema200" aria-pressed="true">EMA 200</button>
-                <button type="button" class="btn-action btn-compact tv-ind-btn btn-active" data-ind="vwap" aria-pressed="true">VWAP ±2σ</button>
+                <button type="button" class="btn-action btn-compact tv-ind-btn" data-ind="vwap" aria-pressed="false">VWAP ±2σ</button>
                 <button type="button" class="btn-action btn-compact tv-ind-btn btn-active" data-ind="vp" aria-pressed="true">Vol/VP</button>
                 <button type="button" class="btn-action btn-compact tv-ind-btn" data-ind="bb" aria-pressed="false">BB(20,2)</button>
               </div>
@@ -330,19 +337,19 @@
               <div class="field-group">
                 <label for="bot-strategy-select">Strategy Engine</label>
                 <select id="bot-strategy-select" class="field-input">
-                  <option value="V21_DUAL_MODE_2027" selected>V21 Dual-Mode 2027 (M1 &lt;15M → M2 ≥15M)</option>
-                  <option value="V19_SOVEREIGN_2027">V19 Sovereign 2027 (High-WR 85%–90%)</option>
-                  <option value="V12_SNIPER">V12 Sniper (Cycle + Large Walls)</option>
+                  <option value="V21_DUAL_MODE_2027" selected>Meridix Adaptive Core (Dual-Regime)</option>
+                  <option value="V19_SOVEREIGN_2027">Meridix High-Precision Sniper</option>
+                  <option value="V12_SNIPER">Meridix Institutional Liquidity</option>
                 </select>
               </div>
               <div class="kv-grid">
                 <div class="field-group">
-                  <label for="bot-risk-input">Base Risk % per Trade</label>
-                  <input id="bot-risk-input" type="number" class="field-input tabular" min="0.5" max="18" step="0.5" value="5.0" />
+                  <label for="bot-risk-input">Base Risk % per Trade (0.25–2.0%)</label>
+                  <input id="bot-risk-input" type="number" class="field-input tabular" min="0.25" max="2.0" step="0.25" value="1.0" />
                 </div>
                 <div class="field-group">
-                  <label for="bot-lev-input">Max Leverage Cap</label>
-                  <input id="bot-lev-input" type="number" class="field-input tabular" min="1" max="20" step="1" value="10" />
+                  <label for="bot-lev-input">Max Isolated Leverage</label>
+                  <input id="bot-lev-input" type="number" class="field-input tabular" min="1" max="10" step="1" value="5" />
                 </div>
               </div>
               <label class="lab-checkbox">
@@ -516,7 +523,7 @@
                     <button type="button" class="btn-action btn-compact ledger-filter-btn" data-filter="SL" aria-pressed="false">SL</button>
                   </div>
                 </div>
-                <div class="data-table-wrap">
+                <div class="data-table-wrap ledger-scroll-wrap">
                   <table class="data-table">
                     <thead>
                       <tr>
@@ -589,18 +596,9 @@
             </div>
             <div id="ops-status-grid" class="kv-grid"></div>
           </section>
-          <section class="panel col-desk-12" aria-labelledby="heading-archive">
-            <div class="panel-header">
-              <h2 id="heading-archive" class="panel-title">Persistent Knowledge, News &amp; SL Self-Learning Archive</h2>
-              <span id="archive-counts-pill" class="pill tabular">LOADING ARCHIVE...</span>
-            </div>
-            <div id="archive-knowledge-grid" class="lab-kpi-grid"></div>
-            <h3 class="panel-title lab-subhead">Recent Trade Lessons &amp; Corrective Actions</h3>
-            <ul id="archive-lessons-list" class="feed-list"></ul>
-          </section>
         </section>
 
-        <!-- VIEW 6: SUPER_ADMIN GLOBAL KILL-SWITCH & BUILDER FEE REVENUE -->
+        <!-- VIEW 6: SUPER_ADMIN GLOBAL KILL-SWITCH, HYBRID REVENUE & INTERNAL IP ARCHIVE -->
         <section id="view-admin" class="workspace-grid tab-panel" role="tabpanel" aria-labelledby="nav-tab-admin" hidden>
           <section class="panel col-desk-6" aria-labelledby="heading-admin-ks">
             <div class="panel-header">
@@ -627,6 +625,16 @@
               <button type="button" id="admin-grant-pro-btn" class="btn-action btn-compact">Grant Pro (30d Testnet)</button>
               <span id="admin-grant-status" class="panel-meta tabular" aria-live="polite"></span>
             </div>
+          </section>
+
+          <section class="panel col-desk-12" aria-labelledby="heading-archive">
+            <div class="panel-header">
+              <h2 id="heading-archive" class="panel-title">SUPER_ADMIN Internal Playbooks &amp; Self-Learning Weights</h2>
+              <span id="archive-counts-pill" class="pill tabular">LOADING ARCHIVE...</span>
+            </div>
+            <div id="archive-knowledge-grid" class="lab-kpi-grid"></div>
+            <h3 class="panel-title lab-subhead">Recent Trade Lessons &amp; Corrective Actions</h3>
+            <ul id="archive-lessons-list" class="feed-list"></ul>
           </section>
         </section>
       </div>

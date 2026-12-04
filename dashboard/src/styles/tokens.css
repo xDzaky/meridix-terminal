@@ -1,24 +1,24 @@
 :root {
-  --bg-canvas: #13151b;
-  --bg-panel: #1a1d26;
-  --bg-elevated: #222632;
-  --border-subtle: #2a2f3d;
-  --border-strong: #3a4154;
+  --bg-canvas: #050507;
+  --bg-panel: #111318;
+  --bg-elevated: #090b0e;
+  --border-subtle: #1e222b;
+  --border-strong: #2d3342;
   --ink-primary: #f3f5fa;
   --ink-secondary: #a1a7bb;
   --ink-muted: #6c738a;
   --accent-gold: #f59e0b;
   --accent-btc: #38bdf8;
   --ema-slow: #fb923c;
-  --signal-buy: #10e598;
-  --signal-buy-bg: rgba(16, 229, 152, 0.14);
+  --signal-buy: #00e599;
+  --signal-buy-bg: rgba(0, 229, 153, 0.14);
   --signal-sell: #f24e5e;
   --signal-sell-bg: rgba(242, 78, 94, 0.14);
   --signal-neutral: #94a3b8;
   --signal-neutral-bg: rgba(148, 163, 184, 0.14);
   --signal-warn: #f59e0b;
   --signal-warn-bg: rgba(245, 158, 11, 0.16);
-  --focus-ring: #10e598;
+  --focus-ring: #00e599;
 
   --font-sans: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
