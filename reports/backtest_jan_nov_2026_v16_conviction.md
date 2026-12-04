@@ -1,18 +1,18 @@
 # Laporan Backtest V16 Conviction Multi-Horizon (V16_CONVICTION): Jan – Nov 2026
 
-**Periode:** `2026-01-01 -> 2026-11-30` (11 Bulan, 100% Pure Real 1H & 4H `XAU/USD` & `BTC/USDT`)  
+**Periode:** `2026-01-01 -> 2026-12-03` (11 Bulan, 100% Pure Real 1H & 4H `XAU/USD` & `BTC/USDT`)  
 **Risk per Trade:** `Short-Term=5.0%–12.0% (dynamic)%` · `Long-Term=10.0%–15.0% (dynamic)%`  
 **Indikator & Metode:** `MMXM / Inversion FVG` · `SuperTrend + 20 EMA` · `RSI 60-80 / 20-40 Engulfing` · `MFI(14) + 20 EMA` · `ICT Order Block & Breaker Reversal` · `Cycle Theory + Large HVN Walls + SP500/DXY` · `5/9 EMA Scalping Crossover` · `Rolling Session VWAP Cross` · `Bollinger Bands (20, 2)` · `CCI (20) Momentum (+/-100)` · `Avoid-to-Trade-News Spike Cool-Down Retest` · `Strong Reversal (Trendline + Engulfing + Flag)` · `Support/Resistance Break & Retest` · `Simple Price Action: Double Top (M) / Double Bottom (W) Retest` · `SMC Bearish/Bullish Order Block + FVG + BOS Retrace` · `Volume Profile High-VP Area (POC) + Trendline Breakout Retest` · `100 Moving Average + High Volume Profile Confluence`  
 **Aturan Eksekusi:** Strict >=2 confluence gate + ADX>=18 + Early-BEP Shield (+0.28R ST / +0.45R LT) + Dynamic Conviction Sizing (5% base -> 8%–15% high confirmation) + Self-Learning Archive.  
-**Modal Awal:** `Rp10,000,000` -> **Modal Akhir:** **`Rp71,291,160` (`+612.91%`)**  
-**Total Trades:** `324` (`Short-Term=252`, `Long-Term=72`) | **Win/BEP:** **`81.79%`** | **Full SL:** `18.21%` | **PF:** **`1.65`** | **Max DD:** `63.08%` | **MC95 DD:** `47.94%` | **6-Gate:** `NEEDS_CALIBRATION`
+**Modal Awal:** `Rp10,000,000` -> **Modal Akhir:** **`Rp71,578,464` (`+615.78%`)**  
+**Total Trades:** `325` (`Short-Term=253`, `Long-Term=72`) | **Win/BEP:** **`81.85%`** | **Full SL:** `18.15%` | **PF:** **`1.66`** | **Max DD:** `63.08%` | **MC95 DD:** `48.47%` | **6-Gate:** `NEEDS_CALIBRATION`
 
 ## 1. Perbandingan Short-Term vs High-Stake Long-Term
 
 | Horizon | Trades | Win/BEP % | SL Rate % | Profit Factor | Kontribusi PnL (Rp) |
 |---|---:|---:|---:|---:|---:|
 | **`LONG_TERM`** | 72 | **`77.8%`** | `22.2%` | **1.11** | Rp+9,264,906 |
-| **`SHORT_TERM`** | 252 | **`82.9%`** | `17.1%` | **1.78** | Rp+52,026,254 |
+| **`SHORT_TERM`** | 253 | **`83.0%`** | `17.0%` | **1.78** | Rp+52,313,557 |
 
 ## 2. Top-8 Single Trades Terbesar (Profit Puluhan % per Trade!)
 
@@ -42,3 +42,4 @@
 | `2026-09` | 22 | 6 | **`72.7%`** | Rp-4,581,554 | **`-17.38%`** | `0.32` |
 | `2026-10` | 26 | 4 | **`84.6%`** | Rp+321,243 | **`+1.48%`** | `1.05` |
 | `2026-11` | 48 | 8 | **`83.3%`** | Rp+49,195,455 | **`+222.65%`** | `3.3` |
+| `2026-12` | 1 | 0 | **`100.0%`** | Rp+287,303 | **`+0.40%`** | `3.0` |

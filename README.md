@@ -1,6 +1,6 @@
-# Real-Time XAU (Gold) & BTC Market Signal Intelligence Engine
+# MERIDIX — Non-Custodial 24/7 Quantitative Trading & Signal Platform (`BTC` & `XAU/PAXG`)
 
-Sistem analisis dan generator sinyal pasar *real-time* lintas aset untuk **Spot Gold (`XAU/USD`)** dan **Bitcoin (`BTC/USDT`)** berbasis **6-Factor Multi-Confluence** (*HTF Trend → Macro/COT/On-Chain Fundamental → Institutional Order Flow → Technical Momentum & Squeeze → Kronos K-Line Foundation Forecast → FinBERT Time-Decayed News*) dengan **ATR Risk Ladder**, optimasi portofolio **skfolio HRP/CVaR**, proteksi **Macro Event Blackout**, sintesis multi-agen **Bull vs. Bear**, serta **Zero Look-Ahead Backtesting**.
+Platform kuantitatif *real-time* dan eksekusi *non-custodial* lintas aset untuk **Bitcoin (`BTC/USDT` / `BTC-PERP`)** dan **Spot Gold (`XAU/USD` / `PAXG-PERP`)** berbasis **V21 Dual-Mode Adaptive Compounding**, **6-Factor Multi-Confluence + SMC/ICT Auto-Draw**, **Hyperliquid Perpetuals 5 Safety Guards**, **Hybrid Billing Gate (Subscription + 0.05% On-Chain Builder Fee)**, **Supabase PostgreSQL 17 + RLS**, serta **TradingView Dark Mint Terminal (`#13151B` + `#10E598`)**.
 
 ---
 
@@ -8,7 +8,11 @@ Sistem analisis dan generator sinyal pasar *real-time* lintas aset untuk **Spot 
 
 | Dokumen | Isi & Cakupan |
 | :--- | :--- |
-| **[docs/USER_GUIDE_AND_ROADMAP.md](docs/USER_GUIDE_AND_ROADMAP.md)** | **Panduan lengkap alur user (UI / AFK / Docker), peta semua fitur, daftar seluruh knowledge & 20+ sumber referensi open-source, serta SOP testing & kalibrasi profitabilitas.** |
+| **[AGENT_HANDOFF_2027.md](AGENT_HANDOFF_2027.md)** | **Master AI Agent Handoff & Playbook Eksekusi 24/7 (V21 Dual-Mode 2027, aturan Auto-BEP, SL Self-Learning, dan operasional otonom).** |
+| **[docs/meridix-complete-local-to-production-blueprint.md](docs/meridix-complete-local-to-production-blueprint.md)** | **Blueprint lengkap Local Testnet → Pakaicloud Production (Hybrid Billing, RBAC, 5 Hyperliquid Perps Guards, Reconciler, Supabase RLS).** |
+| **[docs/meridix-final-platform-architecture-prd.md](docs/meridix-final-platform-architecture-prd.md)** | **Arsitektur platform multi-user non-custodial MERIDIX (`ApproveAgent` + `ApproveBuilderFee`).** |
+| **[reports/backtest_v21_dual_mode_2027_5jt.md](reports/backtest_v21_dual_mode_2027_5jt.md)** | **Laporan hasil backtest terverifikasi V21 Dual-Mode Jan–Des 2026 (Modal Rp5jt → Rp186,61jt, 84.21% Win/BEP, PF 3.29).** |
+| **[docs/USER_GUIDE_AND_ROADMAP.md](docs/USER_GUIDE_AND_ROADMAP.md)** | Panduan alur user (UI / AFK / Docker), peta fitur, sumber referensi open-source, dan SOP kalibrasi. |
 | **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** | Arsitektur 6-Layer *event-driven*, alur data *hot/warm/cold path*, skema TimescaleDB & Redis Streams, strategi *fallback* & anti-overwrite `429`, serta isolasi keamanan. |
 | **[docs/QUANT_METHODOLOGY.md](docs/QUANT_METHODOLOGY.md)** | Seluruh rumus matematika faktor (HTF EMA, SuperTrend, RSI/MACD/Divergence, TTM Squeeze, VWAP/VP, CVD/OI/Funding, FRED Net Liquidity, CFTC COT, ETF/MVRV, FinBERT Decay, Kronos), bobot komposit, *Hard Gates*, ATR Sizing, dan HRP/CVaR. |
 | **[docs/API_AND_OPERATIONS.md](docs/API_AND_OPERATIONS.md)** | Referensi lengkap REST API & WebSocket `/ws/signals`, konfigurasi `.env`, panduan menjalankan lokal & Docker Compose, alur eksekusi *Signal-First*, dan notifikasi Telegram. |

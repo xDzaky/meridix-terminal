@@ -1,17 +1,17 @@
 # Laporan Backtest V15 Multi-Horizon Dual-Book (HYPER_5X): Jan – Nov 2026
 
-**Periode:** `2026-01-01 -> 2026-11-30` (11 Bulan, 100% Pure Real 1H & 4H `XAU/USD` & `BTC/USDT`)  
+**Periode:** `2026-01-01 -> 2026-12-03` (11 Bulan, 100% Pure Real 1H & 4H `XAU/USD` & `BTC/USDT`)  
 **Risk per Trade:** `Short-Term=5.0%` · `Long-Term=12.5%`  
 **Indikator & Metode:** `MMXM / Inversion FVG` · `SuperTrend + 20 EMA` · `RSI 60-80 / 20-40 Engulfing` · `MFI(14) + 20 EMA` · `ICT Order Block & Breaker Reversal` · `Cycle Theory + Large HVN Walls + SP500/DXY` · `5/9 EMA Scalping Crossover` · `Rolling Session VWAP Cross` · `Bollinger Bands (20, 2)` · `CCI (20) Momentum (+/-100)` · `Avoid-to-Trade-News Spike Cool-Down Retest` · `Strong Reversal (Trendline + Engulfing + Flag)` · `Support/Resistance Break & Retest`  
 **Aturan Eksekusi:** HTF 1D/4H trend alignment + Weekly VWAP + Early-BEP shield (+0.45R) + Wall-aware SL/TP + Avoid-to-Trade-News cool-down + Self-learning SL archive.  
-**Modal Awal:** `Rp10,000,000` -> **Modal Akhir:** **`Rp728,549,183` (`+7185.49%`)**  
-**Total Trades:** `566` (`Short-Term=460`, `Long-Term=106`) | **Win/BEP:** **`68.55%`** | **Full SL:** `31.45%` | **PF:** **`1.71`** | **Max DD:** `87.56%` | **MC95 DD:** `65.78%` | **6-Gate:** `NEEDS_CALIBRATION`
+**Modal Awal:** `Rp10,000,000` -> **Modal Akhir:** **`Rp708,745,569` (`+6987.46%`)**  
+**Total Trades:** `568` (`Short-Term=462`, `Long-Term=106`) | **Win/BEP:** **`68.49%`** | **Full SL:** `31.51%` | **PF:** **`1.68`** | **Max DD:** `87.56%` | **MC95 DD:** `66.15%` | **6-Gate:** `NEEDS_CALIBRATION`
 
 ## 1. Perbandingan Short-Term vs High-Stake Long-Term
 
 | Horizon | Trades | Win/BEP % | SL Rate % | Profit Factor | Kontribusi PnL (Rp) |
 |---|---:|---:|---:|---:|---:|
-| **`SHORT_TERM`** | 460 | **`73.5%`** | `26.5%` | **1.42** | Rp+152,876,184 |
+| **`SHORT_TERM`** | 462 | **`73.4%`** | `26.6%` | **1.41** | Rp+133,072,569 |
 | **`LONG_TERM`** | 106 | **`47.2%`** | `52.8%` | **1.56** | Rp+565,673,000 |
 
 ## 2. Top-8 Single Trades Terbesar (Profit Puluhan % per Trade!)
@@ -42,3 +42,4 @@
 | `2026-09` | 46 | 20 | **`56.5%`** | Rp-23,819,570 | **`-24.11%`** | `0.67` |
 | `2026-10` | 43 | 14 | **`67.4%`** | Rp-7,520,061 | **`-10.03%`** | `0.9` |
 | `2026-11` | 66 | 12 | **`81.8%`** | Rp+661,083,007 | **`+979.87%`** | `2.95` |
+| `2026-12` | 2 | 1 | **`50.0%`** | Rp-19,803,614 | **`-2.72%`** | `0.18` |
