@@ -7,7 +7,7 @@ WORKDIR /app
 
 RUN groupadd -g 1001 appgroup && useradd -u 1001 -g appgroup -m appuser
 
-COPY pyproject.toml ./
+COPY pyproject.toml README.md ./
 COPY config ./config
 COPY migrations ./migrations
 COPY vendor ./vendor
