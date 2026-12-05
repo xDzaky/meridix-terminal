@@ -40,6 +40,8 @@ services:
     volumes:
       - ../data:/app/data
     mem_limit: 512m
+    healthcheck:
+      disable: true
     command: ["python3", "-m", "src.api.worker"]
 
   caddy:

@@ -19,6 +19,7 @@ reports/autopilot_*.md
 node_modules/
 dashboard/node_modules/
 dashboard/dist/
+.wrangler/
 playwright-report/
 test-results/
 supabase/.temp/
