@@ -1261,23 +1261,108 @@ function renderMeridixDashboardCards(): void {
     }
   }
 
-  // 3. Glowing Mint Equity Curve (Bottom-Right "Your Assets" Card)
+  // 3. Real Equity Curve (populated live from /api/v1/meridix/paper/portfolio)
+  if (_lastPaperPortfolio) {
+    renderRealAssetsAndExecutions(_lastPaperPortfolio);
+  }
+}
+
+interface PaperPortfolioPayload {
+  mode?: string;
+  paper_enabled?: boolean;
+  initial_balance_usd: number;
+  cash_balance_usd: number;
+  unrealized_pnl_usd: number;
+  equity_usd: number;
+  return_pct: number;
+  total_closed_trades: number;
+  open_positions_count: number;
+  win_rate_pct: number;
+  equity_curve: Array<{ label: string; value: number }>;
+  recent_executions: Array<{
+    asset: string;
+    side: string;
+    state: string;
+    entry_price: number;
+    mark_price?: number;
+    unrealized_pnl_usd?: number;
+    realized_pnl_usd?: number;
+    exit_reason?: string | null;
+    opened_at?: string;
+  }>;
+}
+
+let _lastPaperPortfolio: PaperPortfolioPayload | null = null;
+
+function renderRealAssetsAndExecutions(p: PaperPortfolioPayload): void {
+  _lastPaperPortfolio = p;
+  const valEl = document.getElementById("meridix-assets-value");
+  const pctEl = document.getElementById("meridix-assets-pct");
+  const metaEl = document.getElementById("meridix-assets-meta");
   const glowCanvas = document.getElementById("meridix-equity-glow-canvas") as HTMLCanvasElement | null;
-  if (glowCanvas) {
-    renderMeridixEquityGlowChart(glowCanvas, [
-      { label: "Jan", value: 13.49 },
-      { label: "Feb", value: 14.21 },
-      { label: "Mar", value: 14.40 },
-      { label: "Apr", value: 11.27 },
-      { label: "May", value: 8.97 },
-      { label: "Jun", value: 23.83 },
-      { label: "Jul", value: 20.89 },
-      { label: "Aug", value: 21.55 },
-      { label: "Sep", value: 15.04 },
-      { label: "Oct", value: 14.61 },
-      { label: "Nov", value: 185.88 },
-      { label: "Dec", value: 186.61 },
-    ]);
+
+  if (valEl) {
+    valEl.textContent = `$${p.equity_usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+  if (pctEl) {
+    const sign = p.return_pct > 0 ? "+" : "";
+    const arrow = p.return_pct > 0 ? " ↗" : p.return_pct < 0 ? " ↘" : "";
+    pctEl.textContent = `${sign}${p.return_pct.toFixed(2)}%${arrow}`;
+    pctEl.style.color = p.return_pct >= 0 ? "var(--signal-buy)" : "var(--signal-sell)";
+  }
+  if (metaEl) {
+    const uSign = p.unrealized_pnl_usd >= 0 ? "+" : "";
+    metaEl.textContent = `Start $${p.initial_balance_usd.toFixed(0)} • Open ${p.open_positions_count} (${uSign}$${p.unrealized_pnl_usd.toFixed(2)}) • Closed ${p.total_closed_trades} • WR ${p.win_rate_pct.toFixed(0)}%`;
+  }
+  if (glowCanvas && Array.isArray(p.equity_curve) && p.equity_curve.length >= 2) {
+    renderMeridixEquityGlowChart(glowCanvas, p.equity_curve);
+  }
+
+  const execList = document.getElementById("meridix-recent-exec-list");
+  if (execList) {
+    execList.innerHTML = "";
+    if (!p.recent_executions || p.recent_executions.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "panel-meta";
+      empty.textContent = "Paper Forward-Test 24/7 active — waiting for first live BUY/SELL signal on BTC/USDT or XAU/USD.";
+      execList.appendChild(empty);
+    } else {
+      for (const pos of p.recent_executions.slice(0, 6)) {
+        const row = document.createElement("div");
+        row.className = "exec-item";
+        const isClosed = pos.state === "CLOSED";
+        const pnl = isClosed ? Number(pos.realized_pnl_usd ?? 0) : Number(pos.unrealized_pnl_usd ?? 0);
+        const pnlSign = pnl >= 0 ? "+" : "";
+        const left = document.createElement("div");
+        const title = document.createElement("strong");
+        title.textContent = `${pos.asset} ${pos.side}`;
+        const sub = document.createElement("div");
+        sub.className = "panel-meta tabular";
+        sub.textContent = `${isClosed ? (pos.exit_reason || "CLOSED") : pos.state} • Entry $${Number(pos.entry_price).toFixed(2)}`;
+        left.appendChild(title);
+        left.appendChild(sub);
+
+        const right = document.createElement("span");
+        right.className = "tabular";
+        right.style.fontWeight = "700";
+        right.style.color = pnl >= 0 ? "var(--signal-buy)" : "var(--signal-sell)";
+        right.textContent = `${pnlSign}$${pnl.toFixed(2)}`;
+        row.appendChild(left);
+        row.appendChild(right);
+        execList.appendChild(row);
+      }
+    }
+  }
+}
+
+async function loadPaperPortfolio(): Promise<void> {
+  try {
+    const res = await apiFetch("/api/v1/meridix/paper/portfolio");
+    if (!res.ok) return;
+    const data = (await res.json()) as PaperPortfolioPayload;
+    renderRealAssetsAndExecutions(data);
+  } catch {
+    // Keep last known portfolio state
   }
 }
 
@@ -1432,6 +1517,7 @@ async function loadMeridixPlatformOverview(): Promise<void> {
       const me = (await meRes.json()) as MeProfilePayload;
       renderAuthProfileChrome(me);
       if (me.wallet_connected) void refreshHyperliquidBalance();
+      void loadPaperPortfolio();
     } else {
       renderAuthProfileChrome(null);
       return;
@@ -1729,6 +1815,27 @@ function bindEvents(): void {
 
   const refreshBalBtn = document.getElementById("refresh-hl-balance-btn");
   if (refreshBalBtn) refreshBalBtn.addEventListener("click", () => void refreshHyperliquidBalance());
+
+  const bindPaperResetBtn = (btnId: string, amountUsd: number): void => {
+    const btn = document.getElementById(btnId);
+    if (!btn) return;
+    btn.addEventListener("click", () => {
+      void (async () => {
+        const res = await apiFetch(
+          "/api/v1/meridix/paper/configure",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ initial_balance_usd: amountUsd, paper_enabled: true, reset: true }),
+          },
+          true
+        );
+        if (res.ok) await loadPaperPortfolio();
+      })();
+    });
+  };
+  bindPaperResetBtn("paper-set-100-btn", 100);
+  bindPaperResetBtn("paper-set-1000-btn", 1000);
 
   const testnetPassBtn = document.getElementById("activate-testnet-pass-btn") as HTMLButtonElement | null;
   if (testnetPassBtn) {

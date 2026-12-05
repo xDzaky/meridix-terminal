@@ -133,6 +133,16 @@ CREATE TABLE IF NOT EXISTS wallet_nonces (
     nonce_message TEXT NOT NULL,
     expires_at REAL NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS paper_accounts (
+    user_id TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
+    initial_balance_usd REAL NOT NULL DEFAULT 1000.0,
+    balance_usd REAL NOT NULL DEFAULT 1000.0,
+    paper_enabled INTEGER NOT NULL DEFAULT 1,
+    risk_per_trade_pct REAL NOT NULL DEFAULT 1.0,
+    started_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 """
 
 
@@ -167,6 +177,12 @@ class MeridixPlatformStore:
                 conn.execute("ALTER TABLE user_positions ADD COLUMN cloid TEXT")
             if "accumulated_funding_usd" not in pos_cols:
                 conn.execute("ALTER TABLE user_positions ADD COLUMN accumulated_funding_usd REAL NOT NULL DEFAULT 0.0")
+            if "tp1_price" not in pos_cols:
+                conn.execute("ALTER TABLE user_positions ADD COLUMN tp1_price REAL")
+            if "tp2_price" not in pos_cols:
+                conn.execute("ALTER TABLE user_positions ADD COLUMN tp2_price REAL")
+            if "mode" not in pos_cols:
+                conn.execute("ALTER TABLE user_positions ADD COLUMN mode TEXT NOT NULL DEFAULT 'PAPER'")
             wallet_cols = {
                 str(r["name"])
                 for r in conn.execute("PRAGMA table_info(user_wallet_connections)").fetchall()
@@ -995,3 +1011,315 @@ class MeridixPlatformStore:
             "stats": dict(stats) if stats else {},
             "recent_positions": recent_pos,
         }
+
+    # ------------------------------------------------------------------
+    # 24/7 Paper Forward-Test Simulator (Real Live Prices, Zero Mock Equity)
+    # ------------------------------------------------------------------
+    def get_or_create_paper_account(
+        self,
+        *,
+        user_id: str,
+        initial_balance_usd: float = 1000.0,
+    ) -> dict[str, Any]:
+        now = datetime.now(UTC).isoformat()
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM paper_accounts WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+            if row is None:
+                # Ensure profile row exists so FK is satisfied
+                conn.execute(
+                    "INSERT OR IGNORE INTO profiles (id, email, role, created_at) VALUES (?, ?, 'TRADER_FREE', ?)",
+                    (user_id, f"{user_id[:8]}@meridix.local", now),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO paper_accounts
+                    (user_id, initial_balance_usd, balance_usd, paper_enabled, risk_per_trade_pct, started_at, updated_at)
+                    VALUES (?, ?, ?, 1, 1.0, ?, ?)
+                    """,
+                    (user_id, float(initial_balance_usd), float(initial_balance_usd), now, now),
+                )
+                row = conn.execute("SELECT * FROM paper_accounts WHERE user_id = ?", (user_id,)).fetchone()
+        data = dict(row)  # type: ignore[arg-type]
+        data["paper_enabled"] = bool(data["paper_enabled"])
+        return data
+
+    def configure_paper_account(
+        self,
+        *,
+        user_id: str,
+        initial_balance_usd: float | None = None,
+        paper_enabled: bool | None = None,
+        risk_per_trade_pct: float | None = None,
+        reset: bool = False,
+    ) -> dict[str, Any]:
+        acct = self.get_or_create_paper_account(user_id=user_id)
+        now = datetime.now(UTC).isoformat()
+        new_init = float(initial_balance_usd) if initial_balance_usd is not None else float(acct["initial_balance_usd"])
+        new_init = min(max(new_init, 25.0), 100_000.0)
+        new_bal = new_init if reset else float(acct["balance_usd"])
+        new_enabled = acct["paper_enabled"] if paper_enabled is None else bool(paper_enabled)
+        new_risk = float(risk_per_trade_pct) if risk_per_trade_pct is not None else float(acct["risk_per_trade_pct"])
+        new_risk = min(max(new_risk, 0.25), 2.0)
+
+        with self._connect() as conn:
+            if reset:
+                conn.execute("DELETE FROM user_positions WHERE user_id = ? AND mode = 'PAPER'", (user_id,))
+            conn.execute(
+                """
+                UPDATE paper_accounts
+                SET initial_balance_usd = ?, balance_usd = ?, paper_enabled = ?,
+                    risk_per_trade_pct = ?, started_at = CASE WHEN ? THEN ? ELSE started_at END, updated_at = ?
+                WHERE user_id = ?
+                """,
+                (new_init, new_bal, int(new_enabled), new_risk, int(reset), now, now, user_id),
+            )
+        return self.get_or_create_paper_account(user_id=user_id)
+
+    def get_paper_portfolio_summary(
+        self,
+        *,
+        user_id: str,
+        live_prices: dict[str, float] | None = None,
+    ) -> dict[str, Any]:
+        """Compute 100% real paper balance, unrealized PnL, win rate, positions, and equity curve."""
+        acct = self.get_or_create_paper_account(user_id=user_id)
+        prices = live_prices or {}
+        init_bal = float(acct["initial_balance_usd"])
+        cash_bal = float(acct["balance_usd"])
+
+        with self._connect() as conn:
+            open_rows = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT id, asset, side, state, entry_price, current_sl, tp1_price, tp2_price,
+                           qty_initial, qty_remaining, realized_pnl_usd, builder_fee_paid_usd, opened_at
+                    FROM user_positions
+                    WHERE user_id = ? AND state != 'CLOSED'
+                    ORDER BY opened_at DESC
+                    """,
+                    (user_id,),
+                ).fetchall()
+            ]
+            closed_rows = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT id, asset, side, state, entry_price, current_sl, qty_initial,
+                           realized_pnl_usd, builder_fee_paid_usd, exit_reason, opened_at, closed_at
+                    FROM user_positions
+                    WHERE user_id = ? AND state = 'CLOSED'
+                    ORDER BY closed_at ASC
+                    """,
+                    (user_id,),
+                ).fetchall()
+            ]
+
+        unrealized_total = 0.0
+        for p in open_rows:
+            px = float(prices.get(str(p["asset"]), 0.0))
+            if px > 0:
+                sign = 1.0 if str(p["side"]).upper() == "LONG" else -1.0
+                upnl = sign * (px - float(p["entry_price"])) * float(p["qty_remaining"])
+                p["mark_price"] = round(px, 2)
+                p["unrealized_pnl_usd"] = round(upnl, 2)
+                unrealized_total += upnl
+            else:
+                p["mark_price"] = float(p["entry_price"])
+                p["unrealized_pnl_usd"] = 0.0
+
+        equity_usd = round(cash_bal + unrealized_total, 2)
+        return_pct = round(((equity_usd - init_bal) / max(init_bal, 1e-6)) * 100.0, 2)
+
+        wins = sum(1 for c in closed_rows if float(c["realized_pnl_usd"]) - float(c["builder_fee_paid_usd"]) > 0)
+        total_closed = len(closed_rows)
+        win_rate_pct = round((wins / total_closed) * 100.0, 2) if total_closed > 0 else 0.0
+
+        # Build 100% real chronological equity curve
+        curve: list[dict[str, Any]] = [
+            {"label": str(acct["started_at"])[:10], "value": round(init_bal, 2)},
+        ]
+        running = init_bal
+        for c in closed_rows[-30:]:
+            net = float(c["realized_pnl_usd"]) - float(c["builder_fee_paid_usd"])
+            running = round(running + net, 2)
+            lbl = str(c.get("closed_at") or c.get("opened_at") or "")[5:16]
+            curve.append({"label": lbl, "value": running})
+        curve.append({"label": "Now", "value": equity_usd})
+
+        recent_all = list(open_rows[:6]) + list(reversed(closed_rows[-8:]))
+        return {
+            "mode": "PAPER_FORWARD_TEST",
+            "paper_enabled": bool(acct["paper_enabled"]),
+            "initial_balance_usd": round(init_bal, 2),
+            "cash_balance_usd": round(cash_bal, 2),
+            "unrealized_pnl_usd": round(unrealized_total, 2),
+            "equity_usd": equity_usd,
+            "return_pct": return_pct,
+            "risk_per_trade_pct": float(acct["risk_per_trade_pct"]),
+            "total_closed_trades": total_closed,
+            "open_positions_count": len(open_rows),
+            "win_rate_pct": win_rate_pct,
+            "started_at": acct["started_at"],
+            "equity_curve": curve,
+            "open_positions": open_rows,
+            "recent_executions": recent_all[:10],
+        }
+
+    def process_paper_signal_and_prices(
+        self,
+        *,
+        asset: str,
+        live_price: float,
+        direction: str,
+        stop_loss: float | None = None,
+        tp1: float | None = None,
+        tp2: float | None = None,
+        now_utc: datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        """24/7 autonomous paper trade manager: updates TP1/BEP/TP2/SL on open paper trades and opens new setups."""
+        if live_price <= 0:
+            return []
+        now_dt = now_utc or datetime.now(UTC)
+        now_iso = now_dt.isoformat()
+        events: list[dict[str, Any]] = []
+        hl_sym = "PAXG" if "XAU" in asset.upper() else "BTC"
+
+        with self._connect() as conn:
+            # Ensure every SUPER_ADMIN profile has an active paper simulator account for 30-day AFK testing
+            admins = conn.execute("SELECT id FROM profiles WHERE role = 'SUPER_ADMIN'").fetchall()
+            for a in admins:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO paper_accounts
+                    (user_id, initial_balance_usd, balance_usd, paper_enabled, risk_per_trade_pct, started_at, updated_at)
+                    VALUES (?, 1000.0, 1000.0, 1, 1.0, ?, ?)
+                    """,
+                    (str(a["id"]), now_iso, now_iso),
+                )
+
+            accounts = conn.execute(
+                "SELECT * FROM paper_accounts WHERE paper_enabled = 1"
+            ).fetchall()
+
+            for acct in accounts:
+                uid = str(acct["user_id"])
+                bal = float(acct["balance_usd"])
+                risk_pct = float(acct["risk_per_trade_pct"])
+
+                # 1. Check open paper positions on this asset
+                open_pos = conn.execute(
+                    """
+                    SELECT * FROM user_positions
+                    WHERE user_id = ? AND asset = ? AND mode = 'PAPER' AND state != 'CLOSED'
+                    LIMIT 1
+                    """,
+                    (uid, asset),
+                ).fetchone()
+
+                if open_pos is not None:
+                    pid = str(open_pos["id"])
+                    side = str(open_pos["side"]).upper()
+                    entry = float(open_pos["entry_price"])
+                    sl = float(open_pos["current_sl"])
+                    p_tp1 = float(open_pos["tp1_price"] or 0.0)
+                    p_tp2 = float(open_pos["tp2_price"] or 0.0)
+                    qty_rem = float(open_pos["qty_remaining"])
+                    realized = float(open_pos["realized_pnl_usd"])
+                    fee_paid = float(open_pos["builder_fee_paid_usd"])
+                    st = str(open_pos["state"])
+                    is_long = side == "LONG"
+
+                    hit_sl = (live_price <= sl) if is_long else (live_price >= sl)
+                    hit_tp2 = (p_tp2 > 0) and ((live_price >= p_tp2) if is_long else (live_price <= p_tp2))
+                    hit_tp1 = (st == "OPEN_INITIAL") and (p_tp1 > 0) and ((live_price >= p_tp1) if is_long else (live_price <= p_tp1))
+
+                    if hit_sl or hit_tp2:
+                        exit_px = sl if hit_sl else p_tp2
+                        sign = 1.0 if is_long else -1.0
+                        leg_pnl = sign * (exit_px - entry) * qty_rem
+                        leg_fee = abs(exit_px * qty_rem) * 0.0005
+                        total_realized = round(realized + leg_pnl, 4)
+                        total_fee = round(fee_paid + leg_fee, 4)
+                        new_bal = round(max(0.0, bal + leg_pnl - leg_fee), 2)
+                        reason = "TP2" if hit_tp2 else ("BEP" if st == "OPEN_BEP_SECURED" else "SL")
+                        conn.execute(
+                            """
+                            UPDATE user_positions
+                            SET state = 'CLOSED', qty_remaining = 0.0, realized_pnl_usd = ?,
+                                builder_fee_paid_usd = ?, exit_reason = ?, closed_at = ?
+                            WHERE id = ?
+                            """,
+                            (total_realized, total_fee, reason, now_iso, pid),
+                        )
+                        conn.execute(
+                            "UPDATE paper_accounts SET balance_usd = ?, updated_at = ? WHERE user_id = ?",
+                            (new_bal, now_iso, uid),
+                        )
+                        events.append({"event": "PAPER_CLOSE", "user_id": uid, "asset": asset, "reason": reason, "pnl": round(leg_pnl - leg_fee, 2)})
+                        continue
+
+                    if hit_tp1:
+                        half_qty = qty_rem * 0.5
+                        sign = 1.0 if is_long else -1.0
+                        leg_pnl = sign * (p_tp1 - entry) * half_qty
+                        leg_fee = abs(p_tp1 * half_qty) * 0.0005
+                        new_bal = round(max(0.0, bal + leg_pnl - leg_fee), 2)
+                        conn.execute(
+                            """
+                            UPDATE user_positions
+                            SET state = 'OPEN_BEP_SECURED', current_sl = ?, qty_remaining = ?,
+                                realized_pnl_usd = ?, builder_fee_paid_usd = ?
+                            WHERE id = ?
+                            """,
+                            (entry, qty_rem - half_qty, round(realized + leg_pnl, 4), round(fee_paid + leg_fee, 4), pid),
+                        )
+                        conn.execute(
+                            "UPDATE paper_accounts SET balance_usd = ?, updated_at = ? WHERE user_id = ?",
+                            (new_bal, now_iso, uid),
+                        )
+                        events.append({"event": "PAPER_TP1_BEP", "user_id": uid, "asset": asset, "pnl": round(leg_pnl - leg_fee, 2)})
+                    continue
+
+                # 2. No open position on this asset -> open on actionable BUY / SELL signal
+                dir_up = direction.upper()
+                if ("BUY" not in dir_up and "SELL" not in dir_up) or bal < 10.0:
+                    continue
+                side = "LONG" if "BUY" in dir_up else "SHORT"
+                sl_px = float(stop_loss) if (stop_loss and stop_loss > 0) else (live_price * (0.985 if side == "LONG" else 1.015))
+                risk_dist = abs(live_price - sl_px)
+                if risk_dist <= 0:
+                    continue
+                tp1_px = float(tp1) if (tp1 and tp1 > 0) else (live_price + (1.5 * risk_dist if side == "LONG" else -1.5 * risk_dist))
+                tp2_px = float(tp2) if (tp2 and tp2 > 0) else (live_price + (3.0 * risk_dist if side == "LONG" else -3.0 * risk_dist))
+
+                risk_usd = bal * (risk_pct / 100.0)
+                qty = min(risk_usd / risk_dist, (bal * 3.0) / live_price)
+                if qty <= 0:
+                    continue
+                entry_fee = round(abs(live_price * qty) * 0.0005, 4)
+                pid = str(uuid.uuid4())
+                cloid = f"paper:{uid[:8]}:{hl_sym}:{int(now_dt.timestamp() // 3600)}"
+                try:
+                    conn.execute(
+                        """
+                        INSERT INTO user_positions
+                        (id, user_id, asset, hl_symbol, cloid, side, state, entry_price, current_sl,
+                         tp1_price, tp2_price, mode, qty_initial, qty_remaining, builder_fee_paid_usd, opened_at)
+                        VALUES (?, ?, ?, ?, ?, ?, 'OPEN_INITIAL', ?, ?, ?, ?, 'PAPER', ?, ?, ?, ?)
+                        """,
+                        (pid, uid, asset, hl_sym, cloid, side, round(live_price, 2), round(sl_px, 2),
+                         round(tp1_px, 2), round(tp2_px, 2), round(qty, 6), round(qty, 6), entry_fee, now_iso),
+                    )
+                    conn.execute(
+                        "UPDATE paper_accounts SET balance_usd = ?, updated_at = ? WHERE user_id = ?",
+                        (round(max(0.0, bal - entry_fee), 2), now_iso, uid),
+                    )
+                    events.append({"event": "PAPER_OPEN", "user_id": uid, "asset": asset, "side": side, "entry": round(live_price, 2)})
+                except sqlite3.IntegrityError:
+                    # Idempotent cloid already opened this hour
+                    pass
+        return events

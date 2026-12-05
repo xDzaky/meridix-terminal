@@ -36,6 +36,9 @@ async def run_worker_loop(interval_seconds: int = 60, max_cycles: int | None = N
                     if latest is not None:
                         signals[sym] = latest
 
+            from src.meridix.platform_store import MeridixPlatformStore
+
+            p_store = MeridixPlatformStore()
             for asset, sig in signals.items():
                 logger.info(
                     "Published %s -> %s (score=%+.2f, blackout=%s)",
@@ -44,6 +47,17 @@ async def run_worker_loop(interval_seconds: int = 60, max_cycles: int | None = N
                     sig.composite_score,
                     sig.blackout_active,
                 )
+                if not sig.blackout_active and sig.reference_price > 0:
+                    paper_events = p_store.process_paper_signal_and_prices(
+                        asset=asset.value,
+                        live_price=float(sig.reference_price),
+                        direction=sig.direction.value,
+                        stop_loss=sig.risk_plan.stop_loss if sig.risk_plan else None,
+                        tp1=sig.risk_plan.take_profit_1 if sig.risk_plan else None,
+                        tp2=sig.risk_plan.take_profit_2 if sig.risk_plan else None,
+                    )
+                    for ev in paper_events:
+                        logger.info("Paper Simulator: %s", ev)
             cycles += 1
             if max_cycles is not None and cycles >= max_cycles:
                 break

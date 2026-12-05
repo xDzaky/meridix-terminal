@@ -231,18 +231,23 @@
             </div>
           </section>
 
-          <!-- Bottom-Right (4 cols): Your Assets (Glowing Mint Equity Curve) -->
+          <!-- Bottom-Right (4 cols): Your Assets (Real Live Paper / Portfolio Balance & Equity Curve) -->
           <section class="panel col-desk-4" aria-labelledby="heading-assets">
             <div class="panel-header">
               <h2 id="heading-assets" class="panel-title">Your Assets</h2>
-              <span class="panel-meta tabular">V21 2026 Verified</span>
+              <span id="meridix-assets-mode-badge" class="pill pill-live tabular">PAPER DEMO 24/7</span>
             </div>
             <div class="assets-hero">
-              <span id="meridix-assets-value" class="assets-amount tabular">Rp186.61M</span>
-              <span id="meridix-assets-pct" class="assets-delta tabular">+3,632% ↗</span>
+              <span id="meridix-assets-value" class="assets-amount tabular">$1,000.00</span>
+              <span id="meridix-assets-pct" class="assets-delta tabular">0.00%</span>
+            </div>
+            <div id="meridix-assets-meta" class="panel-meta tabular">Start $1,000 • Open 0 • Closed 0 • WR 0%</div>
+            <div class="status-pills" style="margin: var(--space-2) 0;">
+              <button type="button" id="paper-set-100-btn" class="btn-action btn-compact">Test $100</button>
+              <button type="button" id="paper-set-1000-btn" class="btn-action btn-compact">Test $1,000</button>
             </div>
             <div class="assets-chart-wrap">
-              <canvas id="meridix-equity-glow-canvas" role="img" aria-label="Glowing mint equity curve for MERIDIX portfolio"></canvas>
+              <canvas id="meridix-equity-glow-canvas" role="img" aria-label="Real-time equity curve for MERIDIX portfolio"></canvas>
             </div>
           </section>
 

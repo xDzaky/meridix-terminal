@@ -839,6 +839,47 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
 
         return get_supabase_client().get_status()
 
+    @app.get("/api/v1/meridix/paper/portfolio")
+    async def get_meridix_paper_portfolio(user: AuthUser = Depends(get_current_user)) -> dict[str, Any]:
+        """Return 100% real persistent Paper Forward-Test balance, unrealized PnL, positions, and equity curve."""
+        from src.meridix.platform_store import MeridixPlatformStore
+
+        live_prices: dict[str, float] = {}
+        for sym in (AssetSymbol.XAUUSD, AssetSymbol.BTCUSDT):
+            sig = await engine.store.get_latest_signal(sym)
+            if sig is not None and sig.reference_price > 0:
+                live_prices[sym.value] = float(sig.reference_price)
+
+        return await asyncio.to_thread(
+            lambda: MeridixPlatformStore().get_paper_portfolio_summary(
+                user_id=user.id,
+                live_prices=live_prices,
+            )
+        )
+
+    @app.post("/api/v1/meridix/paper/configure")
+    async def configure_meridix_paper_account(
+        payload: dict[str, Any],
+        user: AuthUser = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        """Set or reset user's Paper Demo capital ($25–$100,000) and toggle 24/7 paper simulation."""
+        from src.meridix.platform_store import MeridixPlatformStore
+
+        init_bal = float(payload["initial_balance_usd"]) if "initial_balance_usd" in payload else None
+        enabled = bool(payload["paper_enabled"]) if "paper_enabled" in payload else None
+        risk_pct = float(payload["risk_per_trade_pct"]) if "risk_per_trade_pct" in payload else None
+        reset = bool(payload.get("reset", False))
+
+        return await asyncio.to_thread(
+            lambda: MeridixPlatformStore().configure_paper_account(
+                user_id=user.id,
+                initial_balance_usd=init_bal,
+                paper_enabled=enabled,
+                risk_per_trade_pct=risk_pct,
+                reset=reset,
+            )
+        )
+
     @app.get("/api/v1/meridix/overview")
     async def get_meridix_overview(user: AuthUser = Depends(get_current_user)) -> dict[str, Any]:
         """Return authenticated user's MERIDIX overview (strips admin/IP fields for non-SUPER_ADMIN)."""
