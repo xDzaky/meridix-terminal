@@ -9,6 +9,6 @@
     "not_found_handling": "single-page-application"
   },
   "vars": {
-    "API_ORIGIN": "https://api.meridix.example.com"
+    "API_ORIGIN": "https://31-58-103-59.sslip.io"
   }
 }

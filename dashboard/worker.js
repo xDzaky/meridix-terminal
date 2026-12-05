@@ -2,7 +2,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/ws/")) {
-      const origin = (env.API_ORIGIN || "").replace(/\/+$/, "");
+      const origin = (env.API_ORIGIN || "https://31-58-103-59.sslip.io").replace(/\/+$/, "");
       if (!origin) {
         return new Response(JSON.stringify({ error: "API_ORIGIN not configured" }), {
           status: 503,
