@@ -32,11 +32,14 @@ class AuthUser:
 
 
 _ROLE_CACHE: dict[str, tuple[float, str, str]] = {}
+_TOKEN_VERIFY_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _ROLE_CACHE_TTL_SEC = 60.0
+_TOKEN_CACHE_TTL_SEC = 60.0
 
 
 def clear_role_cache() -> None:
     _ROLE_CACHE.clear()
+    _TOKEN_VERIFY_CACHE.clear()
 
 
 def _b64url_decode(segment: str) -> bytes:
@@ -58,16 +61,51 @@ def create_hs256_jwt(payload: dict[str, Any], secret: str) -> str:
     return f"{h_b64}.{p_b64}.{_b64url_encode(sig)}"
 
 
-def verify_supabase_jwt(token: str, secret: str | None = None) -> dict[str, Any]:
-    """Verify HS256 JWT signature, expiration, and subject claim."""
-    jwt_secret = (
-        secret
-        if secret is not None
-        else (os.getenv("SUPABASE_JWT_SECRET") or os.getenv("MERIDIX_JWT_SECRET") or "").strip()
-    )
-    if not jwt_secret:
-        raise HTTPException(status_code=401, detail="JWT authentication secret is not configured.")
+def _verify_via_supabase_auth_api(token: str) -> dict[str, Any]:
+    """Verify modern Supabase ES256/RS256 access tokens via GET /auth/v1/user with 60s cache."""
+    import urllib.error
+    import urllib.request
 
+    tok_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    now = time.monotonic()
+    cached = _TOKEN_VERIFY_CACHE.get(tok_hash)
+    if cached and cached[0] > now:
+        return cached[1]
+
+    sb_url = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+    sb_key = (os.getenv("SUPABASE_PUBLISHABLE_KEY") or os.getenv("SUPABASE_ANON_KEY") or "").strip()
+    if not sb_url or not sb_key:
+        raise HTTPException(status_code=401, detail="Supabase Auth verification not configured.")
+
+    req = urllib.request.Request(
+        f"{sb_url}/auth/v1/user",
+        headers={"Authorization": f"Bearer {token}", "apikey": sb_key},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=5.0) as resp:
+            user_obj = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise HTTPException(status_code=401, detail="Invalid or expired Supabase session.") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Unable to verify Supabase session.") from exc
+
+    sub = str(user_obj.get("id") or "").strip()
+    if not sub:
+        raise HTTPException(status_code=401, detail="Invalid Supabase user payload.")
+    claims = {
+        "sub": sub,
+        "email": str(user_obj.get("email") or ""),
+        "app_metadata": user_obj.get("app_metadata") or {},
+        "aud": "authenticated",
+    }
+    if len(_TOKEN_VERIFY_CACHE) >= 512:
+        _TOKEN_VERIFY_CACHE.clear()
+    _TOKEN_VERIFY_CACHE[tok_hash] = (now + _TOKEN_CACHE_TTL_SEC, claims)
+    return claims
+
+
+def verify_supabase_jwt(token: str, secret: str | None = None) -> dict[str, Any]:
+    """Verify Supabase JWT (ES256/RS256 via Supabase Auth API or HS256 local HMAC)."""
     parts = token.strip().split(".")
     if len(parts) != 3:
         raise HTTPException(status_code=401, detail="Malformed bearer token.")
@@ -79,8 +117,24 @@ def verify_supabase_jwt(token: str, secret: str | None = None) -> dict[str, Any]
     except Exception as exc:
         raise HTTPException(status_code=401, detail="Invalid bearer token encoding.") from exc
 
-    if header.get("alg") != "HS256":
+    alg = str(header.get("alg") or "")
+    if alg in {"ES256", "RS256"}:
+        now_ts = time.time()
+        exp_val = payload.get("exp")
+        if exp_val is not None and float(exp_val) < now_ts:
+            raise HTTPException(status_code=401, detail="JWT token has expired.")
+        return _verify_via_supabase_auth_api(token)
+
+    if alg != "HS256":
         raise HTTPException(status_code=401, detail="Unsupported JWT algorithm.")
+
+    jwt_secret = (
+        secret
+        if secret is not None
+        else (os.getenv("SUPABASE_JWT_SECRET") or os.getenv("MERIDIX_JWT_SECRET") or "").strip()
+    )
+    if not jwt_secret:
+        raise HTTPException(status_code=401, detail="JWT authentication secret is not configured.")
 
     signing_input = f"{parts[0]}.{parts[1]}".encode("ascii")
     expected_sig = hmac.new(jwt_secret.encode("utf-8"), signing_input, hashlib.sha256).digest()
