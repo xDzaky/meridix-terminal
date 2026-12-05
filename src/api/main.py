@@ -1218,7 +1218,8 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
             "user_main_address": addr,
             "account_value_usd": round(account_val, 2),
             "withdrawable_usd": round(withdrawable, 2),
-            "deposit_required": account_val < 10.0,
+            "min_balance_usd": 25.0,
+            "deposit_required": account_val < 25.0,
             "deposit_url": "https://app.hyperliquid.xyz" if net == "HYPERLIQUID_MAINNET" else "https://app.hyperliquid-testnet.xyz",
         }
 

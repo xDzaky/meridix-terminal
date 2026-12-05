@@ -5,6 +5,7 @@
 
 export interface Eip1193Provider {
   request(args: { method: string; params?: unknown[] }): Promise<unknown>;
+  on?: (event: string, listener: (...args: unknown[]) => void) => void;
 }
 
 export interface DiscoveredWallet {
@@ -122,7 +123,17 @@ export async function ensureWalletChain(provider: Eip1193Provider, signatureChai
   }
 }
 
-export async function requestWalletAccount(provider: Eip1193Provider): Promise<string> {
+export async function requestWalletAccount(provider: Eip1193Provider, forceAccountPicker = false): Promise<string> {
+  if (forceAccountPicker) {
+    try {
+      await provider.request({
+        method: "wallet_requestPermissions",
+        params: [{ eth_accounts: {} }],
+      });
+    } catch {
+      // Fall back to eth_requestAccounts if wallet doesn't support wallet_requestPermissions
+    }
+  }
   const accounts = (await provider.request({ method: "eth_requestAccounts" })) as string[];
   if (!Array.isArray(accounts) || !accounts[0] || !accounts[0].startsWith("0x")) {
     throw new Error("No EVM (0x...) account selected. Phantom users: switch to Ethereum address.");

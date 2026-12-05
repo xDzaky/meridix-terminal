@@ -79,7 +79,10 @@
           <div class="field-group">
             <span class="wizard-label">Step A — Connect Wallet (EIP-6963)</span>
             <div id="ob-wallet-list" class="wallet-provider-grid" role="group" aria-label="Detected EVM Wallets"></div>
-            <div id="ob-wallet-badge" class="pill pill-live tabular" style="margin-top: 8px;" hidden></div>
+            <div class="status-pills" style="margin-top: 8px;">
+              <div id="ob-wallet-badge" class="pill pill-live tabular" hidden></div>
+              <button type="button" id="ob-switch-wallet-btn" class="btn-action btn-compact" hidden>Switch Account</button>
+            </div>
             <p class="wallet-hint">
               MetaMask, Rabby, Phantom (EVM), Coinbase, OKX &amp; Trust Wallet. Phantom users: pick your Ethereum (<code>0x...</code>) address.
             </p>

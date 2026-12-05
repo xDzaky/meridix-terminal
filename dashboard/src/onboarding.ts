@@ -21,6 +21,7 @@ import type { DiscoveredWallet } from "./wallet_connector.ts";
   const formIn = document.getElementById("ob-signin-form") as HTMLFormElement | null;
   const walletListEl = document.getElementById("ob-wallet-list");
   const walletBadgeEl = document.getElementById("ob-wallet-badge");
+  const switchWalletBtn = document.getElementById("ob-switch-wallet-btn");
   const pwInput = document.getElementById("ob-password-signup") as HTMLInputElement | null;
   const pwConfirm = document.getElementById("ob-password-confirm") as HTMLInputElement | null;
   const pwFill = document.getElementById("ob-pw-fill");
@@ -82,6 +83,31 @@ import type { DiscoveredWallet } from "./wallet_connector.ts";
   let selectedWallet: DiscoveredWallet | null = null;
   let connectedAddress = "";
 
+  const setConnectedWalletUI = (addr: string, walletName: string): void => {
+    connectedAddress = addr;
+    if (walletBadgeEl) {
+      walletBadgeEl.hidden = false;
+      walletBadgeEl.textContent = `✓ ${addr.slice(0, 6)}...${addr.slice(-4)} Connected (${walletName})`;
+    }
+    if (switchWalletBtn) switchWalletBtn.hidden = false;
+  };
+
+  if (switchWalletBtn) {
+    switchWalletBtn.addEventListener("click", () => {
+      void (async () => {
+        if (!selectedWallet) return;
+        try {
+          if (statusUp) statusUp.textContent = `Opening ${selectedWallet.name} account picker...`;
+          const addr = await requestWalletAccount(selectedWallet.provider, true);
+          setConnectedWalletUI(addr, selectedWallet.name);
+          if (statusUp) statusUp.textContent = "Account switched! Complete your email & password below.";
+        } catch (err: unknown) {
+          if (statusUp) statusUp.textContent = String(err instanceof Error ? err.message : err);
+        }
+      })();
+    });
+  }
+
   const renderWallets = (wallets: DiscoveredWallet[]): void => {
     if (!walletListEl) return;
     walletListEl.innerHTML = "";
@@ -110,15 +136,20 @@ import type { DiscoveredWallet } from "./wallet_connector.ts";
       btn.addEventListener("click", () => {
         void (async () => {
           try {
+            const alreadySelected = selectedWallet?.id === w.id && Boolean(connectedAddress);
             selectedWallet = w;
             renderWallets(wallets);
             if (statusUp) statusUp.textContent = `Connecting ${w.name}...`;
-            connectedAddress = await requestWalletAccount(w.provider);
-            if (walletBadgeEl) {
-              walletBadgeEl.hidden = false;
-              walletBadgeEl.textContent = `✓ ${connectedAddress.slice(0, 6)}...${connectedAddress.slice(-4)} Connected (${w.name})`;
+            const addr = await requestWalletAccount(w.provider, alreadySelected);
+            setConnectedWalletUI(addr, w.name);
+            if (w.provider.on) {
+              w.provider.on("accountsChanged", (accs: unknown) => {
+                if (Array.isArray(accs) && typeof accs[0] === "string" && accs[0].startsWith("0x")) {
+                  setConnectedWalletUI(accs[0], w.name);
+                }
+              });
             }
-            if (statusUp) statusUp.textContent = "Wallet connected! Complete your email & password below.";
+            if (statusUp) statusUp.textContent = "Wallet connected! Click Switch Account if you want a different MetaMask account.";
           } catch (err: unknown) {
             if (statusUp) statusUp.textContent = String(err instanceof Error ? err.message : err);
           }
