@@ -988,7 +988,7 @@ async function fetchRealHistoricalBars(): Promise<void> {
       timeframe: state.timeframe,
       limit: isLongHistory ? "8760" : "1000",
     });
-    const res = await fetch(`${apiBase()}/api/v1/chart/history?${q.toString()}`, { headers: authHeaders() });
+    const res = await apiFetch(`/api/v1/chart/history?${q.toString()}`);
     if (!res.ok) return;
     const data = (await res.json()) as {
       locked?: boolean;
@@ -2420,7 +2420,7 @@ document.addEventListener("DOMContentLoaded", () => {
     await Promise.all(
       (["XAU/USD", "BTC/USDT"] as const).map(async (sym) => {
         try {
-          const r = await fetch(`${apiBase()}/api/v1/chart/history?asset=${encodeURIComponent(sym)}&timeframe=1H&limit=50`, { headers: authHeaders() });
+          const r = await apiFetch(`/api/v1/chart/history?asset=${encodeURIComponent(sym)}&timeframe=1H&limit=50`);
           if (!r.ok) return;
           const d = (await r.json()) as { latest_price?: number; bars?: Array<{ close: number }> };
           if (Array.isArray(d.bars) && d.bars.length > 0) {

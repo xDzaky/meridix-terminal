@@ -37,6 +37,7 @@ async def run_worker_loop(interval_seconds: int = 60, max_cycles: int | None = N
                         signals[sym] = latest
 
             from src.meridix.platform_store import MeridixPlatformStore
+            from src.quant.chart_annotations import generate_causal_chart_annotations
 
             p_store = MeridixPlatformStore()
             for asset, sig in signals.items():
@@ -49,13 +50,49 @@ async def run_worker_loop(interval_seconds: int = 60, max_cycles: int | None = N
                 )
                 ref_px = float(sig.risk_plan.entry_price) if (sig.risk_plan and sig.risk_plan.entry_price > 0) else 0.0
                 if not sig.blackout_active and ref_px > 0:
+                    eff_dir = sig.direction.value
+                    eff_sl = sig.risk_plan.stop_loss if sig.risk_plan else None
+                    eff_tp1 = sig.risk_plan.take_profit_1 if sig.risk_plan else None
+                    eff_tp2 = sig.risk_plan.take_profit_2 if sig.risk_plan else None
+
+                    # Sync with 1H SMC/ICT Auto-Draw LIVE setup when aligned with HTF Bias
+                    if "BUY" not in eff_dir.upper() and "SELL" not in eff_dir.upper():
+                        try:
+                            bars_1h = await service.store.get_bars(asset, "1H", limit=240)
+                            if len(bars_1h) >= 35:
+                                times_u = [int(b.timestamp_utc.timestamp()) for b in bars_1h]
+                                ann = generate_causal_chart_annotations(
+                                    times_u,
+                                    [float(b.open) for b in bars_1h],
+                                    [float(b.high) for b in bars_1h],
+                                    [float(b.low) for b in bars_1h],
+                                    [float(b.close) for b in bars_1h],
+                                    [float(b.volume) for b in bars_1h],
+                                )
+                                live_setups = [p for p in ann.get("positions", []) if p.get("status") == "LIVE"]
+                                if live_setups:
+                                    latest_live = live_setups[-1]
+                                    l_side = str(latest_live.get("side") or "").upper()
+                                    if l_side == "SHORT" and sig.htf_bias <= -0.25:
+                                        eff_dir = "SELL"
+                                        eff_sl = float(latest_live["sl"])
+                                        eff_tp2 = float(latest_live["tp"])
+                                        eff_tp1 = round(ref_px - 0.5 * abs(ref_px - eff_tp2), 2)
+                                    elif l_side == "LONG" and sig.htf_bias >= 0.25:
+                                        eff_dir = "BUY"
+                                        eff_sl = float(latest_live["sl"])
+                                        eff_tp2 = float(latest_live["tp"])
+                                        eff_tp1 = round(ref_px + 0.5 * abs(eff_tp2 - ref_px), 2)
+                        except Exception:
+                            pass
+
                     paper_events = p_store.process_paper_signal_and_prices(
                         asset=asset.value,
                         live_price=ref_px,
-                        direction=sig.direction.value,
-                        stop_loss=sig.risk_plan.stop_loss if sig.risk_plan else None,
-                        tp1=sig.risk_plan.take_profit_1 if sig.risk_plan else None,
-                        tp2=sig.risk_plan.take_profit_2 if sig.risk_plan else None,
+                        direction=eff_dir,
+                        stop_loss=eff_sl,
+                        tp1=eff_tp1,
+                        tp2=eff_tp2,
                     )
                     for ev in paper_events:
                         logger.info("Paper Simulator: %s", ev)

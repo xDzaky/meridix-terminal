@@ -200,12 +200,15 @@ async def get_current_user(authorization: str | None = Header(default=None)) -> 
 
 
 async def get_optional_user(authorization: str | None = Header(default=None)) -> AuthUser | None:
-    """Optional auth dependency for public Paper Demo read-only routes."""
+    """Optional auth dependency for public Paper Demo read-only routes (never 401 on expired tokens)."""
     if not authorization or not authorization.lower().startswith("bearer "):
         if _is_dev_bypass_enabled():
             return AuthUser(id="owner-super-admin", email="owner@meridix.io", role="SUPER_ADMIN")
         return None
-    return await get_current_user(authorization=authorization)
+    try:
+        return await get_current_user(authorization=authorization)
+    except HTTPException:
+        return None
 
 
 async def require_super_admin(user: AuthUser = Depends(get_current_user)) -> AuthUser:
