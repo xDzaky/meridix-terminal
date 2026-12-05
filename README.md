@@ -1,6 +1,14 @@
 # MERIDIX — Non-Custodial 24/7 Quantitative Trading & Signal Platform (`BTC` & `XAU/PAXG`)
 
-Platform kuantitatif *real-time* dan eksekusi *non-custodial* lintas aset untuk **Bitcoin (`BTC/USDT` / `BTC-PERP`)** dan **Spot Gold (`XAU/USD` / `PAXG-PERP`)** berbasis **V21 Dual-Mode Adaptive Compounding**, **6-Factor Multi-Confluence + SMC/ICT Auto-Draw**, **Hyperliquid Perpetuals 5 Safety Guards**, **Hybrid Billing Gate (Subscription + 0.05% On-Chain Builder Fee)**, **Supabase PostgreSQL 17 + RLS**, serta **TradingView Dark Mint Terminal (`#13151B` + `#10E598`)**.
+Platform kuantitatif *real-time* dan eksekusi *non-custodial* lintas aset untuk **Bitcoin (`BTC/USDT` / `BTC-PERP`)** dan **Spot Gold (`XAU/USD` / `PAXG-PERP`)** berbasis **V22 Multi-Repo Cycle-Alpha** (`+4,924%` FY 2026 · `86.32%` Blind OOS Win/BEP · PF `4.84`), **6-Factor Multi-Confluence + SMC/ICT Auto-Draw**, **5 Hyperliquid Perps Safety Guards**, **Hybrid Billing Gate (Subscription + 0.05% On-Chain Builder Fee)**, **Supabase PostgreSQL 17 + RLS**, serta **Neon Obsidian Landing Page (`/`) + TradingView Dashboard (`/app`)**.
+
+> ### 🤖 Arahan Wajib untuk AI Agent (Baca Ini Terlebih Dahulu!)
+> Jika kamu adalah AI Agent yang membuka repository ini di sesi/chat baru (termasuk jika akses ke commit diff GitHub terbatas), **cukup baca dokumen di repo ini sesuai urutan berikut** untuk memahami 100% arsitektur, rumus, endpoint, dan aturan keamanan proyek:
+> 1. **[docs/SYSTEM_OVERVIEW_FOR_AI_AGENTS.md](docs/SYSTEM_OVERVIEW_FOR_AI_AGENTS.md)** — **Master System Snapshot** (arsitektur lengkap, routing `/` & `/app/*`, V22 Cycle-Alpha, 5 Hyperliquid Guards, semua endpoint API, peta folder, dan perintah test/verifikasi).
+> 2. **[AGENT_HANDOFF_2027.md](AGENT_HANDOFF_2027.md)** — Playbook operasional 24/7 & disiplin eksekusi real money.
+> 3. **[reports/backtest_v22_cycle_alpha_vs_v21.md](reports/backtest_v22_cycle_alpha_vs_v21.md)** — Bukti hasil backtest terverifikasi **V22 Multi-Repo Cycle-Alpha vs V21 Dual-Mode**.
+> 4. **[docs/meridix-complete-local-to-production-blueprint.md](docs/meridix-complete-local-to-production-blueprint.md)** — Blueprint Local Testnet → Pakaicloud Production.
+> 5. **[docs/meridix-landing-integration-and-dashboard-redesign-prd.md](docs/meridix-landing-integration-and-dashboard-redesign-prd.md)** — Spesifikasi Landing Page (`/`) + Neon Obsidian Dashboard (`/app/*`) + RBAC IP Shield.
 
 ---
 
@@ -8,10 +16,12 @@ Platform kuantitatif *real-time* dan eksekusi *non-custodial* lintas aset untuk 
 
 | Dokumen | Isi & Cakupan |
 | :--- | :--- |
-| **[AGENT_HANDOFF_2027.md](AGENT_HANDOFF_2027.md)** | **Master AI Agent Handoff & Playbook Eksekusi 24/7 (V21 Dual-Mode 2027, aturan Auto-BEP, SL Self-Learning, dan operasional otonom).** |
-| **[docs/meridix-complete-local-to-production-blueprint.md](docs/meridix-complete-local-to-production-blueprint.md)** | **Blueprint lengkap Local Testnet → Pakaicloud Production (Hybrid Billing, RBAC, 5 Hyperliquid Perps Guards, Reconciler, Supabase RLS).** |
-| **[docs/meridix-final-platform-architecture-prd.md](docs/meridix-final-platform-architecture-prd.md)** | **Arsitektur platform multi-user non-custodial MERIDIX (`ApproveAgent` + `ApproveBuilderFee`).** |
-| **[reports/backtest_v21_dual_mode_2027_5jt.md](reports/backtest_v21_dual_mode_2027_5jt.md)** | **Laporan hasil backtest terverifikasi V21 Dual-Mode Jan–Des 2026 (Modal Rp5jt → Rp186,61jt, 84.21% Win/BEP, PF 3.29).** |
+| **[docs/SYSTEM_OVERVIEW_FOR_AI_AGENTS.md](docs/SYSTEM_OVERVIEW_FOR_AI_AGENTS.md)** | **Referensi utama mandiri untuk AI Agent & Developer (cukup baca file ini untuk paham seluruh sistem MERIDIX tanpa perlu baca commit diff).** |
+| **[reports/backtest_v22_cycle_alpha_vs_v21.md](reports/backtest_v22_cycle_alpha_vs_v21.md)** | **Laporan ablasi V22 Multi-Repo Cycle-Alpha vs V21 Dual-Mode (Rp5jt → Rp251,22jt, 84.91% FY / 86.32% OOS Win/BEP, PF 4.13 / 4.84, Sharpe 2.74).** |
+| **[AGENT_HANDOFF_2027.md](AGENT_HANDOFF_2027.md)** | Master AI Agent Handoff & Playbook Eksekusi 24/7 (Dual-Mode, Auto-BEP, SL Self-Learning). |
+| **[docs/meridix-complete-local-to-production-blueprint.md](docs/meridix-complete-local-to-production-blueprint.md)** | Blueprint lengkap Local Testnet → Pakaicloud Production (Hybrid Billing, RBAC, 5 Hyperliquid Perps Guards, Reconciler, Supabase RLS). |
+| **[docs/meridix-landing-integration-and-dashboard-redesign-prd.md](docs/meridix-landing-integration-and-dashboard-redesign-prd.md)** | Integrasi Landing Page (`/`), routing `/app/*`, Neon Obsidian UI (`#050507` + `#00E599`), dan RBAC IP Shield. |
+| **[docs/meridix-final-platform-architecture-prd.md](docs/meridix-final-platform-architecture-prd.md)** | Arsitektur platform multi-user non-custodial MERIDIX (`ApproveAgent` + `ApproveBuilderFee`). |
 | **[docs/USER_GUIDE_AND_ROADMAP.md](docs/USER_GUIDE_AND_ROADMAP.md)** | Panduan alur user (UI / AFK / Docker), peta fitur, sumber referensi open-source, dan SOP kalibrasi. |
 | **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** | Arsitektur 6-Layer *event-driven*, alur data *hot/warm/cold path*, skema TimescaleDB & Redis Streams, strategi *fallback* & anti-overwrite `429`, serta isolasi keamanan. |
 | **[docs/QUANT_METHODOLOGY.md](docs/QUANT_METHODOLOGY.md)** | Seluruh rumus matematika faktor (HTF EMA, SuperTrend, RSI/MACD/Divergence, TTM Squeeze, VWAP/VP, CVD/OI/Funding, FRED Net Liquidity, CFTC COT, ETF/MVRV, FinBERT Decay, Kronos), bobot komposit, *Hard Gates*, ATR Sizing, dan HRP/CVaR. |
