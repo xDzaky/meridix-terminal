@@ -47,10 +47,11 @@ async def run_worker_loop(interval_seconds: int = 60, max_cycles: int | None = N
                     sig.composite_score,
                     sig.blackout_active,
                 )
-                if not sig.blackout_active and sig.reference_price > 0:
+                ref_px = float(sig.risk_plan.entry_price) if (sig.risk_plan and sig.risk_plan.entry_price > 0) else 0.0
+                if not sig.blackout_active and ref_px > 0:
                     paper_events = p_store.process_paper_signal_and_prices(
                         asset=asset.value,
-                        live_price=float(sig.reference_price),
+                        live_price=ref_px,
                         direction=sig.direction.value,
                         stop_loss=sig.risk_plan.stop_loss if sig.risk_plan else None,
                         tp1=sig.risk_plan.take_profit_1 if sig.risk_plan else None,

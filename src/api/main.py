@@ -847,8 +847,8 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
         live_prices: dict[str, float] = {}
         for sym in (AssetSymbol.XAUUSD, AssetSymbol.BTCUSDT):
             sig = await engine.store.get_latest_signal(sym)
-            if sig is not None and sig.reference_price > 0:
-                live_prices[sym.value] = float(sig.reference_price)
+            if sig is not None and sig.risk_plan is not None and sig.risk_plan.entry_price > 0:
+                live_prices[sym.value] = float(sig.risk_plan.entry_price)
 
         return await asyncio.to_thread(
             lambda: MeridixPlatformStore().get_paper_portfolio_summary(
