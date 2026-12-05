@@ -9,7 +9,9 @@ Supports:
 
 from __future__ import annotations
 
+import calendar
 import json
+import os
 import secrets
 import sqlite3
 import uuid
@@ -108,14 +110,30 @@ CREATE TABLE IF NOT EXISTS platform_controls (
     value_json TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS admin_audit_logs (
+    id TEXT PRIMARY KEY,
+    admin_uid TEXT NOT NULL,
+    action TEXT NOT NULL,
+    reason TEXT,
+    ip_address TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS webhook_events (
+    event_id TEXT PRIMARY KEY,
+    provider TEXT NOT NULL,
+    processed_at TEXT NOT NULL
+);
 """
 
 
 class MeridixPlatformStore:
     """SQLite WAL store mirroring MERIDIX Supabase PostgreSQL + RLS tables."""
 
-    def __init__(self, db_path: Path | str = DEFAULT_MERIDIX_DB) -> None:
-        self.db_path = Path(db_path)
+    def __init__(self, db_path: Path | str | None = None) -> None:
+        resolved = db_path if db_path is not None else os.getenv("MERIDIX_DB_PATH", str(DEFAULT_MERIDIX_DB))
+        self.db_path = Path(resolved)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_schema()
 
@@ -560,6 +578,178 @@ class MeridixPlatformStore:
                 tx_hash_or_invoice=cloid or pid,
             )
         return {"id": pid, "user_id": user_id, "asset": asset, "hl_symbol": sym, "cloid": cloid, "side": side, "state": state}
+
+    def claim_webhook_event(self, *, event_id: str, provider: str) -> bool:
+        """Atomically claim a webhook event_id; returns False if already processed (idempotent)."""
+        now = datetime.now(UTC).isoformat()
+        with self._connect() as conn:
+            cur = conn.execute(
+                "INSERT OR IGNORE INTO webhook_events (event_id, provider, processed_at) VALUES (?, ?, ?)",
+                (event_id, provider, now),
+            )
+            return cur.rowcount > 0
+
+    def expire_user_subscription(self, *, user_id: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE subscriptions SET status = 'EXPIRED' WHERE user_id = ? AND status = 'ACTIVE'",
+                (user_id,),
+            )
+
+    def log_admin_action(
+        self,
+        *,
+        admin_uid: str,
+        action: str,
+        reason: str = "",
+        ip_address: str = "",
+    ) -> None:
+        now = datetime.now(UTC).isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO admin_audit_logs (id, admin_uid, action, reason, ip_address, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (str(uuid.uuid4()), admin_uid, action, reason, ip_address, now),
+            )
+
+    def get_user_monthly_pnl_calendar(
+        self,
+        *,
+        user_id: str,
+        year: int,
+        month: int,
+        network: str = "testnet",
+    ) -> dict[str, Any]:
+        """Aggregate real CLOSED positions from user_positions for user_id in given UTC year/month."""
+        _, num_days = calendar.monthrange(year, month)
+        first_wd = datetime(year, month, 1).weekday()
+        ym_prefix = f"{year:04d}-{month:02d}-"
+
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT closed_at, realized_pnl_usd, accumulated_funding_usd, builder_fee_paid_usd
+                FROM user_positions
+                WHERE user_id = ?
+                  AND state = 'CLOSED'
+                  AND closed_at IS NOT NULL
+                  AND substr(closed_at, 1, 8) = ?
+                """,
+                (user_id, ym_prefix),
+            ).fetchall()
+
+        by_day: dict[int, dict[str, Any]] = {}
+        for r in rows:
+            closed_str = str(r["closed_at"])
+            try:
+                day_num = int(closed_str[8:10])
+            except (ValueError, IndexError):
+                continue
+            net_usd = (
+                float(r["realized_pnl_usd"] or 0.0)
+                - float(r["accumulated_funding_usd"] or 0.0)
+                - float(r["builder_fee_paid_usd"] or 0.0)
+            )
+            bucket = by_day.setdefault(day_num, {"net_pnl_usd": 0.0, "trades": 0, "wins": 0, "losses": 0})
+            bucket["net_pnl_usd"] += net_usd
+            bucket["trades"] += 1
+            if net_usd >= 0:
+                bucket["wins"] += 1
+            else:
+                bucket["losses"] += 1
+
+        days_out: list[dict[str, Any]] = []
+        total_pnl_usd = 0.0
+        win_days = 0
+        loss_days = 0
+        win_sum = 0.0
+        loss_sum = 0.0
+        best_day: int | None = None
+        best_val = 0.0
+        cur_streak = 0
+        best_streak = 0
+        idr_fx = 16_000.0
+
+        for d in range(1, num_days + 1):
+            b = by_day.get(d)
+            net_u = round(b["net_pnl_usd"], 4) if b else 0.0
+            tr_ct = b["trades"] if b else 0
+            total_pnl_usd += net_u
+            if tr_ct > 0:
+                if net_u >= 0:
+                    win_days += 1
+                    win_sum += net_u
+                    cur_streak += 1
+                    best_streak = max(best_streak, cur_streak)
+                    if best_day is None or net_u > best_val:
+                        best_day = d
+                        best_val = net_u
+                else:
+                    loss_days += 1
+                    loss_sum += abs(net_u)
+                    cur_streak = 0
+            days_out.append(
+                {
+                    "day": d,
+                    "net_pnl_usd": net_u,
+                    "pnl_idr": round(net_u * idr_fx, 0),
+                    "trades": tr_ct,
+                    "wins": b["wins"] if b else 0,
+                    "losses": b["losses"] if b else 0,
+                }
+            )
+
+        return {
+            "source": "live_user_positions",
+            "network": network,
+            "year": year,
+            "month": month,
+            "month_name": datetime(year, month, 1).strftime("%b %Y"),
+            "first_weekday": first_wd,
+            "total_pnl_usd": round(total_pnl_usd, 4),
+            "net_pnl_idr": round(total_pnl_usd * idr_fx, 0),
+            "win_days": win_days,
+            "loss_days": loss_days,
+            "win_sum_usd": round(win_sum, 4),
+            "loss_sum_usd": round(loss_sum, 4),
+            "win_sum_idr": round(win_sum * idr_fx, 0),
+            "loss_sum_idr": round(loss_sum * idr_fx, 0),
+            "best_day": best_day,
+            "current_streak": cur_streak,
+            "best_streak": best_streak,
+            "days": days_out,
+        }
+
+    def get_public_track_record(self, *, days: int = 30) -> dict[str, Any]:
+        """Anonymous aggregate forward-test track record (zero strategy IP or PII leak)."""
+        cutoff = (datetime.now(UTC) - timedelta(days=days)).isoformat()
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT realized_pnl_usd, accumulated_funding_usd, builder_fee_paid_usd
+                FROM user_positions
+                WHERE state = 'CLOSED' AND closed_at IS NOT NULL AND closed_at >= ?
+                """,
+                (cutoff,),
+            ).fetchall()
+        total = len(rows)
+        nets = [
+            float(r["realized_pnl_usd"] or 0.0)
+            - float(r["accumulated_funding_usd"] or 0.0)
+            - float(r["builder_fee_paid_usd"] or 0.0)
+            for r in rows
+        ]
+        wins = sum(1 for x in nets if x >= 0)
+        gross_win = sum(x for x in nets if x > 0)
+        gross_loss = abs(sum(x for x in nets if x < 0))
+        pf = round(gross_win / gross_loss, 2) if gross_loss > 0 else (round(gross_win, 2) if gross_win > 0 else 0.0)
+        return {
+            "window_days": days,
+            "total_closed_trades": total,
+            "win_rate_pct": round((wins / total) * 100.0, 2) if total > 0 else 0.0,
+            "net_pnl_usd": round(sum(nets), 2),
+            "profit_factor": pf,
+            "mode": os.getenv("EXECUTION_MODE", "TESTNET"),
+        }
 
     def get_platform_overview(self, user_id: str = "owner-super-admin") -> dict[str, Any]:
         with self._connect() as conn:

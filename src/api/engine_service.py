@@ -289,11 +289,15 @@ class SignalIntelligenceService:
             bars_4h = await self.store.get_bars(asset, "4H", limit=220)
             bars_exec = await self.store.get_bars(asset, timeframe, limit=260)
             if not bars_exec:
-                # Graceful fallback for intraday timeframes (1m/5m/30m) not yet stored in SQLite
                 for fb_tf in ("15m", "1H", "4H"):
                     bars_exec = await self.store.get_bars(asset, fb_tf, limit=260)
                     if bars_exec:
                         break
+            if not bars_exec:
+                await self.bootstrap_market_data(now_utc=ref)
+                bars_exec = await self.store.get_bars(asset, timeframe, limit=260) or await self.store.get_bars(
+                    asset, "1H", limit=260
+                )
             if self.completed_bar_only and bars_exec:
                 tf_len = timedelta(seconds=TIMEFRAME_SECONDS.get(timeframe, 3600))
                 if bars_exec[-1].timestamp_utc + tf_len > ref:
@@ -398,7 +402,7 @@ class SignalIntelligenceService:
                 now_utc=ref,
             )
 
-            draft_signals[asset] = (sig, bars_exec, bars_exec[-1].close, h1_diag.atr_14)
+            draft_signals[asset] = (sig, bars_exec, bars_exec[-1].close if bars_exec else 0.0, h1_diag.atr_14)
 
         dir_xau = draft_signals[AssetSymbol.XAUUSD][0].direction
         dir_btc = draft_signals[AssetSymbol.BTCUSDT][0].direction

@@ -46,6 +46,10 @@ const landingSrc = join(srcDir, "landing.html");
 if (existsSync(landingSrc)) {
   copyFileSync(landingSrc, join(distDir, "landing.html"));
 }
+const workerSrc = join(root, "worker.js");
+if (existsSync(workerSrc)) {
+  copyFileSync(workerSrc, join(distDir, "_worker.js"));
+}
 for (const imgName of ["hero-bg.jpg", "meridian-globe.jpg"]) {
   const imgSrc = join(srcDir, "assets", imgName);
   if (existsSync(imgSrc)) {

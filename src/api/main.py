@@ -7,17 +7,21 @@ news feed, backtest tearsheet, and static dashboard serving.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from src.api.auth import AuthUser, get_current_user, require_super_admin
+from src.api.billing_webhooks import router as billing_webhooks_router
 from src.api.engine_service import SignalIntelligenceService
 from src.backtest.multiyear_engine import MultiYearBacktestEngine
 from src.core.config import PROJECT_ROOT, get_settings
@@ -90,13 +94,21 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
     )
     app.state.engine = engine
 
+    env_cors = os.getenv("CORS_ALLOWED_ORIGINS", "").strip()
+    cors_origins = (
+        [o.strip() for o in env_cors.split(",") if o.strip() and "*" not in o]
+        if env_cors
+        else list(settings.cors_origin_list)
+    )
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.cors_origin_list,
+        allow_origins=cors_origins,
+        allow_origin_regex=r"^https://([a-z0-9-]+\.)?pages\.dev$",
         allow_credentials=True,
         allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["*"],
     )
+    app.include_router(billing_webhooks_router)
 
     @app.middleware("http")
     async def security_headers_middleware(request: Request, call_next: Any) -> Any:
@@ -558,79 +570,33 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
 
         return await asyncio.to_thread(_load)
 
-    _pnl_cal_cache: dict[str, Any] = {}
+    @app.get("/api/v1/public/track-record")
+    async def get_public_track_record(days: int = Query(default=30, ge=1, le=365)) -> dict[str, Any]:
+        """Public anonymous aggregate forward-test track record (zero strategy IP or PII leak)."""
+        from src.meridix.platform_store import MeridixPlatformStore
+
+        return await asyncio.to_thread(lambda: MeridixPlatformStore().get_public_track_record(days=days))
+
+    @app.get("/api/v1/meridix/me")
+    async def get_meridix_me(user: AuthUser = Depends(get_current_user)) -> dict[str, Any]:
+        """Return authenticated user profile & RBAC role for frontend gating."""
+        return {"user_id": user.id, "email": user.email, "role": user.role}
 
     @app.get("/api/v1/meridix/pnl-calendar")
     async def get_meridix_pnl_calendar(
         year: int = Query(default=2026, ge=2020, le=2030),
-        month: int = Query(default=11, ge=1, le=12),
+        month: int = Query(default=12, ge=1, le=12),
+        network: Literal["testnet", "mainnet", "paper"] = Query(default="testnet"),
+        user: AuthUser = Depends(get_current_user),
     ) -> dict[str, Any]:
-        """Return AXIOM-style daily PnL calendar for the requested month from V21 Dual-Mode real data."""
-        import calendar as pycal
-        from collections import defaultdict
+        """Return AXIOM-style daily PnL calendar from real CLOSED user_positions for the authenticated user."""
+        from src.meridix.platform_store import MeridixPlatformStore
 
-        from src.portfolio.v21_dual_mode_2027 import run_v21_dual_mode
-
-        def _build() -> dict[str, Any]:
-            if "rep" not in _pnl_cal_cache:
-                _pnl_cal_cache["rep"] = run_v21_dual_mode(
-                    start_date="2026-01-01", end_date="2026-12-03", initial_idr=5_000_000.0
-                )
-            rep = _pnl_cal_cache["rep"]
-            daily_pnl: dict[int, float] = defaultdict(float)
-            daily_trades: dict[int, int] = defaultdict(int)
-            for t in rep["trades"]:
-                if t.closed_at_utc.year == year and t.closed_at_utc.month == month:
-                    d = t.closed_at_utc.day
-                    daily_pnl[d] += float(t.pnl_idr)
-                    daily_trades[d] += 1
-
-            first_wd, num_days = pycal.monthrange(year, month)
-            days: list[dict[str, Any]] = []
-            pos_days = 0
-            neg_days = 0
-            pos_sum = 0.0
-            neg_sum = 0.0
-            cur_streak = 0
-            best_streak = 0
-            best_day = 0
-            best_val = 0.0
-
-            for d in range(1, num_days + 1):
-                val = round(daily_pnl.get(d, 0.0), 0)
-                cnt = daily_trades.get(d, 0)
-                if val > 0:
-                    pos_days += 1
-                    pos_sum += val
-                    cur_streak += 1
-                    best_streak = max(best_streak, cur_streak)
-                    if val > best_val:
-                        best_val = val
-                        best_day = d
-                elif val < 0:
-                    neg_days += 1
-                    neg_sum += val
-                    cur_streak = 0
-                days.append({"day": d, "pnl_idr": val, "trades": cnt})
-
-            return {
-                "year": year,
-                "month": month,
-                "month_name": pycal.month_name[month],
-                "first_weekday": first_wd,  # 0=Mon..6=Sun
-                "num_days": num_days,
-                "net_pnl_idr": round(pos_sum + neg_sum, 0),
-                "pos_days": pos_days,
-                "pos_sum_idr": round(pos_sum, 0),
-                "neg_days": neg_days,
-                "neg_sum_idr": round(neg_sum, 0),
-                "best_day": best_day,
-                "current_streak": cur_streak,
-                "best_streak": best_streak,
-                "days": days,
-            }
-
-        return await asyncio.to_thread(_build)
+        return await asyncio.to_thread(
+            lambda: MeridixPlatformStore().get_user_monthly_pnl_calendar(
+                user_id=user.id, year=year, month=month, network=network
+            )
+        )
 
     @app.get("/api/v1/meridix/supabase/status")
     async def get_meridix_supabase_status() -> dict[str, Any]:
@@ -640,38 +606,70 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
         return get_supabase_client().get_status()
 
     @app.get("/api/v1/meridix/overview")
-    async def get_meridix_overview(user_id: str = Query(default="owner-super-admin")) -> dict[str, Any]:
-        """Return MERIDIX platform overview, wallet/bot status, builder fee, and recent executions."""
+    async def get_meridix_overview(user: AuthUser = Depends(get_current_user)) -> dict[str, Any]:
+        """Return authenticated user's MERIDIX overview (strips admin/IP fields for non-SUPER_ADMIN)."""
         from src.analytics.knowledge_archive import KnowledgeArchive
         from src.meridix.platform_store import MeridixPlatformStore
 
         def _load() -> dict[str, Any]:
-            ov = MeridixPlatformStore().get_platform_overview(user_id=user_id)
-            arch = KnowledgeArchive().get_summary(limit=8)
-            ov["recent_lessons"] = arch.get("recent_lessons", [])
-            ov["recent_analyses"] = arch.get("recent_analyses", [])
+            ov = MeridixPlatformStore().get_platform_overview(user_id=user.id)
+            if user.role == "SUPER_ADMIN":
+                arch = KnowledgeArchive().get_summary(limit=8)
+                ov["recent_lessons"] = arch.get("recent_lessons", [])
+                ov["recent_analyses"] = arch.get("recent_analyses", [])
+            else:
+                # Strict RBAC IP & Admin Data Shield (FIX-01 / FIX-04)
+                ov.pop("revenue", None)
+                ov.pop("stats", None)
+                ov.pop("playbooks", None)
+                ov.pop("weights", None)
+                ov.pop("builder_revenue", None)
+                ov["recent_lessons"] = []
+                ov["recent_analyses"] = []
+                if isinstance(ov.get("bot_config"), dict):
+                    ov["bot_config"]["strategy_mode"] = "Meridix Balanced 24/7"
             return ov
 
         return await asyncio.to_thread(_load)
 
     @app.post("/api/v1/meridix/wallet/connect")
-    async def connect_meridix_wallet(payload: dict[str, Any]) -> dict[str, Any]:
-        """3-Step Non-Custodial Connect Wizard: wallet -> trade-only AES-256-GCM agent -> ApproveBuilderFee."""
+    async def connect_meridix_wallet(
+        payload: dict[str, Any],
+        user: AuthUser = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        """3-Step Non-Custodial Connect Wizard bound strictly to authenticated user.id."""
         from src.meridix.platform_store import MeridixPlatformStore
 
-        uid = str(payload.get("user_id") or "owner-super-admin")
         addr = str(payload.get("user_main_address") or "").strip()
-        if not addr.startswith("0x") or len(addr) < 10:
-            raise HTTPException(status_code=400, detail="Valid EVM wallet address (0x...) is required.")
+        if not addr.startswith("0x") or len(addr) != 42:
+            raise HTTPException(status_code=400, detail="Valid 42-char EVM wallet address (0x...) is required.")
         net = str(payload.get("network") or "HYPERLIQUID_TESTNET")
         if net not in {"HYPERLIQUID_TESTNET", "HYPERLIQUID_MAINNET"}:
             net = "HYPERLIQUID_TESTNET"
+        # Optional EIP-191 personal_sign verification (mandatory on mainnet)
+        sig_hex = str(payload.get("signature") or "").strip()
+        nonce_msg = str(payload.get("nonce_message") or "").strip()
+        if net == "HYPERLIQUID_MAINNET" and (not sig_hex or not nonce_msg):
+            raise HTTPException(status_code=400, detail="EIP-191 wallet signature & nonce_message required for mainnet.")
+        if sig_hex and nonce_msg:
+            try:
+                from eth_account import Account
+                from eth_account.messages import encode_defunct
+
+                recovered = Account.recover_message(encode_defunct(text=nonce_msg), signature=sig_hex)
+                if recovered.lower() != addr.lower():
+                    raise HTTPException(status_code=401, detail="Wallet signature does not match user_main_address.")
+            except HTTPException:
+                raise
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=f"Invalid wallet signature: {exc}") from exc
+
         approved = bool(payload.get("builder_fee_approved", True))
         bps = int(payload.get("approved_max_fee_bps", 50))
 
         def _exec() -> dict[str, Any]:
             return MeridixPlatformStore().connect_non_custodial_wallet(
-                user_id=uid,
+                user_id=user.id,
                 user_main_address=addr,
                 network=net,  # type: ignore[arg-type]
                 builder_fee_approved=approved,
@@ -681,15 +679,32 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
         return await asyncio.to_thread(_exec)
 
     @app.post("/api/v1/meridix/bot/config")
-    async def update_meridix_bot_config(payload: dict[str, Any]) -> dict[str, Any]:
-        """Update per-user MERIDIX bot toggle, strategy mode, risk %, and leverage cap."""
+    async def update_meridix_bot_config(
+        payload: dict[str, Any],
+        user: AuthUser = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        """Update authenticated user's bot config with strict safe risk/leverage guardrails (FIX-04)."""
         from src.meridix.platform_store import MeridixPlatformStore
 
-        uid = str(payload.get("user_id") or "owner-super-admin")
         bot_enabled = bool(payload.get("bot_enabled", True))
         strategy_mode = str(payload.get("strategy_mode") or "V21_DUAL_MODE_2027")
-        risk_pct = float(payload.get("risk_per_trade_pct", 5.0))
-        max_lev = int(payload.get("max_leverage", 10))
+        tier = str(payload.get("tier") or "PRO").upper()
+        risk_pct = float(payload.get("risk_per_trade_pct", 1.0))
+        max_lev = int(payload.get("max_leverage", 3))
+        max_allowed_risk = 3.0 if (tier == "DESK" or user.role == "SUPER_ADMIN") else 2.0
+        max_allowed_lev = 10 if (tier == "DESK" or user.role == "SUPER_ADMIN") else 5
+
+        if risk_pct < 0.25 or risk_pct > max_allowed_risk:
+            raise HTTPException(
+                status_code=422,
+                detail=f"risk_per_trade_pct must be between 0.25% and {max_allowed_risk:.1f}%.",
+            )
+        if max_lev < 1 or max_lev > max_allowed_lev:
+            raise HTTPException(
+                status_code=422,
+                detail=f"max_leverage must be between 1x and {max_allowed_lev}x.",
+            )
+
         assets = payload.get("enabled_assets")
         enabled_assets = [str(a) for a in assets] if isinstance(assets, list) else ["BTC/USDT", "XAU/USD", "ETH/USDT"]
 
@@ -698,15 +713,15 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
             if bot_enabled:
                 from src.meridix.billing_guard import check_execution_entitlement
 
-                decision = check_execution_entitlement(store, uid)
+                decision = check_execution_entitlement(store, user.id)
                 if not decision.allowed:
                     raise PermissionError(f"Bot activation denied: {decision.reason}")
             return store.update_bot_config(
-                user_id=uid,
+                user_id=user.id,
                 bot_enabled=bot_enabled,
                 strategy_mode=strategy_mode,
-                risk_per_trade_pct=min(max(risk_pct, 0.25), 18.0),
-                max_leverage=min(max(max_lev, 1), 20),
+                risk_per_trade_pct=risk_pct,
+                max_leverage=max_lev,
                 enabled_assets=enabled_assets,
             )
 
@@ -716,65 +731,83 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
             raise HTTPException(status_code=403, detail=str(exc)) from exc
 
     @app.post("/api/v1/meridix/admin/kill-switch")
-    async def toggle_meridix_kill_switch(payload: dict[str, Any]) -> dict[str, Any]:
-        """SUPER_ADMIN Global Emergency Kill-Switch pausing/resuming all user bots."""
+    async def toggle_meridix_kill_switch(
+        payload: dict[str, Any],
+        request: Request,
+        admin: AuthUser = Depends(require_super_admin),
+    ) -> dict[str, Any]:
+        """SUPER_ADMIN Global Emergency Kill-Switch with audit logging (FIX-01)."""
         from src.meridix.platform_store import MeridixPlatformStore
 
         active = bool(payload.get("active", False))
         reason = str(payload.get("reason") or ("Manual SUPER_ADMIN emergency halt" if active else "Resumed by SUPER_ADMIN"))
-        actor_role = str(payload.get("actor_role") or "SUPER_ADMIN")
+        client_ip = request.client.host if request.client else ""
 
         def _exec() -> dict[str, Any]:
-            return MeridixPlatformStore().set_global_kill_switch(active=active, reason=reason, actor_role=actor_role)
+            store = MeridixPlatformStore()
+            res = store.set_global_kill_switch(active=active, reason=reason, actor_role=admin.role)
+            store.log_admin_action(
+                admin_uid=admin.id,
+                action="KILL_SWITCH_ON" if active else "KILL_SWITCH_OFF",
+                reason=reason,
+                ip_address=client_ip,
+            )
+            return res
 
-        try:
-            return await asyncio.to_thread(_exec)
-        except PermissionError as exc:
-            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        return await asyncio.to_thread(_exec)
 
     @app.get("/api/v1/meridix/billing/status")
-    async def get_meridix_billing_status(user_id: str = Query(default="owner-super-admin")) -> dict[str, Any]:
-        """Return Hybrid Billing Gate status (RBAC role, subscription validity, Builder Fee approval)."""
+    async def get_meridix_billing_status(user: AuthUser = Depends(get_current_user)) -> dict[str, Any]:
+        """Return Hybrid Billing Gate status for the authenticated user."""
         from dataclasses import asdict
 
         from src.meridix.billing_guard import check_execution_entitlement
         from src.meridix.platform_store import MeridixPlatformStore
 
-        def _load() -> dict[str, Any]:
-            return asdict(check_execution_entitlement(MeridixPlatformStore(), user_id))
-
-        return await asyncio.to_thread(_load)
+        return await asyncio.to_thread(lambda: asdict(check_execution_entitlement(MeridixPlatformStore(), user.id)))
 
     @app.post("/api/v1/meridix/admin/grant-pro")
-    async def admin_grant_pro_subscription(payload: dict[str, Any]) -> dict[str, Any]:
+    async def admin_grant_pro_subscription(
+        payload: dict[str, Any],
+        request: Request,
+        admin: AuthUser = Depends(require_super_admin),
+    ) -> dict[str, Any]:
         """SUPER_ADMIN endpoint to grant TRADER_PRO subscription for testnet or manual activation."""
         from src.meridix.platform_store import MeridixPlatformStore
 
-        uid = str(payload.get("user_id") or "owner-super-admin")
+        uid = str(payload.get("user_id") or admin.id)
         days = int(payload.get("days", 30))
         amount_usd = float(payload.get("amount_usd", 29.0))
         provider = str(payload.get("provider") or "ADMIN_TESTNET")
         if provider not in {"ADMIN_TESTNET", "MIDTRANS", "STRIPE", "CRYPTO_USDC"}:
             provider = "ADMIN_TESTNET"
-        actor_role = str(payload.get("actor_role") or "SUPER_ADMIN")
+        client_ip = request.client.host if request.client else ""
 
         def _exec() -> dict[str, Any]:
-            return MeridixPlatformStore().grant_pro_subscription(
+            store = MeridixPlatformStore()
+            res = store.grant_pro_subscription(
                 user_id=uid,
                 days=days,
                 amount_usd=amount_usd,
                 provider=provider,  # type: ignore[arg-type]
-                actor_role=actor_role,
+                actor_role=admin.role,
             )
+            store.log_admin_action(
+                admin_uid=admin.id,
+                action="GRANT_PRO",
+                reason=f"target={uid} days={days} provider={provider}",
+                ip_address=client_ip,
+            )
+            return res
 
-        try:
-            return await asyncio.to_thread(_exec)
-        except PermissionError as exc:
-            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        return await asyncio.to_thread(_exec)
 
     @app.get("/api/v1/meridix/admin/revenue")
-    async def get_meridix_admin_revenue(limit: int = Query(default=15, ge=1, le=100)) -> dict[str, Any]:
-        """Return Hybrid Revenue Ledger (Fixed Subscriptions + On-Chain Builder Fees)."""
+    async def get_meridix_admin_revenue(
+        limit: int = Query(default=15, ge=1, le=100),
+        _admin: AuthUser = Depends(require_super_admin),
+    ) -> dict[str, Any]:
+        """Return Hybrid Revenue Ledger (SUPER_ADMIN only)."""
         from src.meridix.platform_store import MeridixPlatformStore
 
         return await asyncio.to_thread(lambda: MeridixPlatformStore().get_revenue_summary(limit=limit))
@@ -977,6 +1010,8 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
     async def websocket_signals(ws: WebSocket) -> None:
         await ws.accept()
         sub_queue = engine.bus.subscribe()
+        allowed_tfs = {"1m", "5m", "15m", "30m", "1H", "4H"}
+        active_tf = "30m"
         try:
             # Push initial snapshot immediately upon WebSocket connect
             for sym in (AssetSymbol.XAUUSD, AssetSymbol.BTCUSDT):
@@ -994,6 +1029,8 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
                 )
                 for task in pending:
                     task.cancel()
+                if pending:
+                    await asyncio.gather(*pending, return_exceptions=True)
 
                 if not done:
                     await ws.send_json({"type": "heartbeat"})
@@ -1005,11 +1042,25 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
                         await ws.send_json({"type": "signal_live", "data": payload})
 
                 if recv_task in done:
-                    client_msg = recv_task.result().strip().lower()
-                    if client_msg == "ping":
+                    raw_msg = recv_task.result().strip()
+                    action = raw_msg.lower()
+                    req_tf = active_tf
+                    if raw_msg.startswith("{"):
+                        try:
+                            parsed = json.loads(raw_msg)
+                            action = str(parsed.get("action") or "").strip().lower()
+                            cand_tf = str(parsed.get("timeframe") or "").strip()
+                            if cand_tf in allowed_tfs:
+                                active_tf = cand_tf
+                                req_tf = cand_tf
+                        except Exception:
+                            action = ""
+                    if action == "ping":
                         await ws.send_json({"type": "pong"})
-                    elif client_msg == "refresh":
-                        refreshed = await engine.evaluate_all_assets(timeframe="1H")
+                    elif action == "subscribe":
+                        await ws.send_json({"type": "subscribed", "timeframe": active_tf})
+                    elif action == "refresh":
+                        refreshed = await engine.evaluate_all_assets(timeframe=req_tf)
                         for sig in refreshed.values():
                             await ws.send_json({"type": "signal_live", "data": sig.model_dump(mode="json")})
         except (WebSocketDisconnect, asyncio.CancelledError):

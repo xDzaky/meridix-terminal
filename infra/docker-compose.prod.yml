@@ -1,15 +1,18 @@
-# MERIDIX Production Stack — RAM-Optimized for AWS Lightsail (2 vCPU / 2 GB RAM)
+# MERIDIX Production Stack — Tuned for Pakaicloud VPS (2 vCPU / 2 GB RAM / 30 GB NVMe + 2 GB Swap)
+# Exposes ONLY Caddy (ports 80 & 443); FastAPI (8000) & Redis (6379) stay private on internal bridge network.
+
 services:
   redis:
     image: redis:7-alpine
-    restart: always
-    command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    container_name: meridix-redis
+    restart: unless-stopped
+    command: ["redis-server", "--maxmemory", "96mb", "--maxmemory-policy", "allkeys-lru"]
+    mem_limit: 128m
 
   meridix-api:
     build: ..
-    restart: always
-    ports:
-      - "8000:8000"
+    container_name: meridix-api
+    restart: unless-stopped
     env_file:
       - ../.env
     environment:
@@ -17,12 +20,43 @@ services:
       - MERIDIX_BUILDER_ADDRESS=0xdefBde7C8Fbf4b48f940566Cb5fC262347Fa089F
     depends_on:
       - redis
-    mem_limit: 512m
-    command: ["uvicorn", "src.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    volumes:
+      - ../data:/app/data
+      - ../dashboard/dist:/app/dashboard/dist:ro
+    mem_limit: 900m
+    command: ["uvicorn", "src.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
 
-  uptime-kuma:
-    image: louislam/uptime-kuma:1
-    restart: always
+  meridix-worker:
+    build: ..
+    container_name: meridix-worker
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+      - MERIDIX_BUILDER_ADDRESS=0xdefBde7C8Fbf4b48f940566Cb5fC262347Fa089F
+    depends_on:
+      - redis
+    volumes:
+      - ../data:/app/data
+    mem_limit: 512m
+    command: ["python3", "-m", "src.api.worker"]
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: meridix-caddy
+    restart: unless-stopped
     ports:
-      - "3001:3001"
-    mem_limit: 256m
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - meridix-api
+    mem_limit: 128m
+
+volumes:
+  caddy_data:
+  caddy_config:

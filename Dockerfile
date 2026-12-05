@@ -13,7 +13,7 @@ COPY migrations ./migrations
 COPY vendor ./vendor
 COPY src ./src
 
-RUN pip install --no-cache-dir . && chown -R appuser:appgroup /app
+RUN mkdir -p /app/data && pip install --no-cache-dir . && chown -R appuser:appgroup /app
 
 USER appuser
 EXPOSE 8000

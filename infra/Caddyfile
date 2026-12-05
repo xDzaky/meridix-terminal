@@ -1,7 +1,7 @@
-# MERIDIX Phase 2 — Automatic HTTPS/WSS Reverse Proxy for Pakaicloud VPS (JKT-CYBER)
-# Replace api.meridix.xyz with your production domain or DuckDNS subdomain.
+# MERIDIX Production Reverse Proxy — Free Automatic HTTPS/WSS via sslip.io + Let's Encrypt
+# Swap 31-58-103-59.sslip.io -> api.meridix.com once custom domain is registered.
 
-api.meridix.xyz {
+31-58-103-59.sslip.io {
     encode gzip zstd
 
     header {

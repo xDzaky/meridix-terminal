@@ -1267,9 +1267,27 @@ function renderMeridixDashboardCards(): void {
   }
 }
 
+function authHeaders(): Record<string, string> {
+  const token = window.localStorage.getItem("meridix_access_token") ?? "";
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 async function loadMeridixPlatformOverview(): Promise<void> {
   try {
-    const res = await fetch(`${apiBase()}/api/v1/meridix/overview`);
+    const meRes = await fetch(`${apiBase()}/api/v1/meridix/me`, { headers: authHeaders() });
+    const adminTab = document.getElementById("nav-tab-admin");
+    if (meRes.ok) {
+      const me = (await meRes.json()) as { role?: string };
+      const isAdmin = me.role === "SUPER_ADMIN";
+      if (adminTab) adminTab.hidden = !isAdmin;
+      if (!isAdmin && window.location.pathname.includes("/admin")) {
+        window.history.replaceState({}, "", "/app");
+      }
+    } else if (adminTab) {
+      adminTab.hidden = true;
+    }
+
+    const res = await fetch(`${apiBase()}/api/v1/meridix/overview`, { headers: authHeaders() });
     if (!res.ok) return;
     const data = (await res.json()) as {
       builder_wallet?: string;
