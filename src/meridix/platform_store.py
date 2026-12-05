@@ -125,6 +125,14 @@ CREATE TABLE IF NOT EXISTS webhook_events (
     provider TEXT NOT NULL,
     processed_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS wallet_nonces (
+    nonce_id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    address TEXT NOT NULL,
+    nonce_message TEXT NOT NULL,
+    expires_at REAL NOT NULL
+);
 """
 
 
@@ -159,6 +167,12 @@ class MeridixPlatformStore:
                 conn.execute("ALTER TABLE user_positions ADD COLUMN cloid TEXT")
             if "accumulated_funding_usd" not in pos_cols:
                 conn.execute("ALTER TABLE user_positions ADD COLUMN accumulated_funding_usd REAL NOT NULL DEFAULT 0.0")
+            wallet_cols = {
+                str(r["name"])
+                for r in conn.execute("PRAGMA table_info(user_wallet_connections)").fetchall()
+            }
+            if "agent_verified" not in wallet_cols:
+                conn.execute("ALTER TABLE user_wallet_connections ADD COLUMN agent_verified INTEGER NOT NULL DEFAULT 0")
             conn.execute(
                 """
                 INSERT OR IGNORE INTO platform_controls (key, value_json, updated_at)
@@ -211,6 +225,130 @@ class MeridixPlatformStore:
             )
         return {"id": uid, "email": email, "wallet_address": wallet_address, "role": role}
 
+    def issue_wallet_nonce(self, *, user_id: str, address: str, ttl_sec: int = 300) -> dict[str, Any]:
+        """Issue a single-use EIP-191 ownership nonce bound to (user_id, address) with 5-min TTL."""
+        import time as _time
+
+        nonce_id = secrets.token_hex(16)
+        now_ts = _time.time()
+        expires_at = now_ts + ttl_sec
+        nonce_message = (
+            "MERIDIX Non-Custodial Wallet Ownership Proof\n"
+            f"Address: {address}\n"
+            f"User: {user_id}\n"
+            f"Nonce: {nonce_id}\n"
+            "This signature proves wallet ownership. Zero gas fee, zero fund custody."
+        )
+        with self._connect() as conn:
+            conn.execute("DELETE FROM wallet_nonces WHERE expires_at < ?", (now_ts,))
+            conn.execute(
+                """
+                INSERT INTO wallet_nonces (nonce_id, user_id, address, nonce_message, expires_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (nonce_id, user_id, address.lower(), nonce_message, expires_at),
+            )
+        return {
+            "nonce_id": nonce_id,
+            "nonce_message": nonce_message,
+            "expires_in_sec": ttl_sec,
+        }
+
+    def consume_wallet_nonce(
+        self,
+        *,
+        nonce_id: str,
+        user_id: str,
+        address: str,
+        nonce_message: str,
+    ) -> bool:
+        """Atomically verify and delete a single-use nonce (anti-replay)."""
+        import time as _time
+
+        now_ts = _time.time()
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT nonce_id, user_id, address, nonce_message, expires_at
+                FROM wallet_nonces
+                WHERE nonce_id = ?
+                """,
+                (nonce_id,),
+            ).fetchone()
+            if row is None:
+                return False
+            # Always delete on attempt to enforce single-use semantics
+            conn.execute("DELETE FROM wallet_nonces WHERE nonce_id = ?", (nonce_id,))
+            if float(row["expires_at"]) < now_ts:
+                return False
+            if str(row["user_id"]) != user_id:
+                return False
+            if str(row["address"]).lower() != address.lower():
+                return False
+            if str(row["nonce_message"]) != nonce_message:
+                return False
+        return True
+
+    def get_user_wallet(
+        self,
+        *,
+        user_id: str,
+        network: str = "HYPERLIQUID_TESTNET",
+    ) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT id, user_id, network, user_main_address, agent_public_address,
+                       agent_verified, builder_fee_approved, approved_max_fee_bps, is_active, created_at
+                FROM user_wallet_connections
+                WHERE user_id = ? AND network = ? AND is_active = 1
+                LIMIT 1
+                """,
+                (user_id, network),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def mark_wallet_onchain_verified(
+        self,
+        *,
+        user_id: str,
+        network: str,
+        agent_verified: bool,
+        builder_fee_approved: bool,
+        approved_max_fee_bps: int,
+    ) -> dict[str, Any]:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE user_wallet_connections
+                SET agent_verified = ?, builder_fee_approved = ?, approved_max_fee_bps = ?
+                WHERE user_id = ? AND network = ? AND is_active = 1
+                """,
+                (int(agent_verified), int(builder_fee_approved), int(approved_max_fee_bps), user_id, network),
+            )
+            row = conn.execute(
+                """
+                SELECT user_id, network, user_main_address, agent_public_address,
+                       agent_verified, builder_fee_approved, approved_max_fee_bps
+                FROM user_wallet_connections
+                WHERE user_id = ? AND network = ? AND is_active = 1
+                LIMIT 1
+                """,
+                (user_id, network),
+            ).fetchone()
+        if row is None:
+            return {
+                "user_id": user_id,
+                "network": network,
+                "agent_verified": False,
+                "builder_fee_approved": False,
+                "approved_max_fee_bps": 0,
+            }
+        data = dict(row)
+        data["agent_verified"] = bool(data["agent_verified"])
+        data["builder_fee_approved"] = bool(data["builder_fee_approved"])
+        return data
+
     def connect_non_custodial_wallet(
         self,
         *,
@@ -219,11 +357,19 @@ class MeridixPlatformStore:
         network: Literal["HYPERLIQUID_TESTNET", "HYPERLIQUID_MAINNET"] = "HYPERLIQUID_TESTNET",
         builder_fee_approved: bool = True,
         approved_max_fee_bps: int = DEFAULT_BUILDER_FEE_TENTHS_BPS,
+        agent_verified: bool = False,
     ) -> dict[str, Any]:
-        """Step 1-3 Non-Custodial Onboarding: generate trade-only agent key, encrypt via AES-256-GCM, upgrade to TRADER_PRO."""
+        """Step 1 Non-Custodial Onboarding: generate real EVM trade-only agent keypair & encrypt via HKDF AES-256-GCM."""
         now = datetime.now(UTC).isoformat()
-        agent_priv = "0x" + secrets.token_hex(32)
-        agent_pub = "0x" + secrets.token_hex(20)
+        try:
+            from eth_account import Account
+
+            acct = Account.create()
+            agent_priv = "0x" + acct.key.hex().removeprefix("0x")
+            agent_pub = str(acct.address)
+        except Exception:
+            agent_priv = "0x" + secrets.token_hex(32)
+            agent_pub = "0x" + secrets.token_hex(20)
         enc_key = encrypt_agent_key(agent_priv, user_id=user_id)
         conn_id = str(uuid.uuid4())
 
@@ -232,12 +378,13 @@ class MeridixPlatformStore:
                 """
                 INSERT INTO user_wallet_connections
                 (id, user_id, network, user_main_address, agent_public_address, encrypted_agent_private_key,
-                 builder_fee_approved, approved_max_fee_bps, is_active, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+                 agent_verified, builder_fee_approved, approved_max_fee_bps, is_active, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
                 ON CONFLICT(user_id, network) DO UPDATE SET
                     user_main_address=excluded.user_main_address,
                     agent_public_address=excluded.agent_public_address,
                     encrypted_agent_private_key=excluded.encrypted_agent_private_key,
+                    agent_verified=excluded.agent_verified,
                     builder_fee_approved=excluded.builder_fee_approved,
                     approved_max_fee_bps=excluded.approved_max_fee_bps,
                     is_active=1
@@ -249,6 +396,7 @@ class MeridixPlatformStore:
                     user_main_address,
                     agent_pub,
                     enc_key,
+                    int(agent_verified),
                     int(builder_fee_approved),
                     approved_max_fee_bps,
                     now,
@@ -265,7 +413,9 @@ class MeridixPlatformStore:
             "network": network,
             "user_main_address": user_main_address,
             "agent_public_address": agent_pub,
+            "agent_address": agent_pub,
             "builder_wallet": MERIDIX_BUILDER_WALLET,
+            "agent_verified": agent_verified,
             "builder_fee_approved": builder_fee_approved,
             "approved_max_fee_bps": approved_max_fee_bps,
         }

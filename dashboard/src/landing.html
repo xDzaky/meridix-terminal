@@ -190,82 +190,177 @@
         </div>
       </div>
 
-      <div class="mt-14 grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-4">
-        <!-- Card 1 -->
-        <div class="flex flex-col justify-between rounded-2xl border border-borderDark bg-card p-6 transition hover:border-mint/40">
-          <div>
-            <div class="mb-4 flex items-center justify-between">
-              <span class="font-mono text-xs text-mint">ADAPTIVE ENGINE</span>
-              <i data-lucide="activity" class="h-4 w-4 text-zinc-500"></i>
+      <!-- Supabase-Inspired Asymmetric Dark Technical Bento Grid -->
+      <div class="mt-14 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-12">
+        <!-- Row 1, Card 1 (Wide 6-col): Autonomous Quant Engine -->
+        <div class="group relative overflow-hidden rounded-2xl border border-white/10 bg-[#0B0C0F] p-6 transition hover:border-mint/45 lg:col-span-6">
+          <div class="grid h-full grid-cols-1 gap-6 sm:grid-cols-12">
+            <div class="flex flex-col justify-between sm:col-span-7">
+              <div>
+                <div class="flex items-center gap-2 text-sm font-semibold text-white">
+                  <i data-lucide="cpu" class="h-4 w-4 text-mint"></i>
+                  <span>Autonomous Quant Engine</span>
+                </div>
+                <p class="mt-2.5 text-sm leading-relaxed text-zinc-400">
+                  Every signal passes a <strong class="font-medium text-zinc-200">multi-regime confluence filter</strong> before committing isolated margin on BTC &amp; Gold.
+                </p>
+              </div>
+              <ul class="mt-6 space-y-2 text-xs text-zinc-300">
+                <li class="flex items-center gap-2"><span class="text-mint">&#10003;</span> 100% non-custodial execution</li>
+                <li class="flex items-center gap-2"><span class="text-mint">&#10003;</span> Built-in Macro Blackout &amp; Funding Guard</li>
+                <li class="flex items-center gap-2"><span class="text-mint">&#10003;</span> Exchange-side Hard SL + Auto-BEP</li>
+              </ul>
             </div>
-            <h3 class="text-base font-semibold text-white">Regime-Aware Filtering</h3>
-            <p class="mt-2 text-xs leading-relaxed text-zinc-400">
-              Automatically distinguishes high-conviction directional environments from low-quality market noise before committing capital.
-            </p>
-          </div>
-          <div class="mt-6 rounded-xl border border-white/5 bg-obsidian p-3 font-mono text-[11px]">
-            <div class="flex justify-between text-zinc-400"><span>Market State</span><span class="text-mint">ACTIVE TREND</span></div>
-            <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
-              <div class="h-full w-3/4 rounded-full bg-mint"></div>
+            <div class="relative flex items-center justify-center rounded-xl border border-white/5 bg-obsidian/80 p-4 sm:col-span-5">
+              <svg viewBox="0 0 180 160" class="h-36 w-full text-zinc-700 transition group-hover:text-mint/70" fill="none" aria-hidden="true">
+                <rect x="14" y="14" width="152" height="132" rx="10" stroke="currentColor" stroke-opacity="0.35" stroke-dasharray="3 3" />
+                <path d="M26 116 L54 92 L78 102 L108 58 L134 68 L156 36" stroke="#00E599" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+                <circle cx="108" cy="58" r="4" fill="#00E599" />
+                <circle cx="156" cy="36" r="4.5" fill="#00E599" />
+                <rect x="26" y="28" width="64" height="18" rx="4" fill="#111318" stroke="currentColor" stroke-opacity="0.4" />
+                <text x="34" y="40" fill="#A3F7D6" font-family="monospace" font-size="8">REGIME: TREND</text>
+                <rect x="96" y="114" width="58" height="18" rx="4" fill="#111318" stroke="#00E599" stroke-opacity="0.45" />
+                <text x="103" y="126" fill="#00E599" font-family="monospace" font-size="8">PF 1.79+</text>
+              </svg>
             </div>
-            <div class="mt-2 flex justify-between text-zinc-500"><span>Execution Gate</span><span class="text-zinc-200">ARMED</span></div>
           </div>
         </div>
 
-        <!-- Card 2 -->
-        <div class="flex flex-col justify-between rounded-2xl border border-borderDark bg-card p-6 transition hover:border-mint/40">
+        <!-- Row 1, Card 2 (3-col): Non-Custodial Auth & HKDF Vault -->
+        <div class="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-white/10 bg-[#0B0C0F] p-6 transition hover:border-mint/45 lg:col-span-3">
           <div>
-            <div class="mb-4 flex items-center justify-between">
-              <span class="font-mono text-xs text-mint">NON-CUSTODIAL</span>
-              <i data-lucide="shield-check" class="h-4 w-4 text-zinc-500"></i>
+            <div class="flex items-center gap-2 text-sm font-semibold text-white">
+              <i data-lucide="shield-check" class="h-4 w-4 text-mint"></i>
+              <span>Auth &amp; Key Vault</span>
             </div>
-            <h3 class="text-base font-semibold text-white">Trade-Only Agent Wallet</h3>
-            <p class="mt-2 text-xs leading-relaxed text-zinc-400">
-              Every trader keeps full custody on Hyperliquid. Sign once with MetaMask or Rabby—Meridix executes orders but can never withdraw.
+            <p class="mt-2.5 text-xs leading-relaxed text-zinc-400">
+              <strong class="font-medium text-zinc-200">Per-user HKDF AES-256-GCM</strong> trade-only agent keys with Supabase JWT &amp; Row-Level Security.
             </p>
           </div>
-          <div class="mt-6 space-y-2 rounded-xl border border-white/5 bg-obsidian p-3 font-mono text-[11px]">
-            <div class="flex items-center gap-2 text-zinc-300"><span class="text-mint">&#10003;</span> Connect EVM Wallet</div>
-            <div class="flex items-center gap-2 text-zinc-300"><span class="text-mint">&#10003;</span> Sign ApproveAgent</div>
-            <div class="flex items-center gap-2 text-zinc-300"><span class="text-mint">&#10003;</span> Withdrawals: BLOCKED</div>
+          <div class="mt-6 space-y-2 font-mono text-[10px] text-zinc-400">
+            <div class="flex items-center justify-between rounded-lg border border-white/5 bg-obsidian px-2.5 py-2">
+              <span class="truncate text-zinc-300">trader@meridix.io</span>
+              <span class="rounded bg-mint/10 px-1.5 py-0.5 text-mint">JWT</span>
+            </div>
+            <div class="flex items-center justify-between rounded-lg border border-white/5 bg-obsidian px-2.5 py-2">
+              <span class="truncate text-zinc-500">v2:hkdf_8f9a...e31c</span>
+              <span class="text-zinc-400">TRADE-ONLY</span>
+            </div>
+            <div class="flex items-center justify-between rounded-lg border border-white/5 bg-obsidian px-2.5 py-2">
+              <span class="truncate text-zinc-500">Withdrawals</span>
+              <span class="text-coral">BLOCKED</span>
+            </div>
           </div>
         </div>
 
-        <!-- Card 3 -->
-        <div class="flex flex-col justify-between rounded-2xl border border-borderDark bg-card p-6 transition hover:border-mint/40">
+        <!-- Row 1, Card 3 (3-col): Edge Fan-Out Execution -->
+        <div class="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-white/10 bg-[#0B0C0F] p-6 transition hover:border-mint/45 lg:col-span-3">
           <div>
-            <div class="mb-4 flex items-center justify-between">
-              <span class="font-mono text-xs text-mint">RISK PROTECTION</span>
-              <i data-lucide="layers" class="h-4 w-4 text-zinc-500"></i>
+            <div class="flex items-center gap-2 text-sm font-semibold text-white">
+              <i data-lucide="zap" class="h-4 w-4 text-mint"></i>
+              <span>Isolated Fan-Out</span>
             </div>
-            <h3 class="text-base font-semibold text-white">Automated Profit Locking</h3>
-            <p class="mt-2 text-xs leading-relaxed text-zinc-400">
-              Positions are managed end-to-end with exchange-side stop protection, staged profit-taking, and dynamic trailing safeguards.
+            <p class="mt-2.5 text-xs leading-relaxed text-zinc-400">
+              Async Redis Streams dispatch with <strong class="font-medium text-zinc-200">idempotent CLOIDs</strong> and strict per-user fault isolation.
             </p>
           </div>
-          <div class="mt-6 space-y-1.5 rounded-xl border border-white/5 bg-obsidian p-3 font-mono text-[11px] tabular-nums">
-            <div class="flex justify-between"><span class="text-zinc-400">Hard Stop</span><span class="text-white">Exchange-Side</span></div>
-            <div class="flex justify-between"><span class="text-zinc-400">Profit Lock</span><span class="text-mint">Auto-Staged</span></div>
-            <div class="flex justify-between"><span class="text-zinc-400">Margin Mode</span><span class="text-mint">Isolated Only</span></div>
+          <div class="relative mt-6 flex flex-col items-center justify-center rounded-xl border border-white/5 bg-obsidian p-4">
+            <div class="rounded-full border border-mint/30 bg-mint/10 px-3 py-1 font-mono text-[10px] text-mint">
+              $ meridix dispatch --isolated
+            </div>
+            <svg viewBox="0 0 180 64" class="mt-3 h-14 w-full text-zinc-700" fill="none" aria-hidden="true">
+              <circle cx="90" cy="64" r="52" stroke="currentColor" stroke-dasharray="3 3" />
+              <circle cx="90" cy="64" r="32" stroke="#00E599" stroke-opacity="0.45" />
+              <circle cx="52" cy="40" r="3" fill="#00E599" />
+              <circle cx="126" cy="36" r="3" fill="#00E599" />
+              <circle cx="90" cy="32" r="3.5" fill="#A3F7D6" />
+            </svg>
           </div>
         </div>
 
-        <!-- Card 4 -->
-        <div class="flex flex-col justify-between rounded-2xl border border-borderDark bg-card p-6 transition hover:border-mint/40">
+        <!-- Row 2, Card 4 (3-col): EIP-6963 Multi-Wallet -->
+        <div class="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-white/10 bg-[#0B0C0F] p-6 transition hover:border-mint/45 lg:col-span-3">
           <div>
-            <div class="mb-4 flex items-center justify-between">
-              <span class="font-mono text-xs text-mint">VERIFIED AUDIT</span>
-              <i data-lucide="check-circle-2" class="h-4 w-4 text-zinc-500"></i>
+            <div class="flex items-center gap-2 text-sm font-semibold text-white">
+              <i data-lucide="wallet" class="h-4 w-4 text-mint"></i>
+              <span>Multi-Wallet EIP-6963</span>
             </div>
-            <h3 class="text-base font-semibold text-white">Stress-Tested Execution</h3>
-            <p class="mt-2 text-xs leading-relaxed text-zinc-400">
-              Validated on real historical order-book friction, spread costs, and conservative worst-case fill simulation before deployment.
+            <p class="mt-2.5 text-xs leading-relaxed text-zinc-400">
+              Connect MetaMask, Rabby, Phantom (EVM), Coinbase, OKX, or Trust with <strong class="font-medium text-zinc-200">zero-gas EIP-712</strong> approval.
             </p>
           </div>
-          <div class="mt-6 rounded-xl border border-mint/25 bg-mint/5 p-3 font-mono text-[11px] tabular-nums">
-            <div class="text-mint font-semibold">LIVE AUDIT PASSED</div>
-            <div class="mt-1.5 flex justify-between text-zinc-300"><span>Profit Factor</span><span>1.79</span></div>
-            <div class="flex justify-between text-zinc-300"><span>Sharpe Ratio</span><span>2.90</span></div>
+          <div class="mt-6 grid grid-cols-3 gap-2 font-mono text-[10px] text-zinc-400">
+            <div class="flex h-11 items-center justify-center rounded-lg border border-white/5 bg-obsidian transition group-hover:border-mint/30">MetaMask</div>
+            <div class="flex h-11 items-center justify-center rounded-lg border border-white/5 bg-obsidian transition group-hover:border-mint/30">Rabby</div>
+            <div class="flex h-11 items-center justify-center rounded-lg border border-white/5 bg-obsidian transition group-hover:border-mint/30">Phantom</div>
+            <div class="flex h-11 items-center justify-center rounded-lg border border-white/5 bg-obsidian transition group-hover:border-mint/30">Coinbase</div>
+            <div class="flex h-11 items-center justify-center rounded-lg border border-white/5 bg-obsidian transition group-hover:border-mint/30">OKX</div>
+            <div class="flex h-11 items-center justify-center rounded-lg border border-white/5 bg-obsidian transition group-hover:border-mint/30">Trust</div>
+          </div>
+        </div>
+
+        <!-- Row 2, Card 5 (3-col): Realtime WebSocket Telemetry -->
+        <div class="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-white/10 bg-[#0B0C0F] p-6 transition hover:border-mint/45 lg:col-span-3">
+          <div>
+            <div class="flex items-center gap-2 text-sm font-semibold text-white">
+              <i data-lucide="radio" class="h-4 w-4 text-mint"></i>
+              <span>Realtime Signals</span>
+            </div>
+            <p class="mt-2.5 text-xs leading-relaxed text-zinc-400">
+              Sub-second <strong class="font-medium text-zinc-200">WebSocket streaming</strong> with SMC/ICT auto-draw overlays and live candle sync.
+            </p>
+          </div>
+          <div class="neon-grid-bg mt-6 flex h-24 flex-col items-center justify-center rounded-xl border border-white/5 bg-obsidian p-3 font-mono text-[10px]">
+            <div class="flex items-center gap-2 rounded-full border border-mint/40 bg-card px-3 py-1 text-mint shadow">
+              <span class="h-2 w-2 rounded-full bg-mint animate-pulse"></span>
+              <span>BTC/USDT · 1H LIVE</span>
+            </div>
+            <span class="mt-2 text-zinc-500">WS Heartbeat · 0ms drift</span>
+          </div>
+        </div>
+
+        <!-- Row 2, Card 6 (3-col): Risk & Profit Locking -->
+        <div class="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-white/10 bg-[#0B0C0F] p-6 transition hover:border-mint/45 lg:col-span-3">
+          <div>
+            <div class="flex items-center gap-2 text-sm font-semibold text-white">
+              <i data-lucide="layers" class="h-4 w-4 text-mint"></i>
+              <span>Risk &amp; Profit Shield</span>
+            </div>
+            <p class="mt-2.5 text-xs leading-relaxed text-zinc-400">
+              Hard <strong class="font-medium text-zinc-200">0.25%–2.0% risk clamp</strong>, isolated leverage caps, and funding-adjusted Auto-BEP.
+            </p>
+          </div>
+          <div class="mt-6 space-y-1.5 rounded-xl border border-white/5 bg-obsidian p-3 font-mono text-[10px] tabular-nums">
+            <div class="flex justify-between"><span class="text-zinc-500">Risk Cap</span><span class="text-white">0.25% – 2.0%</span></div>
+            <div class="flex justify-between"><span class="text-zinc-500">Margin Mode</span><span class="text-mint">Isolated Only</span></div>
+            <div class="flex justify-between"><span class="text-zinc-500">Whitelist</span><span class="text-mint">BTC · PAXG</span></div>
+          </div>
+        </div>
+
+        <!-- Row 2, Card 7 (3-col): Instant On-Chain Audit APIs -->
+        <div class="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-white/10 bg-[#0B0C0F] p-6 transition hover:border-mint/45 lg:col-span-3">
+          <div>
+            <div class="flex items-center gap-2 text-sm font-semibold text-white">
+              <i data-lucide="terminal" class="h-4 w-4 text-mint"></i>
+              <span>Verifiable Audit APIs</span>
+            </div>
+            <p class="mt-2.5 text-xs leading-relaxed text-zinc-400">
+              Direct on-chain verification against <strong class="font-medium text-zinc-200">Hyperliquid /info</strong> &amp; anonymous 30-day track record.
+            </p>
+          </div>
+          <div class="mt-6 space-y-1.5 font-mono text-[10px]">
+            <div class="flex items-center gap-2 rounded-lg border border-white/5 bg-obsidian px-2.5 py-1.5">
+              <span class="rounded bg-mint/15 px-1.5 py-0.5 text-mint">GET</span>
+              <span class="truncate text-zinc-300">/api/v1/public/track-record</span>
+            </div>
+            <div class="flex items-center gap-2 rounded-lg border border-white/5 bg-obsidian px-2.5 py-1.5">
+              <span class="rounded bg-mint/15 px-1.5 py-0.5 text-mint">POST</span>
+              <span class="truncate text-zinc-300">/wallet/verify-onchain</span>
+            </div>
+            <div class="flex items-center gap-2 rounded-lg border border-white/5 bg-obsidian px-2.5 py-1.5">
+              <span class="rounded bg-zinc-800 px-1.5 py-0.5 text-zinc-300">WSS</span>
+              <span class="truncate text-zinc-300">/ws/signals</span>
+            </div>
           </div>
         </div>
       </div>

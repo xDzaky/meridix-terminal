@@ -47,7 +47,7 @@
             </button>
           </div>
 
-          <button type="button" role="tab" class="nav-tab-btn sidebar-item" id="nav-tab-admin" data-view="admin" aria-selected="false" aria-controls="view-admin">
+          <button type="button" role="tab" class="nav-tab-btn sidebar-item" id="nav-tab-admin" data-view="admin" aria-selected="false" aria-controls="view-admin" hidden>
             <span class="nav-dot" aria-hidden="true"></span>
             <span>Admin Kill-Switch</span>
           </button>
@@ -56,8 +56,8 @@
         <div class="sidebar-footer">
           <div class="network-card">
             <div class="network-card-title">Hyperliquid Non-Custodial</div>
-            <p class="network-card-sub">Arbitrum Sepolia • Builder 0.05%</p>
-            <code class="network-wallet tabular">0xdefB...089F</code>
+            <p id="sidebar-network-sub" class="network-card-sub">Arbitrum Sepolia • Max Fee 0.10%</p>
+            <code id="sidebar-wallet-address" class="network-wallet tabular">Wallet Not Connected</code>
           </div>
           <div class="sidebar-status-row">
             <span id="feed-health-pill" class="pill tabular">CHECKING...</span>
@@ -101,12 +101,15 @@
             <button type="button" id="open-calendar-btn" class="btn-action btn-compact">📅 PnL Calendar</button>
             <button type="button" id="blackout-toggle-btn" class="btn-action btn-compact" aria-pressed="false">Blackout</button>
             <span id="meridix-ks-pill" class="pill pill-live tabular">BOTS ACTIVE</span>
-            <div class="profile-chip">
-              <span class="profile-avatar" aria-hidden="true">M</span>
+            <span id="auth-demo-pill" class="pill pill-warn tabular">PAPER DEMO</span>
+            <button type="button" id="open-auth-modal-btn" class="btn-mint btn-compact">Sign In / Register</button>
+            <div id="profile-chip" class="profile-chip" hidden>
+              <span id="profile-avatar" class="profile-avatar" aria-hidden="true">U</span>
               <div class="profile-meta">
-                <span class="profile-name">SUPER_ADMIN</span>
-                <span class="profile-wallet tabular">0xdefB...089F</span>
+                <span id="profile-name" class="profile-name">TRADER_FREE</span>
+                <span id="profile-wallet" class="profile-wallet tabular">Wallet Not Connected</span>
               </div>
+              <button type="button" id="sign-out-btn" class="btn-action btn-compact">Sign Out</button>
             </div>
           </div>
         </header>
@@ -291,30 +294,46 @@
           <section class="panel col-desk-6" aria-labelledby="heading-wizard">
             <div class="panel-header">
               <h2 id="heading-wizard" class="panel-title">3-Step Non-Custodial Wallet Onboarding</h2>
-              <span class="pill pill-live tabular">ZERO CUSTODY RISK</span>
+              <span id="wallet-verified-badge" class="pill pill-warn tabular">NOT CONNECTED</span>
             </div>
             <p class="panel-meta">
-              Funds stay in your own MetaMask/Rabby wallet. MERIDIX generates an AES-256-GCM encrypted <strong>Trade-Only Agent Key</strong> (cannot withdraw) and attaches on-chain Builder Fee (<code>0.05%</code> → <code>0xdefBde7C8Fbf4b48f940566Cb5fC262347Fa089F</code>).
+              Funds stay in your own wallet. Sign 3 zero-gas cryptographic approvals to bind an AES-256-GCM <strong>Trade-Only Agent Key</strong> (cannot withdraw) and Hyperliquid on-chain Builder Fee.
             </p>
-            <form id="meridix-wallet-form" class="wizard-form">
+            <div id="meridix-wallet-wizard" class="wizard-form">
               <div class="field-group">
-                <label for="wallet-address-input">Step 1 — User Main EVM Wallet Address (0x...)</label>
-                <input id="wallet-address-input" type="text" class="field-input tabular" value="0xdefBde7C8Fbf4b48f940566Cb5fC262347Fa089F" required />
-              </div>
-              <div class="field-group">
-                <label for="wallet-network-select">Step 2 — Execution Network</label>
+                <label for="wallet-network-select">Execution Network</label>
                 <select id="wallet-network-select" class="field-input">
                   <option value="HYPERLIQUID_TESTNET" selected>Hyperliquid Testnet (Arbitrum Sepolia)</option>
-                  <option value="HYPERLIQUID_MAINNET">Hyperliquid Mainnet (Live)</option>
+                  <option value="HYPERLIQUID_MAINNET">Hyperliquid Mainnet (Arbitrum One)</option>
                 </select>
               </div>
-              <label class="lab-checkbox">
-                <input id="wallet-builder-approve" type="checkbox" checked />
-                Step 3 — Sign <code>ApproveBuilderFee</code> (Max 0.05% to <code>0xdefB...089F</code>)
-              </label>
-              <button type="submit" id="wallet-connect-btn" class="btn-mint">Connect &amp; Approve Trade-Only Agent</button>
+
+              <div class="field-group">
+                <span class="wizard-label">Detected Browser Wallets (EIP-6963)</span>
+                <div id="wallet-provider-list" class="wallet-provider-grid" role="group" aria-label="Available EVM Wallets"></div>
+                <p class="wallet-hint">
+                  Supports MetaMask, Rabby, Phantom (EVM mode), Coinbase, OKX &amp; Trust Wallet. Phantom users: select your Ethereum (<code>0x...</code>) address, not Solana.
+                </p>
+              </div>
+
+              <div class="wizard-steps">
+                <div class="wizard-step-row">
+                  <span id="step1-badge" class="pill tabular">1</span>
+                  <button type="button" id="wizard-step1-btn" class="btn-mint">Step 1 — Connect &amp; Sign Ownership (EIP-191)</button>
+                </div>
+                <div class="wizard-step-row">
+                  <span id="step2-badge" class="pill tabular">2</span>
+                  <button type="button" id="wizard-step2-btn" class="btn-action" disabled>Step 2 — Sign ApproveAgent (EIP-712, Zero Gas)</button>
+                </div>
+                <div class="wizard-step-row">
+                  <span id="step3-badge" class="pill tabular">3</span>
+                  <button type="button" id="wizard-step3-btn" class="btn-action" disabled>Step 3 — Sign ApproveBuilderFee (0.1%) &amp; Verify On-Chain</button>
+                </div>
+              </div>
+
+              <div id="wallet-agent-summary" class="panel-meta tabular" hidden></div>
               <div id="wallet-connect-status" class="panel-meta tabular" aria-live="polite"></div>
-            </form>
+            </div>
           </section>
 
           <section class="panel col-desk-6" aria-labelledby="heading-bot-cfg">
@@ -663,6 +682,39 @@
           <span id="cal-streak-meta">Current Positive Streak: 0 days • Best Positive Streak: 0 days</span>
           <span class="cal-brand">⚡ MERIDIX</span>
         </div>
+      </div>
+    </div>
+
+    <!-- NEON OBSIDIAN SUPABASE AUTH MODAL -->
+    <div id="meridix-auth-modal" class="auth-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title" hidden>
+      <div class="auth-modal-card">
+        <div class="auth-modal-header">
+          <div>
+            <h2 id="auth-modal-title" class="panel-title">Sign In to MERIDIX</h2>
+            <p class="panel-meta">Non-custodial autonomous trading terminal</p>
+          </div>
+          <button type="button" id="close-auth-modal-btn" class="btn-action btn-compact" aria-label="Close authentication modal">✕</button>
+        </div>
+
+        <div class="auth-mode-tabs" role="tablist" aria-label="Authentication Mode">
+          <button type="button" role="tab" id="auth-tab-signin" class="auth-tab-btn" aria-selected="true" data-auth-mode="signin">Sign In</button>
+          <button type="button" role="tab" id="auth-tab-signup" class="auth-tab-btn" aria-selected="false" data-auth-mode="signup">Create Account</button>
+        </div>
+
+        <form id="meridix-auth-form" class="wizard-form">
+          <div class="field-group">
+            <label for="auth-email-input">Email Address</label>
+            <input id="auth-email-input" type="email" class="field-input" autocomplete="email" placeholder="trader@meridix.trade" required />
+          </div>
+          <div class="field-group">
+            <label for="auth-password-input">Password (min. 8 characters)</label>
+            <input id="auth-password-input" type="password" class="field-input" autocomplete="current-password" minlength="8" placeholder="••••••••" required />
+          </div>
+          <button type="submit" id="auth-submit-btn" class="btn-mint">Sign In</button>
+          <button type="button" id="auth-google-btn" class="btn-action">Continue with Google</button>
+          <button type="button" id="auth-paper-demo-btn" class="btn-ghost-link">Continue in Paper Demo (Read-Only)</button>
+          <div id="auth-modal-status" class="panel-meta" aria-live="polite"></div>
+        </form>
       </div>
     </div>
 

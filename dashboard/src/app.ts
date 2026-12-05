@@ -1,6 +1,9 @@
 import { clearTradingViewDrawings, jumpTradingViewToTime, renderCandlestickChart, renderMeridixEquityGlowChart, renderTradingViewChart, resetTradingViewZoom, setTradingViewAutoDraw, setTradingViewTool, toggleTradingViewIndicator } from "./chart.ts";
 import type { ChartAnnotationsPayload, DrawingToolMode } from "./chart.ts";
 import { renderAutopsyScatterChart, renderEquityCurveChart, renderHistoricalReplayChart } from "./backtest_lab.ts";
+import { consumeOAuthCallbackHash, ensureFreshAccessToken, loginWithEmail, loginWithGoogle, logoutSession, refreshAuthSession, registerWithEmail } from "./auth.ts";
+import { initEip6963Discovery, requestWalletAccount, signHyperliquidApproveAgent, signHyperliquidApproveBuilderFee, signOwnershipNonce } from "./wallet_connector.ts";
+import type { DiscoveredWallet } from "./wallet_connector.ts";
 import type {
   AssetSymbol,
   BacktestSummary,
@@ -1272,22 +1275,94 @@ function authHeaders(): Record<string, string> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
+function openAuthModal(mode: "signin" | "signup" = "signin"): void {
+  const modal = document.getElementById("meridix-auth-modal");
+  const titleEl = document.getElementById("auth-modal-title");
+  const submitBtn = document.getElementById("auth-submit-btn");
+  const tabIn = document.getElementById("auth-tab-signin");
+  const tabUp = document.getElementById("auth-tab-signup");
+  const form = document.getElementById("meridix-auth-form") as HTMLFormElement | null;
+  if (form) form.dataset.mode = mode;
+  if (titleEl) titleEl.textContent = mode === "signup" ? "Create MERIDIX Account" : "Sign In to MERIDIX";
+  if (submitBtn) submitBtn.textContent = mode === "signup" ? "Create Account" : "Sign In";
+  if (tabIn) tabIn.setAttribute("aria-selected", String(mode === "signin"));
+  if (tabUp) tabUp.setAttribute("aria-selected", String(mode === "signup"));
+  if (modal) modal.hidden = false;
+}
+
+function closeAuthModal(): void {
+  const modal = document.getElementById("meridix-auth-modal");
+  if (modal) modal.hidden = true;
+}
+
+async function apiFetch(path: string, init: RequestInit = {}, promptOn401 = false): Promise<Response> {
+  const token = await ensureFreshAccessToken();
+  const mergedHeaders = new Headers(init.headers ?? {});
+  if (token) mergedHeaders.set("Authorization", `Bearer ${token}`);
+  let res = await fetch(`${apiBase()}${path}`, { ...init, headers: mergedHeaders });
+  if (res.status === 401 && token) {
+    const refreshed = await refreshAuthSession();
+    if (refreshed?.access_token) {
+      mergedHeaders.set("Authorization", `Bearer ${refreshed.access_token}`);
+      res = await fetch(`${apiBase()}${path}`, { ...init, headers: mergedHeaders });
+    } else if (promptOn401) {
+      openAuthModal("signin");
+    }
+  } else if (res.status === 401 && promptOn401) {
+    openAuthModal("signin");
+  }
+  return res;
+}
+
+function renderAuthProfileChrome(me: { email?: string; role?: string; wallet_address?: string } | null): void {
+  const openBtn = document.getElementById("open-auth-modal-btn");
+  const demoPill = document.getElementById("auth-demo-pill");
+  const profileChip = document.getElementById("profile-chip");
+  const avatarEl = document.getElementById("profile-avatar");
+  const nameEl = document.getElementById("profile-name");
+  const walletEl = document.getElementById("profile-wallet");
+  const sidebarWalletEl = document.getElementById("sidebar-wallet-address");
+  const adminTab = document.getElementById("nav-tab-admin");
+
+  if (!me) {
+    if (openBtn) openBtn.hidden = false;
+    if (demoPill) demoPill.hidden = false;
+    if (profileChip) profileChip.hidden = true;
+    if (sidebarWalletEl) sidebarWalletEl.textContent = "Wallet Not Connected";
+    if (adminTab) adminTab.hidden = true;
+    return;
+  }
+
+  const isAdmin = me.role === "SUPER_ADMIN";
+  const shortWallet =
+    me.wallet_address && me.wallet_address.length >= 12
+      ? `${me.wallet_address.slice(0, 6)}...${me.wallet_address.slice(-4)}`
+      : "Wallet Not Connected";
+  if (openBtn) openBtn.hidden = true;
+  if (demoPill) demoPill.hidden = true;
+  if (profileChip) profileChip.hidden = false;
+  if (avatarEl) avatarEl.textContent = (me.email || me.role || "U").slice(0, 1).toUpperCase();
+  if (nameEl) nameEl.textContent = me.email ? `${me.email} (${me.role || "TRADER_FREE"})` : (me.role || "TRADER_FREE");
+  if (walletEl) walletEl.textContent = shortWallet;
+  if (sidebarWalletEl) sidebarWalletEl.textContent = shortWallet;
+  if (adminTab) adminTab.hidden = !isAdmin;
+  if (!isAdmin && window.location.pathname.includes("/admin")) {
+    window.history.replaceState({}, "", "/app");
+  }
+}
+
 async function loadMeridixPlatformOverview(): Promise<void> {
   try {
-    const meRes = await fetch(`${apiBase()}/api/v1/meridix/me`, { headers: authHeaders() });
-    const adminTab = document.getElementById("nav-tab-admin");
+    const meRes = await apiFetch("/api/v1/meridix/me");
     if (meRes.ok) {
-      const me = (await meRes.json()) as { role?: string };
-      const isAdmin = me.role === "SUPER_ADMIN";
-      if (adminTab) adminTab.hidden = !isAdmin;
-      if (!isAdmin && window.location.pathname.includes("/admin")) {
-        window.history.replaceState({}, "", "/app");
-      }
-    } else if (adminTab) {
-      adminTab.hidden = true;
+      const me = (await meRes.json()) as { email?: string; role?: string; wallet_address?: string };
+      renderAuthProfileChrome(me);
+    } else {
+      renderAuthProfileChrome(null);
+      return;
     }
 
-    const res = await fetch(`${apiBase()}/api/v1/meridix/overview`, { headers: authHeaders() });
+    const res = await apiFetch("/api/v1/meridix/overview");
     if (!res.ok) return;
     const data = (await res.json()) as {
       builder_wallet?: string;
@@ -1572,30 +1647,276 @@ function bindEvents(): void {
     if (ksPill) ksPill.textContent = "PAPER SIMULATOR";
   }
 
-  // MERIDIX 3-Step Non-Custodial Wallet Connect Wizard
-  const walletForm = document.getElementById("meridix-wallet-form") as HTMLFormElement | null;
-  if (walletForm) {
-    walletForm.addEventListener("submit", (ev) => {
-      ev.preventDefault();
-      const addr = (document.getElementById("wallet-address-input") as HTMLInputElement | null)?.value ?? "";
-      const network = (document.getElementById("wallet-network-select") as HTMLSelectElement | null)?.value ?? "HYPERLIQUID_TESTNET";
-      const approved = Boolean((document.getElementById("wallet-builder-approve") as HTMLInputElement | null)?.checked);
-      const statusEl = document.getElementById("wallet-connect-status");
+  // Supabase Auth Modal & OAuth Hash Callback
+  consumeOAuthCallbackHash();
+  const openAuthBtn = document.getElementById("open-auth-modal-btn");
+  const closeAuthBtn = document.getElementById("close-auth-modal-btn");
+  const paperDemoBtn = document.getElementById("auth-paper-demo-btn");
+  const signOutBtn = document.getElementById("sign-out-btn");
+  const authGoogleBtn = document.getElementById("auth-google-btn");
+  const authForm = document.getElementById("meridix-auth-form") as HTMLFormElement | null;
+  const authStatusEl = document.getElementById("auth-modal-status");
+  const authTabIn = document.getElementById("auth-tab-signin");
+  const authTabUp = document.getElementById("auth-tab-signup");
+
+  if (openAuthBtn) openAuthBtn.addEventListener("click", () => openAuthModal("signin"));
+  if (closeAuthBtn) closeAuthBtn.addEventListener("click", () => closeAuthModal());
+  if (paperDemoBtn) paperDemoBtn.addEventListener("click", () => closeAuthModal());
+  if (authTabIn) authTabIn.addEventListener("click", () => openAuthModal("signin"));
+  if (authTabUp) authTabUp.addEventListener("click", () => openAuthModal("signup"));
+  if (signOutBtn) {
+    signOutBtn.addEventListener("click", () => {
       void (async () => {
-        const res = await fetch(`${apiBase()}/api/v1/meridix/wallet/connect`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ user_main_address: addr, network, builder_fee_approved: approved, approved_max_fee_bps: 50 }),
-        });
-        if (statusEl) {
-          if (res.ok) {
-            const d = (await res.json()) as { agent_public_address: string; network: string };
-            statusEl.textContent = `CONNECTED (${d.network}) • Trade-Only Agent: ${d.agent_public_address.slice(0, 12)}... • Builder Fee 0.05% Approved`;
+        await logoutSession();
+        renderAuthProfileChrome(null);
+      })();
+    });
+  }
+  if (authGoogleBtn) {
+    authGoogleBtn.addEventListener("click", () => {
+      void loginWithGoogle().catch((err: unknown) => {
+        if (authStatusEl) authStatusEl.textContent = String(err instanceof Error ? err.message : err);
+      });
+    });
+  }
+  if (authForm) {
+    authForm.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const mode = authForm.dataset.mode === "signup" ? "signup" : "signin";
+      const email = (document.getElementById("auth-email-input") as HTMLInputElement | null)?.value ?? "";
+      const password = (document.getElementById("auth-password-input") as HTMLInputElement | null)?.value ?? "";
+      if (password.length < 8) {
+        if (authStatusEl) authStatusEl.textContent = "Password must be at least 8 characters.";
+        return;
+      }
+      if (authStatusEl) authStatusEl.textContent = mode === "signup" ? "Creating account..." : "Signing in...";
+      void (async () => {
+        try {
+          if (mode === "signup") {
+            const res = await registerWithEmail(email, password);
+            if (res.needsConfirmation) {
+              if (authStatusEl) authStatusEl.textContent = "Account created! Check your email to confirm, then Sign In.";
+              return;
+            }
           } else {
-            statusEl.textContent = "Connection error — verify EVM 0x address.";
+            await loginWithEmail(email, password);
           }
+          if (authStatusEl) authStatusEl.textContent = "Authenticated! Loading workspace...";
+          closeAuthModal();
+          await loadMeridixPlatformOverview();
+        } catch (err: unknown) {
+          if (authStatusEl) authStatusEl.textContent = String(err instanceof Error ? err.message : err);
         }
-        void loadMeridixPlatformOverview();
+      })();
+    });
+  }
+
+  // MERIDIX Interactive 3-Step Non-Custodial Wallet Wizard (EIP-6963 + EIP-191 + Hyperliquid EIP-712)
+  const providerListEl = document.getElementById("wallet-provider-list");
+  const step1Btn = document.getElementById("wizard-step1-btn") as HTMLButtonElement | null;
+  const step2Btn = document.getElementById("wizard-step2-btn") as HTMLButtonElement | null;
+  const step3Btn = document.getElementById("wizard-step3-btn") as HTMLButtonElement | null;
+  const walletStatusEl = document.getElementById("wallet-connect-status");
+  const walletBadgeEl = document.getElementById("wallet-verified-badge");
+  const walletSummaryEl = document.getElementById("wallet-agent-summary");
+
+  let selectedWallet: DiscoveredWallet | null = null;
+  let connectedContext: {
+    userAddress: string;
+    network: string;
+    agentAddress: string;
+    builderWallet: string;
+    builderMaxFeeRate: string;
+    chainId: number;
+    signatureChainIdHex: string;
+    hyperliquidChain: "Mainnet" | "Testnet";
+  } | null = null;
+
+  const renderWalletProviders = (wallets: DiscoveredWallet[]): void => {
+    if (!providerListEl) return;
+    providerListEl.innerHTML = "";
+    if (!wallets.length) {
+      const empty = document.createElement("span");
+      empty.className = "panel-meta";
+      empty.textContent = "No EVM wallet extension detected. Install MetaMask, Rabby, or Phantom.";
+      providerListEl.appendChild(empty);
+      return;
+    }
+    if (!selectedWallet) selectedWallet = wallets[0];
+    wallets.forEach((w) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "wallet-provider-btn";
+      btn.setAttribute("aria-pressed", String(selectedWallet?.id === w.id));
+      if (w.icon) {
+        const img = document.createElement("img");
+        img.src = w.icon;
+        img.alt = "";
+        img.className = "wallet-provider-icon";
+        btn.appendChild(img);
+      }
+      const label = document.createElement("span");
+      label.textContent = w.name;
+      btn.appendChild(label);
+      btn.addEventListener("click", () => {
+        selectedWallet = w;
+        renderWalletProviders(wallets);
+      });
+      providerListEl.appendChild(btn);
+    });
+  };
+  renderWalletProviders(initEip6963Discovery(renderWalletProviders));
+
+  if (step1Btn) {
+    step1Btn.addEventListener("click", () => {
+      void (async () => {
+        if (!selectedWallet) {
+          if (walletStatusEl) walletStatusEl.textContent = "Please install or select an EVM wallet (MetaMask, Rabby, Phantom EVM).";
+          return;
+        }
+        const network = (document.getElementById("wallet-network-select") as HTMLSelectElement | null)?.value ?? "HYPERLIQUID_TESTNET";
+        try {
+          if (walletStatusEl) walletStatusEl.textContent = `Requesting account from ${selectedWallet.name}...`;
+          const userAddress = await requestWalletAccount(selectedWallet.provider);
+          const nonceRes = await apiFetch(`/api/v1/meridix/wallet/nonce?address=${encodeURIComponent(userAddress)}`, {}, true);
+          if (!nonceRes.ok) {
+            if (walletStatusEl) walletStatusEl.textContent = "Please Sign In first before connecting your wallet.";
+            return;
+          }
+          const nonceData = (await nonceRes.json()) as { nonce_id: string; nonce_message: string };
+          if (walletStatusEl) walletStatusEl.textContent = "Please sign the ownership proof (zero gas) in your wallet...";
+          const signature = await signOwnershipNonce(selectedWallet.provider, userAddress, nonceData.nonce_message);
+          const connRes = await apiFetch(
+            "/api/v1/meridix/wallet/connect",
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                user_main_address: userAddress,
+                network,
+                nonce_id: nonceData.nonce_id,
+                nonce_message: nonceData.nonce_message,
+                signature,
+              }),
+            },
+            true
+          );
+          if (!connRes.ok) {
+            const err = (await connRes.json().catch(() => ({}))) as { detail?: string };
+            throw new Error(err.detail || `Wallet connect failed (HTTP ${connRes.status})`);
+          }
+          const d = (await connRes.json()) as {
+            agent_address: string;
+            builder_wallet: string;
+            builder_max_fee_rate: string;
+            chain_id: number;
+            signature_chain_id: string;
+            hyperliquid_chain: "Mainnet" | "Testnet";
+          };
+          connectedContext = {
+            userAddress,
+            network,
+            agentAddress: d.agent_address,
+            builderWallet: d.builder_wallet,
+            builderMaxFeeRate: d.builder_max_fee_rate || "0.1%",
+            chainId: d.chain_id || 421614,
+            signatureChainIdHex: d.signature_chain_id || "0x66eee",
+            hyperliquidChain: d.hyperliquid_chain || "Testnet",
+          };
+          if (step2Btn) step2Btn.disabled = false;
+          if (walletSummaryEl) {
+            walletSummaryEl.hidden = false;
+            walletSummaryEl.textContent = `Main: ${userAddress.slice(0, 6)}...${userAddress.slice(-4)} • Trade-Only Agent: ${d.agent_address.slice(0, 8)}...${d.agent_address.slice(-4)}`;
+          }
+          if (walletStatusEl) walletStatusEl.textContent = "Step 1 complete! Proceed to Step 2 (ApproveAgent).";
+        } catch (err: unknown) {
+          if (walletStatusEl) walletStatusEl.textContent = String(err instanceof Error ? err.message : err);
+        }
+      })();
+    });
+  }
+
+  if (step2Btn) {
+    step2Btn.addEventListener("click", () => {
+      void (async () => {
+        if (!selectedWallet || !connectedContext) return;
+        try {
+          if (walletStatusEl) walletStatusEl.textContent = "Sign ApproveAgent (EIP-712, zero gas) in your wallet...";
+          const signed = await signHyperliquidApproveAgent({
+            provider: selectedWallet.provider,
+            userAddress: connectedContext.userAddress,
+            agentAddress: connectedContext.agentAddress,
+            hyperliquidChain: connectedContext.hyperliquidChain,
+            chainId: connectedContext.chainId,
+            signatureChainIdHex: connectedContext.signatureChainIdHex,
+          });
+          const res = await apiFetch(
+            "/api/v1/meridix/wallet/broadcast-hl-action",
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ network: connectedContext.network, ...signed }),
+            },
+            true
+          );
+          if (!res.ok) throw new Error(`ApproveAgent broadcast failed (HTTP ${res.status})`);
+          if (step3Btn) step3Btn.disabled = false;
+          if (walletStatusEl) walletStatusEl.textContent = "Step 2 complete! Proceed to Step 3 (ApproveBuilderFee).";
+        } catch (err: unknown) {
+          if (walletStatusEl) walletStatusEl.textContent = String(err instanceof Error ? err.message : err);
+        }
+      })();
+    });
+  }
+
+  if (step3Btn) {
+    step3Btn.addEventListener("click", () => {
+      void (async () => {
+        if (!selectedWallet || !connectedContext) return;
+        try {
+          if (walletStatusEl) walletStatusEl.textContent = `Sign ApproveBuilderFee (${connectedContext.builderMaxFeeRate}, zero gas)...`;
+          const signed = await signHyperliquidApproveBuilderFee({
+            provider: selectedWallet.provider,
+            userAddress: connectedContext.userAddress,
+            builderWallet: connectedContext.builderWallet,
+            maxFeeRate: connectedContext.builderMaxFeeRate,
+            hyperliquidChain: connectedContext.hyperliquidChain,
+            chainId: connectedContext.chainId,
+            signatureChainIdHex: connectedContext.signatureChainIdHex,
+          });
+          await apiFetch(
+            "/api/v1/meridix/wallet/broadcast-hl-action",
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ network: connectedContext.network, ...signed }),
+            },
+            true
+          );
+          if (walletStatusEl) walletStatusEl.textContent = "Verifying ApproveAgent & BuilderFee on Hyperliquid /info...";
+          const verifyRes = await apiFetch(
+            "/api/v1/meridix/wallet/verify-onchain",
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ network: connectedContext.network }),
+            },
+            true
+          );
+          const v = (await verifyRes.json()) as { ready_to_trade?: boolean; detail?: string };
+          if (v.ready_to_trade) {
+            if (walletBadgeEl) {
+              walletBadgeEl.textContent = "CONNECTED & VERIFIED ON-CHAIN";
+              walletBadgeEl.className = "pill pill-live tabular";
+            }
+            if (walletStatusEl) walletStatusEl.textContent = "CONNECTED & VERIFIED ON-CHAIN — Ready for 24/7 autonomous execution.";
+            void loadMeridixPlatformOverview();
+          } else if (walletStatusEl) {
+            walletStatusEl.textContent = v.detail || "Pending on-chain confirmation — click Step 3 again in a few seconds.";
+          }
+        } catch (err: unknown) {
+          if (walletStatusEl) walletStatusEl.textContent = String(err instanceof Error ? err.message : err);
+        }
       })();
     });
   }
@@ -1615,13 +1936,17 @@ function bindEvents(): void {
         statusEl.textContent = "Risk capped safely at 2.0% maximum per trade (real-money protection).";
       }
       void (async () => {
-        const res = await fetch(`${apiBase()}/api/v1/meridix/bot/config`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ bot_enabled, strategy_mode, risk_per_trade_pct, max_leverage }),
-        });
+        const res = await apiFetch(
+          "/api/v1/meridix/bot/config",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ bot_enabled, strategy_mode, risk_per_trade_pct, max_leverage }),
+          },
+          true
+        );
         if (statusEl) {
-          statusEl.textContent = res.ok ? `SAVED: ${strategy_mode} • Risk ${risk_per_trade_pct}% • Lev ${max_leverage}x • ${bot_enabled ? "ENABLED" : "PAUSED"}` : "Failed to save bot config.";
+          statusEl.textContent = res.ok ? `SAVED: ${strategy_mode} • Risk ${risk_per_trade_pct}% • Lev ${max_leverage}x • ${bot_enabled ? "ENABLED" : "PAUSED"}` : "Sign In / Pro subscription required to save bot config.";
         }
         void loadMeridixPlatformOverview();
       })();
@@ -1633,11 +1958,15 @@ function bindEvents(): void {
   const resumeBtn = document.getElementById("admin-resume-btn");
   const toggleKillSwitch = (active: boolean): void => {
     void (async () => {
-      const res = await fetch(`${apiBase()}/api/v1/meridix/admin/kill-switch`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ active, actor_role: "SUPER_ADMIN" }),
-      });
+      const res = await apiFetch(
+        "/api/v1/meridix/admin/kill-switch",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ active, actor_role: "SUPER_ADMIN" }),
+        },
+        true
+      );
       const st = document.getElementById("admin-ks-status");
       if (st && res.ok) {
         st.textContent = active ? "GLOBAL EMERGENCY KILL-SWITCH ACTIVATED — All fan-out bots halted." : "All MERIDIX bots resumed.";

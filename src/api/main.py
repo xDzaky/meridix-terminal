@@ -60,6 +60,42 @@ class BlackoutCalendarResponse(BaseModel):
     events: list[dict[str, Any]]
 
 
+async def _query_hyperliquid_onchain_status(
+    *,
+    network: str,
+    user_main_address: str,
+    builder_wallet: str,
+) -> tuple[list[dict[str, Any]], int]:
+    """Query Hyperliquid /info for `extraAgents` and `maxBuilderFee` (tenths of bps)."""
+    import httpx
+
+    info_url = (
+        "https://api.hyperliquid.xyz/info"
+        if network == "HYPERLIQUID_MAINNET"
+        else "https://api.hyperliquid-testnet.xyz/info"
+    )
+    extra_agents: list[dict[str, Any]] = []
+    max_builder_fee = 0
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as hc:
+            r_agents = await hc.post(info_url, json={"type": "extraAgents", "user": user_main_address})
+            if r_agents.status_code == 200 and isinstance(r_agents.json(), list):
+                extra_agents = r_agents.json()
+            r_fee = await hc.post(
+                info_url,
+                json={"type": "maxBuilderFee", "user": user_main_address, "builder": builder_wallet},
+            )
+            if r_fee.status_code == 200:
+                val = r_fee.json()
+                if isinstance(val, (int, float)):
+                    max_builder_fee = int(val)
+                elif isinstance(val, str) and val.isdigit():
+                    max_builder_fee = int(val)
+    except Exception:
+        pass
+    return extra_agents, max_builder_fee
+
+
 def create_app(service_override: SignalIntelligenceService | None = None) -> FastAPI:
     settings = get_settings()
     engine = service_override or SignalIntelligenceService(settings=settings)
@@ -735,51 +771,213 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
 
         return await asyncio.to_thread(_load)
 
+    @app.get("/api/v1/public/config")
+    async def get_public_runtime_config() -> dict[str, Any]:
+        """Public frontend runtime config (NEVER includes service_role or jwt_secret)."""
+        from src.meridix.crypto_vault import MERIDIX_BUILDER_WALLET
+
+        pro_bps = int(os.getenv("BUILDER_FEE_TENTHS_BPS_PRO", "100"))
+        desk_bps = int(os.getenv("BUILDER_FEE_TENTHS_BPS_DESK", "50"))
+        max_fee_rate = os.getenv("BUILDER_MAX_FEE_RATE", "0.1%").strip() or "0.1%"
+        default_net = (
+            "HYPERLIQUID_MAINNET"
+            if os.getenv("HYPERLIQUID_NETWORK", "testnet").strip().lower() == "mainnet"
+            else "HYPERLIQUID_TESTNET"
+        )
+        return {
+            "supabase_url": os.getenv("SUPABASE_URL", "").strip(),
+            "supabase_anon_key": (
+                os.getenv("SUPABASE_ANON_KEY") or os.getenv("SUPABASE_PUBLISHABLE_KEY") or ""
+            ).strip(),
+            "builder_wallet": os.getenv("BUILDER_WALLET_ADDRESS", MERIDIX_BUILDER_WALLET).strip(),
+            "builder_fee_tenths_bps_pro": pro_bps,
+            "builder_fee_tenths_bps_desk": desk_bps,
+            "builder_max_fee_rate": max_fee_rate,
+            "default_network": default_net,
+        }
+
+    @app.get("/api/v1/meridix/wallet/nonce")
+    async def get_wallet_ownership_nonce(
+        address: str = Query(..., min_length=42, max_length=42),
+        user: AuthUser = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        """Issue a single-use 5-minute EIP-191 ownership nonce bound to (user.id, address)."""
+        from src.meridix.platform_store import MeridixPlatformStore
+
+        addr = address.strip()
+        if not addr.startswith("0x") or len(addr) != 42:
+            raise HTTPException(status_code=400, detail="Valid 42-char EVM address (0x...) is required.")
+
+        return await asyncio.to_thread(
+            lambda: MeridixPlatformStore().issue_wallet_nonce(user_id=user.id, address=addr, ttl_sec=300)
+        )
+
     @app.post("/api/v1/meridix/wallet/connect")
     async def connect_meridix_wallet(
         payload: dict[str, Any],
         user: AuthUser = Depends(get_current_user),
     ) -> dict[str, Any]:
-        """3-Step Non-Custodial Connect Wizard bound strictly to authenticated user.id."""
+        """Step 1 Non-Custodial Connect: verify single-use nonce + EIP-191 signature on ALL networks."""
         from src.meridix.platform_store import MeridixPlatformStore
 
         addr = str(payload.get("user_main_address") or "").strip()
         if not addr.startswith("0x") or len(addr) != 42:
             raise HTTPException(status_code=400, detail="Valid 42-char EVM wallet address (0x...) is required.")
-        net = str(payload.get("network") or "HYPERLIQUID_TESTNET")
+        net = str(payload.get("network") or "HYPERLIQUID_TESTNET").strip().upper()
         if net not in {"HYPERLIQUID_TESTNET", "HYPERLIQUID_MAINNET"}:
             net = "HYPERLIQUID_TESTNET"
-        # Optional EIP-191 personal_sign verification (mandatory on mainnet)
-        sig_hex = str(payload.get("signature") or "").strip()
+
+        nonce_id = str(payload.get("nonce_id") or "").strip()
         nonce_msg = str(payload.get("nonce_message") or "").strip()
-        if net == "HYPERLIQUID_MAINNET" and (not sig_hex or not nonce_msg):
-            raise HTTPException(status_code=400, detail="EIP-191 wallet signature & nonce_message required for mainnet.")
-        if sig_hex and nonce_msg:
-            try:
-                from eth_account import Account
-                from eth_account.messages import encode_defunct
+        sig_hex = str(payload.get("signature") or "").strip()
+        if not nonce_id or not nonce_msg or not sig_hex:
+            raise HTTPException(
+                status_code=400,
+                detail="nonce_id, nonce_message, and EIP-191 signature are required on all networks.",
+            )
 
-                recovered = Account.recover_message(encode_defunct(text=nonce_msg), signature=sig_hex)
-                if recovered.lower() != addr.lower():
-                    raise HTTPException(status_code=401, detail="Wallet signature does not match user_main_address.")
-            except HTTPException:
-                raise
-            except Exception as exc:
-                raise HTTPException(status_code=400, detail=f"Invalid wallet signature: {exc}") from exc
+        store = MeridixPlatformStore()
+        # 1. Single-use anti-replay nonce consumption
+        nonce_ok = await asyncio.to_thread(
+            lambda: store.consume_wallet_nonce(
+                nonce_id=nonce_id,
+                user_id=user.id,
+                address=addr,
+                nonce_message=nonce_msg,
+            )
+        )
+        if not nonce_ok:
+            raise HTTPException(status_code=400, detail="Invalid, expired, or already-used wallet nonce.")
 
-        approved = bool(payload.get("builder_fee_approved", True))
-        bps = int(payload.get("approved_max_fee_bps", 50))
+        # 2. Cryptographic EIP-191 personal_sign recovery
+        try:
+            from eth_account import Account
+            from eth_account.messages import encode_defunct
 
+            recovered = Account.recover_message(encode_defunct(text=nonce_msg), signature=sig_hex)
+            if recovered.lower() != addr.lower():
+                raise HTTPException(status_code=400, detail="Wallet signature signer does not match user_main_address.")
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid EIP-191 wallet signature: {exc}") from exc
+
+        # Never trust client-supplied builder_fee_approved; require on-chain verification step
         def _exec() -> dict[str, Any]:
-            return MeridixPlatformStore().connect_non_custodial_wallet(
+            res = store.connect_non_custodial_wallet(
                 user_id=user.id,
                 user_main_address=addr,
                 network=net,  # type: ignore[arg-type]
-                builder_fee_approved=approved,
-                approved_max_fee_bps=min(max(bps, 10), 100),
+                builder_fee_approved=False,
+                approved_max_fee_bps=0,
+                agent_verified=False,
             )
+            is_mainnet = net == "HYPERLIQUID_MAINNET"
+            res["chain_id"] = 42161 if is_mainnet else 421614
+            res["signature_chain_id"] = "0xa4b1" if is_mainnet else "0x66eee"
+            res["hyperliquid_chain"] = "Mainnet" if is_mainnet else "Testnet"
+            res["builder_max_fee_rate"] = os.getenv("BUILDER_MAX_FEE_RATE", "0.1%").strip() or "0.1%"
+            return res
 
         return await asyncio.to_thread(_exec)
+
+    @app.post("/api/v1/meridix/wallet/broadcast-hl-action")
+    async def broadcast_hyperliquid_signed_action(
+        payload: dict[str, Any],
+        user: AuthUser = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        """Relay a user-signed Hyperliquid EIP-712 action (ApproveAgent / ApproveBuilderFee) to /exchange."""
+        _ = user
+        import httpx
+
+        net = str(payload.get("network") or "HYPERLIQUID_TESTNET").strip().upper()
+        action = payload.get("action")
+        nonce = payload.get("nonce")
+        signature = payload.get("signature")
+        if not isinstance(action, dict) or not nonce or not signature:
+            raise HTTPException(status_code=400, detail="action, nonce, and signature are required.")
+        action_type = str(action.get("type") or "")
+        if action_type not in {"approveAgent", "approveBuilderFee"}:
+            raise HTTPException(status_code=400, detail="Only approveAgent and approveBuilderFee actions are permitted.")
+
+        hl_url = (
+            "https://api.hyperliquid.xyz/exchange"
+            if net == "HYPERLIQUID_MAINNET"
+            else "https://api.hyperliquid-testnet.xyz/exchange"
+        )
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as hc:
+                resp = await hc.post(hl_url, json={"action": action, "nonce": nonce, "signature": signature})
+                body = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {"raw": resp.text}
+                return {"status_code": resp.status_code, "hyperliquid": body}
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"Hyperliquid broadcast error: {exc}") from exc
+
+    @app.post("/api/v1/meridix/wallet/verify-onchain")
+    async def verify_meridix_wallet_onchain(
+        payload: dict[str, Any],
+        user: AuthUser = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        """Query Hyperliquid /info (extraAgents & maxBuilderFee) and unlock READY_TO_TRADE only if both pass."""
+        from src.meridix.crypto_vault import MERIDIX_BUILDER_WALLET
+        from src.meridix.platform_store import MeridixPlatformStore
+
+        net = str(payload.get("network") or "HYPERLIQUID_TESTNET").strip().upper()
+        if net not in {"HYPERLIQUID_TESTNET", "HYPERLIQUID_MAINNET"}:
+            net = "HYPERLIQUID_TESTNET"
+
+        store = MeridixPlatformStore()
+        wallet = await asyncio.to_thread(lambda: store.get_user_wallet(user_id=user.id, network=net))
+        if wallet is None:
+            raise HTTPException(status_code=404, detail="No wallet connected for this network. Complete Step 1 first.")
+
+        user_main = str(wallet["user_main_address"])
+        expected_agent = str(wallet["agent_public_address"]).lower()
+        builder_addr = os.getenv("BUILDER_WALLET_ADDRESS", MERIDIX_BUILDER_WALLET).strip()
+        required_bps = int(os.getenv("BUILDER_FEE_TENTHS_BPS_DESK", "50"))
+
+        extra_agents, max_builder_fee = await _query_hyperliquid_onchain_status(
+            network=net,
+            user_main_address=user_main,
+            builder_wallet=builder_addr,
+        )
+
+        import time as _time
+
+        now_ms = int(_time.time() * 1000)
+        agent_ok = False
+        for item in extra_agents:
+            addr_val = str(item.get("address") or "").lower()
+            valid_until = int(item.get("validUntil") or 0)
+            if addr_val == expected_agent and (valid_until == 0 or valid_until > now_ms):
+                agent_ok = True
+                break
+
+        fee_ok = int(max_builder_fee) >= required_bps
+        updated = await asyncio.to_thread(
+            lambda: store.mark_wallet_onchain_verified(
+                user_id=user.id,
+                network=net,
+                agent_verified=agent_ok,
+                builder_fee_approved=fee_ok,
+                approved_max_fee_bps=int(max_builder_fee) if fee_ok else 0,
+            )
+        )
+        return {
+            **updated,
+            "ready_to_trade": bool(agent_ok and fee_ok),
+            "required_min_fee_bps": required_bps,
+            "verified_max_builder_fee_bps": int(max_builder_fee),
+            "detail": (
+                "CONNECTED & VERIFIED ON-CHAIN"
+                if (agent_ok and fee_ok)
+                else (
+                    "Agent not yet registered on Hyperliquid"
+                    if not agent_ok
+                    else f"Builder fee approval ({max_builder_fee} tenths-bps) below minimum ({required_bps})"
+                )
+            ),
+        }
 
     @app.post("/api/v1/meridix/bot/config")
     async def update_meridix_bot_config(
