@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { dirname, join } from "node:path";
@@ -58,4 +59,33 @@ for (const imgName of ["hero-bg.jpg", "meridian-globe.jpg", "logo.avif"]) {
   }
 }
 
-process.stdout.write("Built dashboard/dist/ successfully (landing.html, index.html, assets/styles.css, assets/app.js, assets/lightweight-charts.js)\n");
+// SEC-05: Compile static minified Tailwind CSS for landing.html (zero runtime CDN JIT)
+const twBin = join(root, "node_modules", ".bin", "tailwindcss");
+const twInput = join(srcDir, "styles", "landing.input.css");
+const twConfig = join(root, "tailwind.config.cjs");
+if (existsSync(twBin) && existsSync(twInput) && existsSync(twConfig)) {
+  execFileSync(
+    twBin,
+    ["-c", twConfig, "-i", twInput, "-o", join(distDir, "landing.css"), "--minify"],
+    { cwd: root, stdio: "inherit" }
+  );
+}
+
+// SEC-05: Cloudflare Pages security headers & Content-Security-Policy (_headers)
+const cfHeaders = `/*
+  Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' wss: https://*.supabase.co https://api.hyperliquid.xyz https://api.hyperliquid-testnet.xyz; frame-ancestors 'none'; base-uri 'self'; form-action 'self';
+
+/app
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' wss: https://*.supabase.co https://api.hyperliquid.xyz https://api.hyperliquid-testnet.xyz; frame-ancestors 'none'; base-uri 'self'; form-action 'self';
+
+/app/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' wss: https://*.supabase.co https://api.hyperliquid.xyz https://api.hyperliquid-testnet.xyz; frame-ancestors 'none'; base-uri 'self'; form-action 'self';
+`;
+writeFileSync(join(distDir, "_headers"), cfHeaders, "utf-8");
+
+process.stdout.write("Built dashboard/dist/ successfully (landing.html, landing.css, _headers, index.html, app.html, assets/)\n");

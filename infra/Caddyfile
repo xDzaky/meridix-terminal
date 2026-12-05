@@ -1,4 +1,4 @@
-# MERIDIX Production Reverse Proxy — Free Automatic HTTPS/WSS via sslip.io + Let's Encrypt
+# MERIDIX Production Reverse Proxy — Automatic HTTPS/WSS + Strict Security Headers (SEC-05)
 # Swap 31-58-103-59.sslip.io -> api.meridix.com once custom domain is registered.
 
 31-58-103-59.sslip.io {
@@ -9,6 +9,8 @@
         X-Content-Type-Options "nosniff"
         X-Frame-Options "DENY"
         Referrer-Policy "strict-origin-when-cross-origin"
+        Permissions-Policy "camera=(), microphone=(), geolocation=()"
+        Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' wss: https://*.supabase.co https://api.hyperliquid.xyz https://api.hyperliquid-testnet.xyz; frame-ancestors 'none'; base-uri 'self'; form-action 'self';"
     }
 
     reverse_proxy meridix-api:8000 {

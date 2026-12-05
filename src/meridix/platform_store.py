@@ -224,7 +224,7 @@ class MeridixPlatformStore:
         now = datetime.now(UTC).isoformat()
         agent_priv = "0x" + secrets.token_hex(32)
         agent_pub = "0x" + secrets.token_hex(20)
-        enc_key = encrypt_agent_key(agent_priv)
+        enc_key = encrypt_agent_key(agent_priv, user_id=user_id)
         conn_id = str(uuid.uuid4())
 
         with self._connect() as conn:
@@ -465,6 +465,14 @@ class MeridixPlatformStore:
                 "SELECT * FROM user_positions WHERE state != 'CLOSED' ORDER BY opened_at DESC"
             ).fetchall()
         return [dict(r) for r in rows]
+
+    def count_user_orders_today(self, user_id: str, today_iso: str) -> int:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) AS cnt FROM user_positions WHERE user_id = ? AND opened_at LIKE ?",
+                (user_id, f"{today_iso}%"),
+            ).fetchone()
+        return int(row["cnt"]) if row else 0
 
     def update_position_state(
         self,

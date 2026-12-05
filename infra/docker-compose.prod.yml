@@ -1,5 +1,6 @@
 # MERIDIX Production Stack — Tuned for Pakaicloud VPS (2 vCPU / 2 GB RAM / 30 GB NVMe + 2 GB Swap)
 # Exposes ONLY Caddy (ports 80 & 443); FastAPI (8000) & Redis (6379) stay private on internal bridge network.
+# Hardened with non-root UID 10001, no-new-privileges, and cap_drop: [ALL] (SEC-06).
 
 services:
   redis:
@@ -7,6 +8,10 @@ services:
     container_name: meridix-redis
     restart: unless-stopped
     command: ["redis-server", "--maxmemory", "96mb", "--maxmemory-policy", "allkeys-lru"]
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     mem_limit: 128m
 
   meridix-api:
@@ -23,6 +28,10 @@ services:
     volumes:
       - ../data:/app/data
       - ../dashboard/dist:/app/dashboard/dist:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     mem_limit: 900m
     command: ["uvicorn", "src.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
 
@@ -39,6 +48,10 @@ services:
       - redis
     volumes:
       - ../data:/app/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     mem_limit: 512m
     healthcheck:
       disable: true
@@ -57,6 +70,8 @@ services:
       - caddy_config:/config
     depends_on:
       - meridix-api
+    security_opt:
+      - no-new-privileges:true
     mem_limit: 128m
 
 volumes:

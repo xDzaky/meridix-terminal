@@ -5,7 +5,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-RUN groupadd -g 1001 appgroup && useradd -u 1001 -g appgroup -m appuser
+# SEC-06: Dedicated non-root runtime user (UID/GID 10001)
+RUN groupadd -g 10001 meridix && useradd -u 10001 -g meridix -m -s /usr/sbin/nologin meridix
 
 COPY pyproject.toml README.md ./
 COPY config ./config
@@ -13,9 +14,9 @@ COPY migrations ./migrations
 COPY vendor ./vendor
 COPY src ./src
 
-RUN mkdir -p /app/data && pip install --no-cache-dir . && chown -R appuser:appgroup /app
+RUN mkdir -p /app/data && pip install --no-cache-dir . && chown -R meridix:meridix /app
 
-USER appuser
+USER meridix
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

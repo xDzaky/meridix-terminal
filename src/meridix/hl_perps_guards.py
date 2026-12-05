@@ -33,15 +33,44 @@ MAX_EFFECTIVE_LEVERAGE: dict[str, int] = {
     "ETH": 5,
 }
 
+# SEC-06: Hard anti-drain / anti-wash-trading asset whitelist & daily order cap
+ALLOWED_TRADING_ASSETS: frozenset[str] = frozenset({"BTC", "PAXG"})
+MAX_ORDERS_PER_USER_PER_DAY: int = 12
+
 
 def resolve_hl_symbol(asset: str) -> str:
     """Map MERIDIX canonical asset symbols to Hyperliquid Perpetual symbols."""
     up = asset.upper().strip()
     if "XAU" in up or "PAXG" in up:
         return "PAXG"
+    if "BTC" in up:
+        return "BTC"
     if "ETH" in up:
         return "ETH"
-    return "BTC"
+    return up.split("/")[0].split("-")[0]
+
+
+def enforce_asset_whitelist(asset: str) -> tuple[bool, str, str]:
+    """SEC-06: Strictly allow ONLY BTC and PAXG execution; block illiquid altcoins/memecoins."""
+    hl_sym = resolve_hl_symbol(asset)
+    if hl_sym not in ALLOWED_TRADING_ASSETS:
+        return False, "BLOCKED_ASSET_WHITELIST", hl_sym
+    return True, "OK", hl_sym
+
+
+def check_user_daily_abuse_guard(
+    *,
+    orders_today: int,
+    daily_drawdown_pct: float = 0.0,
+    max_orders_per_day: int = MAX_ORDERS_PER_USER_PER_DAY,
+    max_daily_drawdown_pct: float = 4.0,
+) -> tuple[bool, str]:
+    """SEC-06: Cap daily orders per user and pause bot if daily drawdown exceeds threshold."""
+    if orders_today >= max_orders_per_day:
+        return False, f"BLOCKED_DAILY_ORDER_LIMIT ({orders_today}/{max_orders_per_day})"
+    if daily_drawdown_pct >= max_daily_drawdown_pct:
+        return False, f"BLOCKED_DAILY_DRAWDOWN_CIRCUIT_BREAKER ({daily_drawdown_pct:.2f}% >= {max_daily_drawdown_pct:.2f}%)"
+    return True, "OK"
 
 
 def build_idempotent_cloid(signal_id: str, user_id: str, leg: str = "entry") -> str:

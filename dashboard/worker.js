@@ -10,7 +10,16 @@ export default {
         });
       }
       const targetUrl = `${origin}${url.pathname}${url.search}`;
-      return fetch(new Request(targetUrl, request));
+      const headers = new Headers(request.headers);
+      if (env.MERIDIX_ORIGIN_SECRET) {
+        headers.set("X-Meridix-Origin-Secret", env.MERIDIX_ORIGIN_SECRET);
+      }
+      return fetch(new Request(targetUrl, {
+        method: request.method,
+        headers,
+        body: request.method === "GET" || request.method === "HEAD" ? undefined : request.body,
+        redirect: "manual",
+      }));
     }
     if (url.pathname === "/" || url.pathname === "") {
       return env.ASSETS.fetch(new Request(new URL("/landing", request.url), request));

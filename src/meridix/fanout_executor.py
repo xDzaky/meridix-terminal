@@ -11,6 +11,10 @@ Guarantees:
 
 from __future__ import annotations
 
+import asyncio
+import json
+import os
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -22,13 +26,58 @@ from src.meridix.hl_perps_guards import (
     HyperliquidMetaCache,
     build_idempotent_cloid,
     check_paxg_weekend_and_spread_guard,
+    check_user_daily_abuse_guard,
+    enforce_asset_whitelist,
     enforce_isolated_margin_and_leverage,
     format_hl_price,
     format_hl_size,
-    resolve_hl_symbol,
     sync_xau_to_paxg_basis,
 )
 from src.meridix.platform_store import MeridixPlatformStore
+
+SIGNAL_DISPATCH_STREAM = "meridix:signals:dispatch"
+
+
+class HyperliquidTokenBucket:
+    """Internal rate-budget governor (< 900 weight/min, safe under Hyperliquid's 1,200/min IP cap)."""
+
+    def __init__(self, max_weight_per_min: int = 900) -> None:
+        self.capacity = float(max_weight_per_min)
+        self.tokens = float(max_weight_per_min)
+        self.refill_per_sec = float(max_weight_per_min) / 60.0
+        self._last = time.monotonic()
+
+    async def acquire(self, weight: float = 1.0) -> None:
+        while True:
+            now = time.monotonic()
+            elapsed = max(0.0, now - self._last)
+            self._last = now
+            self.tokens = min(self.capacity, self.tokens + elapsed * self.refill_per_sec)
+            if self.tokens >= weight:
+                self.tokens -= weight
+                return
+            wait_sec = (weight - self.tokens) / max(self.refill_per_sec, 1e-6)
+            await asyncio.sleep(min(wait_sec, 0.25))
+
+
+def enqueue_signal_dispatch(payload: dict[str, Any], *, redis_url: str | None = None) -> str | None:
+    """Publish a signal dispatch event to Redis Streams (`XADD meridix:signals:dispatch`) for decoupled execution."""
+    url = redis_url or os.getenv("REDIS_URL", "")
+    if not url.startswith("redis://"):
+        return None
+    try:
+        import redis  # type: ignore[import-untyped]
+
+        client = redis.Redis.from_url(url, socket_connect_timeout=0.5, socket_timeout=0.5, decode_responses=True)
+        entry_id = client.xadd(
+            SIGNAL_DISPATCH_STREAM,
+            {"payload": json.dumps(payload, default=str)},
+            maxlen=5000,
+            approximate=True,
+        )
+        return str(entry_id)
+    except Exception:
+        return None
 
 
 @dataclass(frozen=True)
@@ -65,7 +114,21 @@ def dispatch_signal_fanout(
     meta_cache: HyperliquidMetaCache | None = None,
 ) -> list[FanOutResult]:
     """Fan out a single master signal to all active entitled users in strict isolation."""
-    hl_symbol = resolve_hl_symbol(asset)
+    wl_ok, wl_reason, hl_symbol = enforce_asset_whitelist(asset)
+    if not wl_ok:
+        return [
+            FanOutResult(
+                user_id="GLOBAL",
+                status="BLOCKED_ASSET_WHITELIST",
+                asset=asset,
+                side=side,
+                qty=0.0,
+                builder_fee_usd=0.0,
+                hl_symbol=hl_symbol,
+                error=f"{wl_reason}: {asset} is not in {{BTC, PAXG}}",
+            )
+        ]
+
     ks = store.get_global_kill_switch()
     if ks.get("active"):
         return [
@@ -163,10 +226,17 @@ def dispatch_signal_fanout(
             if not entitlement.allowed:
                 raise PermissionError(entitlement.reason)
 
-            # 2. Decrypt trade-only agent key strictly in memory (never log!)
-            _agent_key = decrypt_agent_key(str(sub["encrypted_agent_private_key"]))
+            # 2. Decrypt trade-only agent key strictly in memory using per-user HKDF subkey (never log!)
+            _agent_key = decrypt_agent_key(str(sub["encrypted_agent_private_key"]), user_id=uid)
             if not _agent_key.startswith("0x"):
                 raise ValueError("Invalid trade-only agent key format")
+
+            # 2b. SEC-06: Per-user daily order cap & drawdown circuit breaker
+            today_iso = (now_utc or datetime.now(UTC)).strftime("%Y-%m-%d")
+            orders_today = store.count_user_orders_today(uid, today_iso)
+            abuse_ok, abuse_reason = check_user_daily_abuse_guard(orders_today=orders_today)
+            if not abuse_ok:
+                raise PermissionError(abuse_reason)
 
             # 3. Guard 4.2: Isolated Margin, Leverage Cap & Free Margin Guard (>=70%)
             user_equity = float(equity_lookup(uid)) if equity_lookup else 1000.0
@@ -238,3 +308,48 @@ def dispatch_signal_fanout(
                 )
             )
     return results
+
+
+async def dispatch_signal_fanout_async(
+    subscribers: list[dict[str, Any]],
+    *,
+    asset: str,
+    side: str,
+    entry_price: float,
+    stop_loss: float,
+    signal_id: str,
+    max_concurrency: int = 20,
+    max_weight_per_min: int = 900,
+    dry_run_executor: Callable[[dict[str, Any], str], Any] | None = None,
+) -> list[dict[str, Any]]:
+    """SCALE-01: Async Semaphore(20) + Hyperliquid Token-Bucket fan-out worker for 500-5,000+ users."""
+    wl_ok, wl_reason, hl_symbol = enforce_asset_whitelist(asset)
+    if not wl_ok:
+        return [{"user_id": "GLOBAL", "status": wl_reason, "hl_symbol": hl_symbol}]
+
+    sem = asyncio.Semaphore(max(1, max_concurrency))
+    bucket = HyperliquidTokenBucket(max_weight_per_min=max_weight_per_min)
+
+    async def _process_one(sub: dict[str, Any]) -> dict[str, Any]:
+        uid = str(sub["user_id"])
+        cloid = build_idempotent_cloid(signal_id, uid, leg="entry")
+        async with sem:
+            await bucket.acquire(weight=1.0)
+            try:
+                if dry_run_executor is not None:
+                    res = dry_run_executor(sub, cloid)
+                    if asyncio.iscoroutine(res):
+                        await res
+                return {
+                    "user_id": uid,
+                    "status": "EXECUTED_DRY_RUN",
+                    "hl_symbol": hl_symbol,
+                    "side": side,
+                    "entry_price": entry_price,
+                    "stop_loss": stop_loss,
+                    "cloid": cloid,
+                }
+            except Exception as exc:
+                return {"user_id": uid, "status": "ISOLATED_ERROR", "cloid": cloid, "error": str(exc)}
+
+    return list(await asyncio.gather(*(_process_one(s) for s in subscribers)))

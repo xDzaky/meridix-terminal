@@ -93,6 +93,12 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
         lifespan=lifespan,
     )
     app.state.engine = engine
+    from src.api.rate_limiter import SlidingWindowRateLimiter, classify_rate_limit
+    from src.core.logging_security import install_secret_redaction_filter
+
+    install_secret_redaction_filter()
+    rate_limiter = SlidingWindowRateLimiter(redis_url=settings.redis_url)
+    app.state.rate_limiter = rate_limiter
 
     env_cors = os.getenv("CORS_ALLOWED_ORIGINS", "").strip()
     cors_origins = (
@@ -100,23 +106,68 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
         if env_cors
         else list(settings.cors_origin_list)
     )
+    cors_regex = os.getenv("CORS_ALLOWED_ORIGIN_REGEX", r"^https://([a-z0-9-]+\.)?meridix\.pages\.dev$").strip()
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cors_origins,
-        allow_origin_regex=r"^https://([a-z0-9-]+\.)?pages\.dev$",
+        allow_origin_regex=cors_regex,
         allow_credentials=True,
         allow_methods=["GET", "POST", "OPTIONS"],
-        allow_headers=["*"],
+        allow_headers=["Authorization", "Content-Type", "X-Requested-With", "X-Meridix-Nonce"],
     )
     app.include_router(billing_webhooks_router)
 
     @app.middleware("http")
-    async def security_headers_middleware(request: Request, call_next: Any) -> Any:
+    async def security_and_ratelimit_middleware(request: Request, call_next: Any) -> Any:
+        import hmac as _hmac
+
+        path = request.url.path
+        # SEC-03: Origin Bypass Protection (enforced whenever MERIDIX_ORIGIN_SECRET is configured)
+        origin_secret = os.getenv("MERIDIX_ORIGIN_SECRET", "").strip()
+        if (
+            origin_secret
+            and path.startswith("/api/")
+            and path not in {"/api/v1/health"}
+            and not path.startswith("/api/v1/webhooks/")
+            and request.method != "OPTIONS"
+        ):
+            provided = request.headers.get("X-Meridix-Origin-Secret", "")
+            if not provided or not _hmac.compare_digest(provided, origin_secret):
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "Direct origin access forbidden. Route traffic via Cloudflare Edge."},
+                )
+
+        # SEC-04: Real Redis Sliding-Window Rate Limiter (with in-memory fallback)
+        rl_limit = 120
+        rl_remaining = 120
+        if path.startswith("/api/") and path != "/api/v1/health" and request.method != "OPTIONS":
+            client_ip = (
+                request.headers.get("CF-Connecting-IP")
+                or (request.client.host if request.client else "unknown")
+            )
+            bucket, rl_limit = classify_rate_limit(path)
+            auth_hdr = request.headers.get("Authorization", "")
+            subject = f"{client_ip}:{hash(auth_hdr) & 0xFFFFFFFF}" if auth_hdr else client_ip
+            decision = rate_limiter.check(f"{bucket}:{subject}", limit=rl_limit, window_sec=60)
+            rl_remaining = decision.remaining
+            if not decision.allowed:
+                return JSONResponse(
+                    status_code=429,
+                    content={"detail": "Rate limit exceeded. Please slow down."},
+                    headers={
+                        "Retry-After": str(decision.retry_after_sec),
+                        "X-RateLimit-Limit": str(decision.limit),
+                        "X-RateLimit-Remaining": "0",
+                    },
+                )
+
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        response.headers["X-RateLimit-Limit"] = "120"
+        response.headers["X-RateLimit-Limit"] = str(rl_limit)
+        response.headers["X-RateLimit-Remaining"] = str(rl_remaining)
         return response
 
     @app.exception_handler(Exception)
@@ -1060,6 +1111,21 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
 
     @app.websocket("/ws/signals")
     async def websocket_signals(ws: WebSocket) -> None:
+        import hmac as _hmac
+
+        origin_secret = os.getenv("MERIDIX_ORIGIN_SECRET", "").strip()
+        if origin_secret:
+            provided = ws.headers.get("X-Meridix-Origin-Secret", "")
+            if not provided or not _hmac.compare_digest(provided, origin_secret):
+                await ws.close(code=1008, reason="Forbidden origin bypass")
+                return
+
+        client_ip = ws.headers.get("CF-Connecting-IP") or (ws.client.host if ws.client else "unknown")
+        if not rate_limiter.acquire_ws(client_ip, max_concurrent=5):
+            await ws.close(code=1008, reason="Too many concurrent WebSocket connections")
+            return
+
+        socket_id = f"{client_ip}:{id(ws)}"
         await ws.accept()
         sub_queue = engine.bus.subscribe()
         allowed_tfs = {"1m", "5m", "15m", "30m", "1H", "4H"}
@@ -1094,6 +1160,9 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
                         await ws.send_json({"type": "signal_live", "data": payload})
 
                 if recv_task in done:
+                    if not rate_limiter.check_ws_message(socket_id, limit=20, window_sec=60):
+                        await ws.close(code=1008, reason="WebSocket message rate limit exceeded")
+                        break
                     raw_msg = recv_task.result().strip()
                     action = raw_msg.lower()
                     req_tf = active_tf
@@ -1119,6 +1188,8 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
             pass
         finally:
             engine.bus.unsubscribe(sub_queue)
+            rate_limiter.clear_ws_socket(socket_id)
+            rate_limiter.release_ws(client_ip)
 
     if DASHBOARD_DIST_DIR.is_dir():
         assets_dir = DASHBOARD_DIST_DIR / "assets"
