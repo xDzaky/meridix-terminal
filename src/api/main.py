@@ -296,10 +296,11 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
     @app.get("/api/v1/market/bars", response_model=list[ChartOverlayBar])
     async def get_market_bars(
         asset: AssetSymbol = Query(default=AssetSymbol.XAUUSD),
-        timeframe: str = Query(default="1H", pattern=r"^(15m|1H|4H|1D|1W)$"),
+        timeframe: str = Query(default="1H", pattern=r"^(1m|5m|15m|30m|1H|4H|1D|1W)$"),
         limit: int = Query(default=120, ge=30, le=260),
     ) -> list[ChartOverlayBar]:
-        return await engine.get_chart_bars_with_overlays(asset=asset, timeframe=timeframe, limit=limit)
+        eff_tf = "15m" if timeframe in {"1m", "5m", "30m"} else timeframe
+        return await engine.get_chart_bars_with_overlays(asset=asset, timeframe=eff_tf, limit=limit)
 
     @app.get("/api/v1/news/recent", response_model=list[ScoredNewsItem])
     async def get_recent_news(

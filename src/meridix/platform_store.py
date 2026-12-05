@@ -1037,7 +1037,7 @@ class MeridixPlatformStore:
                     """
                     INSERT INTO paper_accounts
                     (user_id, initial_balance_usd, balance_usd, paper_enabled, risk_per_trade_pct, started_at, updated_at)
-                    VALUES (?, ?, ?, 1, 1.0, ?, ?)
+                    VALUES (?, ?, ?, 1, 5.0, ?, ?)
                     """,
                     (user_id, float(initial_balance_usd), float(initial_balance_usd), now, now),
                 )
@@ -1062,7 +1062,7 @@ class MeridixPlatformStore:
         new_bal = new_init if reset else float(acct["balance_usd"])
         new_enabled = acct["paper_enabled"] if paper_enabled is None else bool(paper_enabled)
         new_risk = float(risk_per_trade_pct) if risk_per_trade_pct is not None else float(acct["risk_per_trade_pct"])
-        new_risk = min(max(new_risk, 0.25), 2.0)
+        new_risk = min(max(new_risk, 0.25), 5.0)
 
         with self._connect() as conn:
             if reset:
@@ -1297,7 +1297,7 @@ class MeridixPlatformStore:
                 tp2_px = float(tp2) if (tp2 and tp2 > 0) else (live_price + (3.0 * risk_dist if side == "LONG" else -3.0 * risk_dist))
 
                 risk_usd = bal * (risk_pct / 100.0)
-                qty = min(risk_usd / risk_dist, (bal * 3.0) / live_price)
+                qty = min(risk_usd / risk_dist, (bal * 5.0) / live_price)
                 if qty <= 0:
                     continue
                 entry_fee = round(abs(live_price * qty) * 0.0005, 4)
