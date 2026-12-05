@@ -779,6 +779,53 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
 
         return await asyncio.to_thread(lambda: MeridixPlatformStore().get_revenue_summary(limit=limit))
 
+    @app.get("/api/v1/meridix/v22/cycle-intel")
+    async def get_v22_cycle_intel(asset: AssetSymbol = Query(default=AssetSymbol.BTCUSDT)) -> dict[str, Any]:
+        """Live causal V22 Multi-Repo Cycle-Alpha telemetry (ZigZag, Halving/MVRV, Moss 5-Pillar, Perp Spike Shield)."""
+        import numpy as np
+
+        from src.backtest.v9_sniper_runner import _load_pure_real_1h_dataframe
+        from src.quant.cycle_alpha_v22 import (
+            compute_causal_zigzag_structure,
+            compute_halving_cycle_and_mvrv_proxy,
+            compute_moss_five_pillar_signal,
+            detect_perp_manipulation_spike,
+        )
+        from src.quant.indicators import atr
+
+        def _compute() -> dict[str, Any]:
+            df, _, _ = _load_pure_real_1h_dataframe(asset, "2026-06-01", "2026-12-31")
+            opens = df["open"].to_numpy(dtype=np.float64)
+            highs = df["high"].to_numpy(dtype=np.float64)
+            lows = df["low"].to_numpy(dtype=np.float64)
+            closes = df["close"].to_numpy(dtype=np.float64)
+            volumes = df["volume"].to_numpy(dtype=np.float64) if "volume" in df.columns else np.ones(len(df))
+            ts_list = [t.to_pydatetime() if hasattr(t, "to_pydatetime") else t for t in df["timestamp_utc"].tolist()]
+            atr_14 = atr(highs, lows, closes, 14)
+            is_btc = asset == AssetSymbol.BTCUSDT
+
+            zz = compute_causal_zigzag_structure(highs, lows, closes, atr_14, min_move_pct=1.4 if is_btc else 0.7)
+            cyc = compute_halving_cycle_and_mvrv_proxy(ts_list, closes, is_btc=is_btc)
+            moss = compute_moss_five_pillar_signal(opens, highs, lows, closes, volumes, atr_14)
+            manip = detect_perp_manipulation_spike(opens, highs, lows, closes, volumes, atr_14)
+
+            return {
+                "engine": "V22_CYCLE_ALPHA_2027",
+                "asset": asset.value,
+                "latest_close": round(float(closes[-1]), 2),
+                "zigzag_structure_bias": float(zz["structure_bias"][-1]),
+                "zigzag_forming_leg_pct": round(float(zz["forming_leg_pct"][-1]), 2),
+                "halving_cycle_progress": round(float(cyc["cycle_progress"][-1]), 4),
+                "running_ath_drawdown_pct": round(float(cyc["ath_drawdown"][-1]) * 100.0, 2),
+                "mvrv_200d_proxy": round(float(cyc["mvrv_proxy"][-1]), 3),
+                "bottom_block_short": bool(cyc["bottom_block_short"][-1]),
+                "overheated_block_long": bool(cyc["overheated_block_long"][-1]),
+                "moss_five_pillar_score": round(float(moss[-1]), 3),
+                "perp_manipulation_blocked": bool(manip[-1]),
+            }
+
+        return await asyncio.to_thread(_compute)
+
     @app.get("/api/v1/meridix/guards/status")
     async def get_meridix_perps_guards_status() -> dict[str, Any]:
         """Return live status of the 5 Hyperliquid Perpetual Futures Safety Guards."""
