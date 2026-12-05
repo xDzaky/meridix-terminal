@@ -1,6 +1,6 @@
 # MERIDIX (`rt-market`) — Complete System Overview & AI Agent Reference
 
-> **Purpose of This Document:** Designed so **any AI coding agent or engineer** opening this repository in a fresh session (even without access to GitHub commit diffs) can immediately understand the entire MERIDIX platform architecture, quant engine (**V22 Multi-Repo Cycle-Alpha**), Hyperliquid execution guards, Supabase RLS schema, Landing Page + Dashboard routing, and verification commands in under 2 minutes.
+> **Purpose of This Document:** Designed so **any AI coding agent or engineer** opening this repository in a fresh session (even without access to GitHub URLs or commit diffs) can immediately understand the entire MERIDIX platform architecture, quant engines (**V23 Adaptive Shield & BEP-Gated 6x Pyramid** + **V22 Multi-Repo Cycle-Alpha**), Hyperliquid execution guards, Supabase RLS schema, Landing Page + Dashboard routing, and verification commands in under 2 minutes.
 
 ---
 
@@ -39,6 +39,16 @@ Built on top of **V21 Dual-Mode 2027** (`Mode 1 Launchpad < Rp15M → Mode 2 Agg
 | **Blind OOS (Jul–Des 2026)** | V21 Baseline | Rp86.618.057 | +1,632.36% | 131 | 84.73% | 15.27% | 4.34 | 2.37 | 36.28% | 35.30% | +1,135.15% |
 | **Blind OOS (Jul–Des 2026)** | **V22 Cycle-Alpha** | **Rp93.403.919** | **+1,768.08%** | 117 | **86.32%** | **13.68%** | **4.84** | 2.29 | **31.76%** | **30.42%** | **+1,743.11%** |
 
+### 2B. Production Upgrade: **V23 Adaptive Shield & BEP-Gated 6x Pyramid** (`src/quant/v23_adaptive_pyramid.py`)
+
+Deployed live on `meridix-worker` (**15-second fast loop**) and `MeridixPlatformStore.process_paper_signal_and_prices()`:
+- **Timeframe Lock (`1H`):** Empirical 2026 BTC `$250` backtest across `1D`, `4H`, `1H`, `30m`, `15m`, `5m` (`106,509` 5m bars, 0 gaps) proved **`1H` is the only profitable execution timeframe** under Hyperliquid Perps friction (`0.095%/side` + spread + 8h funding). Lower TFs (`30m`/`15m`/`5m`) suffer negative expectancy due to fee drag; `1D`/`4H` act as causal `HTF Bias` filters.
+- **Regime Classifier (`classify_live_v23_state`):** Classifies each bar into `SUPER_TREND` (`ADX >= 26, CHOP <= 48, KER >= 0.30`), `TRENDING`, `SIDEWAYS` (`CHOP >= 54 | ADX < 20 | KER < 0.22`), or `VOL_SHOCK` (`vol_z >= 2.6 & |body/ATR| >= 1.60` or `atr_ratio >= 1.95 & |body/ATR| >= 1.35`).
+- **BEP-Gated 6x Pyramid (`max_slots=6, max_unbep_slots=2`):** Slots 1–2 open normally on `1H` confirmation; Slots 3–6 unlock **ONLY** when `unbep_count < 2` (prior slots are already risk-free at `OPEN_BEP_SECURED`) and regime is not `VOL_SHOCK`/`SIDEWAYS` (`SIDEWAYS` caps at 2 slots).
+- **Smart Two-Stage Adaptive BEP:** At `+0.28R` (`TP1`, 18% partial), clean low-vol trends (`TRENDING`/`SUPER_TREND`, `atr_ratio < 1.35`, `vol_z < 1.8`, `side * moss >= 0.15`) enter `OPEN_RETEST_BUFFER` (`-0.30R` SL buffer) so healthy entry-area retests don't prematurely stop out runners; promotes to `OPEN_BEP_SECURED` (True BEP) at `+0.55R` or immediately on any warning. High-vol / sideways / adverse flow snaps to `OPEN_BEP_SECURED` immediately at `+0.28R`.
+- **Flash-Crash Shock Shield:** Adverse volume/velocity shock (`vol_z >= 2.3 & adverse body >= 1.25 ATR` or `>= 2.15 ATR`) triggers immediate `FLASH_SHOCK_CUT` on losing un-BEP'd trades (`< -0.15R`) and `FLASH_PROFIT_LOCK` (locks 55% of open profit) on winning runners (`>= +0.45R`).
+- **Verified BTC `$250` Result (Jan 1 – Dec 5, 2026):** `$250 → $8,437.00 (+3,274.8%)` | `99` trades | `PF 4.53` | **Sharpe `4.49`** (vs V22 4-Slot `3.61` & 6-Slot `3.14`) | **Max DD `29.2%`** (vs `33.5%`) | **2x Stress `$7,213.00` (PF `4.23`)**. Full report: `reports/btc_250_mtf_backtest_2026.md`.
+
 ---
 
 ## 3. Five Hyperliquid Perpetual Futures Safety Guards & Execution Stack
@@ -64,6 +74,8 @@ Implemented in `src/meridix/hl_perps_guards.py`, `src/meridix/fanout_executor.py
 | `POST /api/v1/signals/evaluate` | Real-time multi-factor signal evaluation (graceful intraday fallback for `1m`/`5m`/`30m`) |
 | `GET /api/v1/meridix/overview` | Platform overview, wallet/bot status, revenue summary, Supabase sync status |
 | `GET /api/v1/meridix/pnl-calendar` | AXIOM-style monthly daily PnL calendar aggregation |
+| `GET /api/v1/meridix/paper/portfolio` | Live 24/7 V23 Paper Demo balance, equity curve, open stacked slots & execution history |
+| `POST /api/v1/meridix/paper/configure` | Configure/reset Paper Demo starting balance (`$100`/`$250`/`$1,000`) & risk % per trade |
 | `GET /api/v1/meridix/v22/cycle-intel` | Live V22 ZigZag, Halving Progress, 200D MVRV Proxy, Moss 5-Pillar, & Perp Spike Shield |
 | `GET /api/v1/meridix/guards/status` | Live status of all 5 Hyperliquid Perpetual Futures safety guards |
 | `GET /api/v1/meridix/billing/status` | RBAC role, subscription validity, and on-chain Builder Fee status |
@@ -79,8 +91,8 @@ Implemented in `src/meridix/hl_perps_guards.py`, `src/meridix/fanout_executor.py
 ```text
 rt-market/
 ├── src/
-│   ├── api/            # main.py (FastAPI + non-blocking warmup), engine_service.py, autopilot.py
-│   ├── quant/          # cycle_alpha_v22.py, indicators_v14..v18.py, smc_ict_volume.py, chart_annotations.py
+│   ├── api/            # main.py (FastAPI + non-blocking warmup), worker.py (15s V23 fast worker), engine_service.py, autopilot.py
+│   ├── quant/          # v23_adaptive_pyramid.py, cycle_alpha_v22.py, indicators_v14..v18.py, smc_ict_volume.py, chart_annotations.py
 │   ├── portfolio/      # v22_cycle_enhanced_2027.py, v21_dual_mode_2027.py, v19..v20
 │   └── meridix/        # crypto_vault.py, platform_store.py, supabase_store.py, billing_guard.py,
 │                       # hl_perps_guards.py, fanout_executor.py, reconciler.py
@@ -92,8 +104,8 @@ rt-market/
 │   └── worker.js       # Routes / -> landing.html, /app/* -> index.html, /api/* -> API_ORIGIN
 ├── supabase/           # config.jsonc + migrations/ (001_meridix_rls + 002_meridix_billing_and_perps)
 ├── infra/              # docker-compose.local.yml (<1.1GB RAM), docker-compose.prod.yml, Caddyfile, deploy-pakaicloud.sh
-├── tests/              # test_cycle_alpha_v22, test_hl_perps_guards, test_rbac_and_billing, test_supabase_store, test_meridix_platform
-└── reports/            # backtest_v22_cycle_alpha_vs_v21.md, backtest_v21_dual_mode_2027_5jt.md
+├── tests/              # test_v23_adaptive_pyramid, test_cycle_alpha_v22, test_hl_perps_guards, test_rbac_and_billing, test_supabase_store, test_meridix_platform
+└── reports/            # btc_250_mtf_backtest_2026.md, backtest_v22_cycle_alpha_vs_v21.md, backtest_v21_dual_mode_2027_5jt.md
 ```
 
 ---
@@ -104,7 +116,7 @@ rt-market/
 2. **Run Python Quality & Tests (Offline-Safe):**
    ```bash
    ruff check src vendor tests
-   TWELVEDATA_API_KEY="" FRED_API_KEY="" pytest -q tests/test_cycle_alpha_v22.py tests/test_meridix_platform.py tests/test_rbac_and_billing.py tests/test_hl_perps_guards.py tests/test_supabase_store.py
+   TWELVEDATA_API_KEY="" FRED_API_KEY="" pytest -q tests/test_v23_adaptive_pyramid.py tests/test_cycle_alpha_v22.py tests/test_meridix_platform.py tests/test_rbac_and_billing.py tests/test_hl_perps_guards.py tests/test_supabase_store.py
    ```
 3. **Run Dashboard Build, Typecheck, Lint & Tests:**
    ```bash

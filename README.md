@@ -1,6 +1,6 @@
 # MERIDIX — Non-Custodial 24/7 Quantitative Trading & Signal Platform (`BTC` & `XAU/PAXG`)
 
-Platform kuantitatif *real-time* dan eksekusi *non-custodial* lintas aset untuk **Bitcoin (`BTC/USDT` / `BTC-PERP`)** dan **Spot Gold (`XAU/USD` / `PAXG-PERP`)** berbasis **V22 Multi-Repo Cycle-Alpha** (`+4,924%` FY 2026 · `86.32%` Blind OOS Win/BEP · PF `4.84`), **6-Factor Multi-Confluence + SMC/ICT Auto-Draw**, **5 Hyperliquid Perps Safety Guards**, **Hybrid Billing Gate (Subscription + 0.05% On-Chain Builder Fee)**, **Supabase PostgreSQL 17 + RLS**, serta **Neon Obsidian Landing Page (`/`) + TradingView Dashboard (`/app`)**.
+Platform kuantitatif *real-time* dan eksekusi *non-custodial* lintas aset untuk **Bitcoin (`BTC/USDT` / `BTC-PERP`)** dan **Spot Gold (`XAU/USD` / `PAXG-PERP`)** berbasis **V23 Adaptive Shield & BEP-Gated 6x Pyramid** (`$250 → $8,437`, `+3,274.8%` BTC 2026 · Sharpe `4.49` · Max DD `29.2%` · 15s Fast Worker) di atas fondasi **V22 Multi-Repo Cycle-Alpha** (`+4,924%` FY 2026 · `86.32%` Blind OOS Win/BEP · PF `4.84`), **6-Factor Multi-Confluence + SMC/ICT Auto-Draw**, **5 Hyperliquid Perps Safety Guards**, **Hybrid Billing Gate (Subscription + 0.05% On-Chain Builder Fee)**, **Supabase PostgreSQL 17 + RLS**, serta **Neon Obsidian Landing Page (`/`) + TradingView Dashboard (`/app`)**.
 
 > ### 🤖 Arahan Wajib untuk AI Agent (Baca Ini Terlebih Dahulu!)
 > Jika kamu adalah AI Agent yang membuka repository ini di sesi/chat baru (termasuk jika akses ke commit diff GitHub terbatas), **cukup baca dokumen di repo ini sesuai urutan berikut** untuk memahami 100% arsitektur, rumus, endpoint, dan aturan keamanan proyek:
@@ -16,7 +16,8 @@ Platform kuantitatif *real-time* dan eksekusi *non-custodial* lintas aset untuk 
 
 | Dokumen | Isi & Cakupan |
 | :--- | :--- |
-| **[docs/SYSTEM_OVERVIEW_FOR_AI_AGENTS.md](docs/SYSTEM_OVERVIEW_FOR_AI_AGENTS.md)** | **Referensi utama mandiri untuk AI Agent & Developer (cukup baca file ini untuk paham seluruh sistem MERIDIX tanpa perlu baca commit diff).** |
+| **[docs/SYSTEM_OVERVIEW_FOR_AI_AGENTS.md](docs/SYSTEM_OVERVIEW_FOR_AI_AGENTS.md)** | **Referensi utama mandiri untuk AI Agent & Developer (cukup baca file ini + README untuk paham seluruh sistem MERIDIX V22/V23 tanpa perlu akses URL/commit diff GitHub).** |
+| **[reports/btc_250_mtf_backtest_2026.md](reports/btc_250_mtf_backtest_2026.md)** | **Laporan lengkap backtest BTC `$250` semua timeframe (`1D`–`5m`), Cross-TF Stacking, & V23 BEP-Gated 6x Pyramid (`$250 → $8,437`, Sharpe `4.49`, Max DD `29.2%`, 2x Stress `$7,213`).** |
 | **[reports/backtest_v22_cycle_alpha_vs_v21.md](reports/backtest_v22_cycle_alpha_vs_v21.md)** | **Laporan ablasi V22 Multi-Repo Cycle-Alpha vs V21 Dual-Mode (Rp5jt → Rp251,22jt, 84.91% FY / 86.32% OOS Win/BEP, PF 4.13 / 4.84, Sharpe 2.74).** |
 | **[AGENT_HANDOFF_2027.md](AGENT_HANDOFF_2027.md)** | Master AI Agent Handoff & Playbook Eksekusi 24/7 (Dual-Mode, Auto-BEP, SL Self-Learning). |
 | **[docs/meridix-complete-local-to-production-blueprint.md](docs/meridix-complete-local-to-production-blueprint.md)** | Blueprint lengkap Local Testnet → Pakaicloud Production (Hybrid Billing, RBAC, 5 Hyperliquid Perps Guards, Reconciler, Supabase RLS). |
@@ -29,6 +30,49 @@ Platform kuantitatif *real-time* dan eksekusi *non-custodial* lintas aset untuk 
 | **[DESIGN.md](DESIGN.md)** | Sistem desain token tunggal (*Bullion & Satoshi Terminal*) untuk Dashboard UI yang responsif (`360 / 768 / 1280 px`) dan patuh WCAG 2.2 AA. |
 | **[xau-btc-realtime-signal-prd.md](xau-btc-realtime-signal-prd.md)** | Blueprint & Product Requirements Document (PRD v1.0) sumber spesifikasi proyek. |
 | **[docs/rt-market-audit-and-upgrade-plan.md](docs/rt-market-audit-and-upgrade-plan.md)** | Laporan audit forensik & spesifikasi upgrade v2 (Feed Guard, SMC, Time Machine 10.000x, Risk Firewall, & Backtest Repair). |
+
+---
+
+## Update Terbaru: MERIDIX V23 — Adaptive Shield & BEP-Gated 6x Pyramid (Self-Contained Logic Spec)
+
+> **Catatan untuk AI Agent (Offline / Restricted GitHub Access):** Seluruh spesifikasi matematika, state machine, dan hasil uji V23 dirangkum lengkap di bawah ini agar dapat dipahami 100% langsung dari `README.md` tanpa perlu membuka link eksternal.
+
+### 1. Kenapa Eksekusi Bot 24/7 (Paper & Real) Terkunci di Timeframe `1H`?
+Hasil uji backtest 100% pure real data BTC/USDT (`106.509` candle `5m`, **0 gap**, 1 Jan – 5 Des 2026, modal `$250`, friksi ketat Hyperliquid Perps `0.095%/side` + spread `1 bps` + funding `0.005%/8h`):
+- **`1H` adalah SATU-SATUNYA timeframe yang profit & lolos 2x Stress Test** (`PF 1.56`, `WR/BEP 87.7%`, `+62.9%` Fixed 5% / `+164.3%` Dynamic).
+- **`30m` (`-29.0%`), `15m` (`-61.3%`), `5m` (`-96.9%`)** merugi karena jarak SL ATR terlalu sempit sehingga fee Perps + whipsaw memakan 30%–60% dari 1R tiap trade.
+- **`1D` & `4H`** dipakai sebagai **filter arah (`HTF Bias`)**, bukan entry terpisah di BTC 2026 yang choppy. Chart `5m/15m/30m/4H/1D` tetap tersedia di UI sebagai alat analisis visual SMC/ICT Auto-Draw.
+
+### 2. Lima Pilar Matematika V23 (`src/quant/v23_adaptive_pyramid.py`, `src/meridix/platform_store.py`, `src/api/worker.py`)
+1. **Regime & Volatility Classifier (`classify_live_v23_state` / `compute_v23_regime_arrays`):**
+   - Menghitung secara kausal: `atr_ratio = ATR(14) / SMA(ATR14, 100)`, `vol_z = (vol - SMA20) / STD20`, `bar_body_atr = (close - open) / ATR14`, `ADX(14)`, `CHOP(14)`, `KER(20)`.
+   - **`VOL_SHOCK`:** `(vol_z >= 2.6 & |bar_body_atr| >= 1.60)` atau `(atr_ratio >= 1.95 & |bar_body_atr| >= 1.35)` → **blokir total entry baru**.
+   - **`SUPER_TREND`:** `ADX >= 26 & CHOP <= 48 & KER >= 0.30` → izinkan penuh **6x Pyramid** + uncapped runner.
+   - **`SIDEWAYS`:** `CHOP >= 54` atau `ADX < 20` atau `KER < 0.22` → batasi maksimal **2 slot** & percepat Hard-BEP.
+   - **`TRENDING`:** kondisi tren normal di antara `SIDEWAYS` dan `SUPER_TREND`.
+2. **BEP-Gated 6x Pyramid (`max_slots = 6`, `max_unbep_slots = 2`):**
+   - **Slot 1 & 2** boleh dibuka normal saat ada konfirmasi `1H` searah `HTF Bias`.
+   - **Slot 3 hingga 6** **HANYA boleh dibuka jika jumlah posisi yang belum BEP `< 2`** (posisi sebelumnya sudah di `OPEN_BEP_SECURED`, risiko = `$0` / *house money*) dan regime bukan `VOL_SHOCK` atau `SIDEWAYS`.
+   - Mencegah risiko *simultaneous 6-SL wipeout* saat terjadi flash-crash mendadak.
+3. **Smart Two-Stage Adaptive BEP (Immediate Hard-BEP vs Delayed Retest Buffer):**
+   - Saat harga mencapai **`+0.28R`** (`TP1`, ambil partial `18%`, sisakan `82%` runner):
+     - **Retest Sehat (`TRENDING`/`SUPER_TREND`, `atr_ratio < 1.35`, `vol_z < 1.8`, `side * moss_sig >= 0.15`, bukan shock):** pindah ke state `OPEN_RETEST_BUFFER` dan geser SL ke **`-0.30R`** (pangkas risiko 70% sambil memberi ruang napas jika chart *sideways/retest* dulu di area entry sebelum terbang ke TP2).
+     - **Volatilitas Tinggi / `SIDEWAYS` / `VOL_SHOCK` / Adverse Flow:** langsung pindah ke `OPEN_BEP_SECURED` (**Immediate True BEP** di harga entry).
+   - State `OPEN_RETEST_BUFFER` otomatis dipromosikan ke **`OPEN_BEP_SECURED`** (True BEP) segera saat harga menyentuh **`+0.55R`** ATAU muncul tanda peringatan (`is_adverse_shock`, `SIDEWAYS/VOL_SHOCK`, atau `side * moss_sig < 0`).
+4. **Flash-Crash & Adverse Volume-Shock Shield:**
+   - `is_adverse_shock`: `(vol_z >= 2.3 & side * bar_body_atr <= -1.25)` atau `(side * bar_body_atr <= -2.15)` atau wick burst `>= 1.8× ATR` dengan `vol_z >= 3.0`.
+   - Jika posisi belum BEP dan sedang minus (`unreal_r < -0.15`): eksekusi langsung **`FLASH_SHOCK_CUT`** sebelum menyentuh full `-1.0R` SL.
+   - Jika posisi sudah profit (`unreal_r >= +0.45R`): eksekusi **`FLASH_PROFIT_LOCK`** (kunci 55% profit berjalan ke `current_sl` & set `OPEN_BEP_SECURED`) agar tumpukan 4–6 posisi terlindungi dari flash wick.
+5. **Fast 15-Second Worker Loop (`src/api/worker.py`):**
+   - Evaluasi harga live, regime V23, Moss 5-Pillar, SMC `1H [LIVE]` setup, Adaptive BEP, dan Flash-Crash Shield setiap **15 detik** (4x lebih cepat dari loop 60 detik sebelumnya) sehingga konfirmasi candle close tidak pernah tertinggal.
+
+### 3. Ringkasan Backtest Terverifikasi V23 vs V22 (`$250` BTC | 1 Jan – 5 Des 2026)
+
+| Engine | Trades | Win/BEP % | Modal Akhir (`$250`) | Net Return | PF | Sharpe | Max DD | 2x Stress Test |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `V22 Raw 4 Slots` | 134 | 88.8% | `$8,066.00` | `+3,126.4%` | 5.02 | 3.61 | `33.5%` | `$6,551.00` (PF 4.79) |
+| `V22 Raw 6 Slots` | 140 | 89.3% | `$13,977.00` | `+5,490.8%` | 5.41 | 3.14 | `33.5%` | `$11,094.00` (PF 5.21) |
+| **`V23 BEP-Gated 6x (max_unbep=2)`** ⭐ | **99** | **81.8%** | **`$8,437.00`** | **`+3,274.8%`** | **4.53** | **4.49** | **`29.2%`** | **`$7,213.00` (PF 4.23)** |
 
 ---
 
@@ -102,7 +146,8 @@ rt-market/
 ├── src/
 │   ├── core/                  # schemas.py, config.py, ratelimit.py, feed_guard.py, redis_bus.py, db.py
 │   ├── ingestion/             # xau_stream, btc_stream, btc_backfill, yahoo_feed, macro_fred, cot_cftc, onchain_btc, news_calendar
-│   ├── quant/                 # indicators, levels, smc, orderflow, sentiment_finbert, kronos_predictor, timemachine, signal_scorer
+│   ├── quant/                 # v23_adaptive_pyramid, cycle_alpha_v22, indicators, levels, smc, orderflow, sentiment_finbert, kronos_predictor, timemachine, signal_scorer
+│   ├── meridix/               # platform_store (V23 6x paper manager), crypto_vault, billing_guard, hl_perps_guards, fanout_executor, reconciler, supabase_store
 │   ├── agents/                # graph.py (Bull/Bear Debate), prompts.py, tools.py (sandboxed reader)
 │   ├── risk/                  # position_sizer.py (ATR ladder), portfolio_skfolio.py (HRP & CVaR), firewall.py
 │   ├── backtest/              # nautilus_runner.py (causal bar-by-bar backtest), diagnostics.py (RankIC ablation)

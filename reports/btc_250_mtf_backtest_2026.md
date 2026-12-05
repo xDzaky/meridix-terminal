@@ -61,3 +61,22 @@ Cara stacking yang **terbukti secara matematis paling profit dan paling aman** a
 | **3 Slots (Triple Entry)** | 121 | 88.4% | 11.6% | `$4,399.00` | `+1,659.6%` | 4.08 | 4.04 | `29.3%` | `$3,080.00` (PF 3.72) |
 | **4 Slots (Quad Entry — Default V22)** ⭐ *Balanced* | 134 | **88.8%** | **11.2%** | **`$8,066.00`** | **`+3,126.4%`** | **5.02** | **3.61** | `33.5%` | **`$6,551.00` (PF 4.79)** |
 | **6 Slots (6x Pyramid)** | 140 | **89.3%** | **10.7%** | **`$13,977.00`** | **`+5,490.8%`** | **5.41** | 3.14 | `33.5%` | **`$11,094.00` (PF 5.21)** |
+
+---
+
+## 4. Hasil Backtest Engine Baru **MERIDIX V23 BEP-Gated 6x Pyramid + Adaptive BEP + Flash-Crash Shield** (`$250` BTC)
+
+| Engine | Trades | Win/BEP % | Full SL % | Modal Akhir (`$250`) | Net Return | PF | Sharpe | Max DD | 2x Stress Test |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `V22 Raw 4 Slots` | 134 | 88.8% | 11.2% | `$8,066.00` | `+3,126.4%` | 5.02 | 3.61 | `33.5%` | `$6,551.00` (PF 4.79) |
+| `V22 Raw 6 Slots` | 140 | 89.3% | 10.7% | `$13,977.00` | `+5,490.8%` | 5.41 | 3.14 | `33.5%` | `$11,094.00` (PF 5.21) |
+| **`V23 BEP-Gated 6x (max_unbep=2)`** ⭐ | **99** | **81.8%** | **18.2%** | **`$8,437.00`** | **`+3,274.8%`** | **4.53** | **4.49** | **`29.2%`** | **`$7,213.00` (PF 4.23)** |
+| `V23 BEP-Gated 6x (max_unbep=1)` | 76 | 78.9% | 21.1% | `$1,325.00` | `+430.0%` | 2.79 | 4.05 | `28.4%` | `$1,094.00` (PF 2.50) |
+
+**Aktivasi V23 Shields sepanjang 2026 (`max_unbep=2`):**
+- `vol_shock_entry_blocked`: **114x** (memblokir entry FOMO saat flash-crash / news spike)
+- `sideways_slot_capped`: **105x** (membatasi maksimal 2 slot saat market sideways)
+- `bep_gate_blocked`: **28x** (menahan slot 3–6 hingga posisi sebelumnya BEP-aman)
+- `delayed_bep_used`: **30x** vs `immediate_bep_used`: **57x** (memberi ruang napas `-0.30R` saat retest sehat di tren bersih, dan langsung Hard-BEP saat volatilitas tinggi / sideways / adverse flow)
+- `flash_shock_cut`: **2x** + `flash_profit_lock`: **3x** (memotong loss awal & mengunci 55% profit runner saat terjadi volume shock berlawanan)
+- `pyramid_slots_3_to_6`: **14x** (berhasil 3x–6x pyramid dengan risiko posisi sebelumnya sudah $0)
