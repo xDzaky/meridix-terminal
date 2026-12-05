@@ -51,7 +51,7 @@ const workerSrc = join(root, "worker.js");
 if (existsSync(workerSrc)) {
   copyFileSync(workerSrc, join(distDir, "_worker.js"));
 }
-for (const imgName of ["hero-bg.jpg", "meridian-globe.jpg"]) {
+for (const imgName of ["hero-bg.jpg", "meridian-globe.jpg", "logo.avif"]) {
   const imgSrc = join(srcDir, "assets", imgName);
   if (existsSync(imgSrc)) {
     copyFileSync(imgSrc, join(assetsDir, imgName));

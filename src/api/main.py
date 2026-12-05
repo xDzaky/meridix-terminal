@@ -292,6 +292,8 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
 
         return await asyncio.to_thread(_exec)
 
+    _chart_history_cache: dict[tuple[str, str, int], tuple[float, dict[str, Any]]] = {}
+
     @app.get("/api/v1/chart/history")
     async def get_chart_history(
         asset: str = Query(default="XAU/USD"),
@@ -299,12 +301,19 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
         limit: int = Query(default=1500, ge=10, le=10000),
     ) -> dict[str, Any]:
         """Serve merged real-time + full-year historical OHLCV bars (1m/5m/15m/30m/1H/4H/1D) with zero delay."""
+        import time as _time
+
         sym = AssetSymbol.BTCUSDT if "BTC" in asset.upper() else AssetSymbol.XAUUSD
         tf_norm_map = {
             "1M": "1m", "5M": "5m", "15M": "15m", "30M": "30m",
             "1H": "1H", "4H": "4H", "1D": "1D",
         }
         tf_key = tf_norm_map.get(timeframe.upper(), "1H")
+        cache_key = (sym.value, tf_key, limit)
+        cached_entry = _chart_history_cache.get(cache_key)
+        now_mono = _time.monotonic()
+        if cached_entry and (now_mono - cached_entry[0]) < 15.0:
+            return cached_entry[1]
 
         live_bars_rows: list[dict[str, Any]] = []
         live_source = "local_history"
@@ -369,7 +378,7 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
                 # Fallback 3 (BTC & XAU): Yahoo Finance intraday/hourly real-time chart
                 yf_sym = "BTC-USD" if sym == AssetSymbol.BTCUSDT else "GC=F"
                 yf_iv = {"1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1H": "60m", "4H": "60m", "1D": "1d"}[tf_key]
-                yf_rng = {"1m": "1d", "5m": "5d", "15m": "5d", "30m": "1mo", "1H": "1mo", "4H": "3mo", "1D": "1y"}[tf_key]
+                yf_rng = {"1m": "1d", "5m": "5d", "15m": "5d", "30m": "1mo", "1H": "3mo", "4H": "6mo", "1D": "2y"}[tf_key]
                 try:
                     resp = await hc.get(
                         f"https://query1.finance.yahoo.com/v8/finance/chart/{yf_sym}",
@@ -433,30 +442,7 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
             src = live_source
             pure_real = True
 
-            if tf_key in {"1H", "4H", "1D"} or not live_bars_rows:
-                df, hist_src, hist_real = _load_pure_real_1h_dataframe(sym, "2026-01-01", "2026-12-31")
-                work = df[["timestamp_utc", "open", "high", "low", "close", "volume"]].copy()
-                work["timestamp_utc"] = pd.to_datetime(work["timestamp_utc"], utc=True)
-                if tf_key == "4H":
-                    work = (
-                        work.set_index("timestamp_utc")
-                        .resample("4h", label="right", closed="right")
-                        .agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"})
-                        .dropna(subset=["open", "close"])
-                        .reset_index()
-                    )
-                elif tf_key == "1D":
-                    work = (
-                        work.set_index("timestamp_utc")
-                        .resample("1d", label="right", closed="right")
-                        .agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"})
-                        .dropna(subset=["open", "close"])
-                        .reset_index()
-                    )
-                frames.append(work)
-                src = f"{hist_src}+{live_source}" if live_bars_rows else hist_src
-                pure_real = hist_real
-
+            df_live = pd.DataFrame()
             if live_bars_rows:
                 df_live = pd.DataFrame(live_bars_rows)
                 df_live["timestamp_utc"] = pd.to_datetime(df_live["timestamp_utc"], utc=True)
@@ -472,6 +458,57 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
                     df_live["timestamp_utc"] = df_live["timestamp_utc"].dt.floor("h")
                 elif tf_key == "1D":
                     df_live["timestamp_utc"] = df_live["timestamp_utc"].dt.floor("d")
+                df_live = (
+                    df_live.sort_values("timestamp_utc")
+                    .drop_duplicates(subset=["timestamp_utc"], keep="last")
+                    .reset_index(drop=True)
+                )
+
+            if tf_key in {"1H", "4H", "1D"} or df_live.empty:
+                df, hist_src, hist_real = _load_pure_real_1h_dataframe(sym, "2026-01-01", "2026-12-31")
+                hist_is_synthetic = (
+                    not hist_real
+                    or "fallback" in hist_src.lower()
+                    or "synthetic" in hist_src.lower()
+                    or "deterministic" in hist_src.lower()
+                )
+                # NEVER splice synthetic/offline fallback bars with real live exchange candles
+                if not hist_is_synthetic or df_live.empty:
+                    work = df[["timestamp_utc", "open", "high", "low", "close", "volume"]].copy()
+                    work["timestamp_utc"] = pd.to_datetime(work["timestamp_utc"], utc=True)
+                    if tf_key == "4H":
+                        work = (
+                            work.set_index("timestamp_utc")
+                            .resample("4h", label="right", closed="right")
+                            .agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"})
+                            .dropna(subset=["open", "close"])
+                            .reset_index()
+                        )
+                    elif tf_key == "1D":
+                        work = (
+                            work.set_index("timestamp_utc")
+                            .resample("1d", label="right", closed="right")
+                            .agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"})
+                            .dropna(subset=["open", "close"])
+                            .reset_index()
+                        )
+                    if not df_live.empty and not work.empty:
+                        live_start = df_live["timestamp_utc"].min()
+                        work = work[work["timestamp_utc"] < live_start]
+                        # Verify price continuity (<12% jump) before prepending historical archive
+                        if not work.empty:
+                            last_hist_close = float(work.iloc[-1]["close"])
+                            first_live_open = float(df_live.iloc[0]["open"])
+                            if last_hist_close > 0 and abs(first_live_open - last_hist_close) / last_hist_close < 0.12:
+                                frames.append(work)
+                                src = f"{hist_src}+{live_source}"
+                                pure_real = hist_real
+                    elif not work.empty:
+                        frames.append(work)
+                        src = hist_src
+                        pure_real = not hist_is_synthetic
+
+            if not df_live.empty:
                 frames.append(df_live)
 
             merged = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
@@ -482,6 +519,17 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
                     .tail(limit)
                     .reset_index(drop=True)
                 )
+                # Final defensive spike filter: drop isolated >25% cross-source glitch candles
+                if len(merged) >= 3:
+                    keep_mask = [True] * len(merged)
+                    c_vals = merged["close"].to_numpy(dtype=float)
+                    for i_c in range(1, len(c_vals) - 1):
+                        prev_c = c_vals[i_c - 1]
+                        curr_c = c_vals[i_c]
+                        next_c = c_vals[i_c + 1]
+                        if prev_c > 0 and abs(curr_c - prev_c) / prev_c > 0.25 and abs(next_c - prev_c) / prev_c < 0.15:
+                            keep_mask[i_c] = False
+                    merged = merged.loc[keep_mask].reset_index(drop=True)
 
             closes = merged["close"].to_numpy(dtype=float) if not merged.empty else []
             opens = merged["open"].to_numpy(dtype=float) if not merged.empty else []
@@ -553,7 +601,11 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
                 },
             }
 
-        return await asyncio.to_thread(_load_hist)
+        result = await asyncio.to_thread(_load_hist)
+        if len(_chart_history_cache) >= 16:
+            _chart_history_cache.clear()
+        _chart_history_cache[cache_key] = (now_mono, result)
+        return result
 
     @app.get("/api/v1/analysis-history")
     async def get_analysis_history(limit: int = Query(default=40, ge=5, le=200)) -> dict[str, Any]:

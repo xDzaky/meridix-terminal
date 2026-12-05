@@ -953,6 +953,16 @@ body {
   gap: var(--space-3);
 }
 
+.brand-logo-img {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
+  object-fit: cover;
+  display: block;
+  flex-shrink: 0;
+  border: 1px solid var(--border-subtle);
+}
+
 .brand-mark {
   width: 34px;
   height: 34px;
