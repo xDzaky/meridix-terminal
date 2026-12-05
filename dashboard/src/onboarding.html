@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MERIDIX — Connect Wallet &amp; Create Account</title>
+    <link rel="icon" type="image/avif" href="/assets/logo.avif" />
+    <link rel="stylesheet" href="/assets/styles.css" />
+    <style>
+      .onboarding-shell {
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: var(--space-5);
+        background: var(--bg-canvas);
+      }
+      .onboarding-brand {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-3);
+        text-decoration: none;
+        margin-bottom: var(--space-5);
+      }
+      .onboarding-card {
+        width: 100%;
+        max-width: 460px;
+        background: var(--bg-surface);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-lg);
+        padding: var(--space-6);
+        box-shadow: var(--shadow-lg);
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-4);
+      }
+      .pw-strength-bar {
+        height: 4px;
+        border-radius: var(--radius-full);
+        background: var(--bg-elevated);
+        overflow: hidden;
+        margin-top: var(--space-1);
+      }
+      .pw-strength-fill {
+        height: 100%;
+        width: 0%;
+        background: var(--accent-mint);
+        transition-property: width;
+        transition-duration: 180ms;
+      }
+      .pw-error {
+        color: var(--signal-sell);
+        font-size: var(--text-xs);
+        margin-top: var(--space-1);
+      }
+    </style>
+  </head>
+  <body>
+    <main class="onboarding-shell">
+      <a href="/" class="onboarding-brand" title="Back to MERIDIX Home">
+        <img src="/assets/logo.avif" alt="MERIDIX" width="36" height="36" class="brand-logo-img" />
+        <span class="brand-wordmark">MERIDIX</span>
+      </a>
+
+      <section class="onboarding-card" aria-labelledby="onboarding-title">
+        <div>
+          <h1 id="onboarding-title" class="panel-title">Non-Custodial Onboarding</h1>
+          <p class="panel-meta">Connect your EVM wallet &amp; create your MERIDIX account in one step. Zero fund custody.</p>
+        </div>
+
+        <div class="auth-mode-tabs" role="tablist" aria-label="Onboarding Mode">
+          <button type="button" role="tab" id="ob-tab-signup" class="auth-tab-btn" aria-selected="true">Create Account</button>
+          <button type="button" role="tab" id="ob-tab-signin" class="auth-tab-btn" aria-selected="false">Sign In</button>
+        </div>
+
+        <!-- TAB 1: CREATE ACCOUNT (WALLET-FIRST + CONFIRM PASSWORD) -->
+        <form id="ob-signup-form" class="wizard-form">
+          <div class="field-group">
+            <span class="wizard-label">Step A — Connect Wallet (EIP-6963)</span>
+            <div id="ob-wallet-list" class="wallet-provider-grid" role="group" aria-label="Detected EVM Wallets"></div>
+            <div id="ob-wallet-badge" class="pill pill-live tabular" style="margin-top: 8px;" hidden></div>
+            <p class="wallet-hint">
+              MetaMask, Rabby, Phantom (EVM), Coinbase, OKX &amp; Trust Wallet. Phantom users: pick your Ethereum (<code>0x...</code>) address.
+            </p>
+          </div>
+
+          <div class="field-group">
+            <label for="ob-email-signup">Step B — Email Address</label>
+            <input id="ob-email-signup" type="email" class="field-input" autocomplete="email" placeholder="trader@meridix.trade" required />
+          </div>
+
+          <div class="field-group">
+            <label for="ob-password-signup">Password (min. 8 characters)</label>
+            <input id="ob-password-signup" type="password" class="field-input" autocomplete="new-password" minlength="8" placeholder="••••••••" required />
+            <div class="pw-strength-bar"><div id="ob-pw-fill" class="pw-strength-fill"></div></div>
+          </div>
+
+          <div class="field-group">
+            <label for="ob-password-confirm">Confirm Password</label>
+            <input id="ob-password-confirm" type="password" class="field-input" autocomplete="new-password" minlength="8" placeholder="••••••••" required />
+            <div id="ob-pw-mismatch" class="pw-error" hidden>Passwords do not match</div>
+          </div>
+
+          <button type="submit" id="ob-signup-submit" class="btn-mint">Create Account &amp; Sign Wallet Ownership</button>
+          <div id="ob-signup-status" class="panel-meta tabular" aria-live="polite"></div>
+        </form>
+
+        <!-- TAB 2: SIGN IN (RETURNING USERS) -->
+        <form id="ob-signin-form" class="wizard-form" hidden>
+          <div class="field-group">
+            <label for="ob-email-signin">Email Address</label>
+            <input id="ob-email-signin" type="email" class="field-input" autocomplete="email" placeholder="trader@meridix.trade" required />
+          </div>
+          <div class="field-group">
+            <label for="ob-password-signin">Password</label>
+            <input id="ob-password-signin" type="password" class="field-input" autocomplete="current-password" minlength="8" placeholder="••••••••" required />
+          </div>
+          <button type="submit" id="ob-signin-submit" class="btn-mint">Sign In</button>
+          <button type="button" id="ob-google-btn" class="btn-action">Continue with Google</button>
+          <div id="ob-signin-status" class="panel-meta tabular" aria-live="polite"></div>
+        </form>
+      </section>
+    </main>
+
+    <script src="/assets/onboarding.js"></script>
+  </body>
+</html>

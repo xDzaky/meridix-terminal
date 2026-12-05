@@ -45,14 +45,44 @@ class BillingDecision:
     builder_param: dict[str, Any]
 
 
+def is_subscription_active(
+    store: MeridixPlatformStore,
+    user_id: str,
+    *,
+    role: str = "TRADER_FREE",
+    now_utc: datetime | None = None,
+) -> bool:
+    """Return True ONLY for SUPER_ADMIN or users with ACTIVE, unexpired subscription. Auto-expires overdue rows."""
+    if role == "SUPER_ADMIN":
+        return True
+    ref = now_utc or datetime.now(UTC)
+    sub = store.get_latest_subscription(user_id)
+    if not sub:
+        return False
+    status = str(sub.get("status") or "NONE")
+    expires_at = str(sub.get("current_period_end") or "")
+    if status != "ACTIVE" or not expires_at:
+        return False
+    try:
+        exp_dt = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if exp_dt <= ref:
+        # Month 2 non-renewal: immediately expire subscription & shut off auto-trade bot
+        store.expire_user_subscription(user_id=user_id)
+        return False
+    return True
+
+
 def check_execution_entitlement(
     store: MeridixPlatformStore,
     user_id: str,
     *,
     now_utc: datetime | None = None,
 ) -> BillingDecision:
-    """Verify both Hybrid Subscription entitlement and On-Chain Builder Fee approval."""
+    """Verify Hybrid Subscription entitlement, On-Chain Agent Verification, and Builder Fee approval."""
     ref = now_utc or datetime.now(UTC)
+    store.expire_overdue_subscriptions(now_utc=ref)
     profile = store.get_profile(user_id)
     if profile is None:
         return BillingDecision(
@@ -72,14 +102,16 @@ def check_execution_entitlement(
     expires_at = str(sub["current_period_end"]) if sub else None
 
     wallet = store.get_active_wallet(user_id)
+    agent_verified = bool(wallet and wallet.get("agent_verified"))
     builder_approved = bool(wallet and wallet.get("builder_fee_approved"))
     fee_bps = int(wallet["approved_max_fee_bps"]) if wallet else DEFAULT_BUILDER_FEE_TENTHS_BPS
     b_param = get_builder_param(fee_bps)
 
     if role not in ("TRADER_PRO", "SUPER_ADMIN"):
+        reason = "SUBSCRIPTION_EXPIRED_OR_INACTIVE" if sub_status == "EXPIRED" else "SUBSCRIPTION_REQUIRED_TRADER_FREE"
         return BillingDecision(
             allowed=False,
-            reason="SUBSCRIPTION_REQUIRED_TRADER_FREE",
+            reason=reason,
             user_id=user_id,
             role=role,
             subscription_status=sub_status,
@@ -97,11 +129,13 @@ def check_execution_entitlement(
             sub_valid = False
 
     if not sub_valid:
+        if sub_status == "ACTIVE":
+            store.expire_user_subscription(user_id=user_id)
         return BillingDecision(
             allowed=False,
             reason="SUBSCRIPTION_EXPIRED_OR_INACTIVE",
             user_id=user_id,
-            role=role,
+            role="TRADER_FREE" if role != "SUPER_ADMIN" else role,
             subscription_status="EXPIRED" if sub_status == "ACTIVE" else sub_status,
             subscription_expires_at=expires_at,
             builder_fee_approved=builder_approved,
@@ -117,6 +151,18 @@ def check_execution_entitlement(
             subscription_status=sub_status,
             subscription_expires_at=expires_at,
             builder_fee_approved=False,
+            builder_param=b_param,
+        )
+
+    if not agent_verified:
+        return BillingDecision(
+            allowed=False,
+            reason="AGENT_WALLET_NOT_VERIFIED_ONCHAIN",
+            user_id=user_id,
+            role=role,
+            subscription_status=sub_status,
+            subscription_expires_at=expires_at,
+            builder_fee_approved=builder_approved,
             builder_param=b_param,
         )
 

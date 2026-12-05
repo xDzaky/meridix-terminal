@@ -20,7 +20,13 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from src.api.auth import AuthUser, get_current_user, require_super_admin
+from src.api.auth import (
+    AuthUser,
+    clear_role_cache,
+    get_current_user,
+    get_optional_user,
+    require_super_admin,
+)
 from src.api.billing_webhooks import router as billing_webhooks_router
 from src.api.engine_service import SignalIntelligenceService
 from src.backtest.multiyear_engine import MultiYearBacktestEngine
@@ -386,9 +392,19 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
         asset: str = Query(default="XAU/USD"),
         timeframe: str = Query(default="1H"),
         limit: int = Query(default=1500, ge=10, le=10000),
+        user: AuthUser | None = Depends(get_optional_user),
     ) -> dict[str, Any]:
-        """Serve merged real-time + full-year historical OHLCV bars (1m/5m/15m/30m/1H/4H/1D) with zero delay."""
+        """Serve merged real-time + historical OHLCV bars; enforces Glass-Box Paywall for unsubscribed users."""
         import time as _time
+
+        from src.meridix.billing_guard import is_subscription_active
+        from src.meridix.platform_store import MeridixPlatformStore
+
+        sub_active = False
+        if user is not None:
+            sub_active = await asyncio.to_thread(
+                lambda: is_subscription_active(MeridixPlatformStore(), user.id, role=user.role)
+            )
 
         sym = AssetSymbol.BTCUSDT if "BTC" in asset.upper() else AssetSymbol.XAUUSD
         tf_norm_map = {
@@ -400,7 +416,23 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
         cached_entry = _chart_history_cache.get(cache_key)
         now_mono = _time.monotonic()
         if cached_entry and (now_mono - cached_entry[0]) < 15.0:
-            return cached_entry[1]
+            full_payload = cached_entry[1]
+            if not sub_active:
+                last_bars = full_payload.get("bars", [])
+                latest_px = float(last_bars[-1]["close"]) if last_bars else 0.0
+                return {
+                    "asset": sym.value,
+                    "timeframe": tf_key,
+                    "source": full_payload.get("source", "locked"),
+                    "locked": True,
+                    "subscription_required": True,
+                    "upgrade_url": "/app/billing",
+                    "latest_price": latest_px,
+                    "total_bars": 0,
+                    "bars": [],
+                    "annotations": {"zones": [], "lines": [], "positions": []},
+                }
+            return full_payload
 
         live_bars_rows: list[dict[str, Any]] = []
         live_source = "local_history"
@@ -692,6 +724,21 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
         if len(_chart_history_cache) >= 16:
             _chart_history_cache.clear()
         _chart_history_cache[cache_key] = (now_mono, result)
+        if not sub_active:
+            last_bars = result.get("bars", [])
+            latest_px = float(last_bars[-1]["close"]) if last_bars else 0.0
+            return {
+                "asset": sym.value,
+                "timeframe": tf_key,
+                "source": result.get("source", "locked"),
+                "locked": True,
+                "subscription_required": True,
+                "upgrade_url": "/app/billing",
+                "latest_price": latest_px,
+                "total_bars": 0,
+                "bars": [],
+                "annotations": {"zones": [], "lines": [], "positions": []},
+            }
         return result
 
     @app.get("/api/v1/analysis-history")
@@ -718,8 +765,48 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
 
     @app.get("/api/v1/meridix/me")
     async def get_meridix_me(user: AuthUser = Depends(get_current_user)) -> dict[str, Any]:
-        """Return authenticated user profile & RBAC role for frontend gating."""
-        return {"user_id": user.id, "email": user.email, "role": user.role}
+        """Return authenticated user profile, RBAC role, subscription & 4-light wallet readiness."""
+        from src.meridix.billing_guard import is_subscription_active
+        from src.meridix.platform_store import MeridixPlatformStore
+
+        def _load() -> dict[str, Any]:
+            store = MeridixPlatformStore()
+            sub_active = is_subscription_active(store, user.id, role=user.role)
+            profile = store.get_profile(user.id) or {}
+            wallet = store.get_active_wallet(user.id)
+            ov = store.get_platform_overview(user_id=user.id)
+            bot_cfg = ov.get("bot_config") or {}
+            wallet_connected = wallet is not None
+            agent_verified = bool(wallet and wallet.get("agent_verified"))
+            builder_fee_approved = bool(wallet and wallet.get("builder_fee_approved"))
+            bot_enabled = bool(bot_cfg.get("bot_enabled")) and sub_active and agent_verified and builder_fee_approved
+
+            if not sub_active:
+                bot_status = "LOCKED"
+            elif not (wallet_connected and agent_verified and builder_fee_approved):
+                bot_status = "WALLET REQUIRED"
+            elif bot_enabled:
+                bot_status = "ACTIVE 24/7"
+            else:
+                bot_status = "PAUSED"
+
+            return {
+                "user_id": user.id,
+                "email": user.email or profile.get("email") or "",
+                "role": str(profile.get("role") or user.role),
+                "wallet_address": str((wallet or {}).get("user_main_address") or profile.get("wallet_address") or ""),
+                "agent_address": str((wallet or {}).get("agent_public_address") or ""),
+                "network": str((wallet or {}).get("network") or "HYPERLIQUID_TESTNET"),
+                "subscription_active": sub_active,
+                "subscription_required": not sub_active,
+                "wallet_connected": wallet_connected,
+                "agent_verified": agent_verified,
+                "builder_fee_approved": builder_fee_approved,
+                "bot_enabled": bot_enabled,
+                "bot_status_label": bot_status,
+            }
+
+        return await asyncio.to_thread(_load)
 
     @app.get("/api/v1/meridix/pnl-calendar")
     async def get_meridix_pnl_calendar(
@@ -728,11 +815,19 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
         network: Literal["testnet", "mainnet", "paper"] = Query(default="testnet"),
         user: AuthUser = Depends(get_current_user),
     ) -> dict[str, Any]:
-        """Return AXIOM-style daily PnL calendar from real CLOSED user_positions for the authenticated user."""
+        """Return AXIOM-style daily PnL calendar from real CLOSED user_positions (requires active subscription)."""
+        from src.meridix.billing_guard import is_subscription_active
         from src.meridix.platform_store import MeridixPlatformStore
 
+        store = MeridixPlatformStore()
+        sub_active = await asyncio.to_thread(lambda: is_subscription_active(store, user.id, role=user.role))
+        if not sub_active:
+            raise HTTPException(
+                status_code=402,
+                detail={"code": "SUBSCRIPTION_REQUIRED", "upgrade_url": "/app/billing"},
+            )
         return await asyncio.to_thread(
-            lambda: MeridixPlatformStore().get_user_monthly_pnl_calendar(
+            lambda: store.get_user_monthly_pnl_calendar(
                 user_id=user.id, year=year, month=month, network=network
             )
         )
@@ -751,7 +846,13 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
         from src.meridix.platform_store import MeridixPlatformStore
 
         def _load() -> dict[str, Any]:
-            ov = MeridixPlatformStore().get_platform_overview(user_id=user.id)
+            from src.meridix.billing_guard import is_subscription_active
+
+            store = MeridixPlatformStore()
+            sub_active = is_subscription_active(store, user.id, role=user.role)
+            ov = store.get_platform_overview(user_id=user.id)
+            ov["subscription_active"] = sub_active
+            ov["subscription_required"] = not sub_active
             if user.role == "SUPER_ADMIN":
                 arch = KnowledgeArchive().get_summary(limit=8)
                 ov["recent_lessons"] = arch.get("recent_lessons", [])
@@ -767,6 +868,10 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
                 ov["recent_analyses"] = []
                 if isinstance(ov.get("bot_config"), dict):
                     ov["bot_config"]["strategy_mode"] = "Meridix Balanced 24/7"
+                    if not sub_active:
+                        ov["bot_config"]["bot_enabled"] = False
+            if not sub_active:
+                ov["positions"] = []
             return ov
 
         return await asyncio.to_thread(_load)
@@ -1012,8 +1117,10 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
         def _exec() -> dict[str, Any]:
             store = MeridixPlatformStore()
             if bot_enabled:
-                from src.meridix.billing_guard import check_execution_entitlement
+                from src.meridix.billing_guard import check_execution_entitlement, is_subscription_active
 
+                if not is_subscription_active(store, user.id, role=user.role):
+                    raise LookupError("SUBSCRIPTION_REQUIRED")
                 decision = check_execution_entitlement(store, user.id)
                 if not decision.allowed:
                     raise PermissionError(f"Bot activation denied: {decision.reason}")
@@ -1028,8 +1135,92 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
 
         try:
             return await asyncio.to_thread(_exec)
+        except LookupError as exc:
+            raise HTTPException(
+                status_code=402,
+                detail={"code": "SUBSCRIPTION_REQUIRED", "upgrade_url": "/app/billing"},
+            ) from exc
         except PermissionError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+    @app.post("/api/v1/meridix/billing/activate-testnet-pass")
+    async def activate_testnet_beta_pass(user: AuthUser = Depends(get_current_user)) -> dict[str, Any]:
+        """Activate a free 30-day Testnet Beta Pass (STRICTLY disabled in production or mainnet)."""
+        env_name = (os.getenv("ENV") or os.getenv("APP_ENV") or "local").strip().lower()
+        hl_net = os.getenv("HYPERLIQUID_NETWORK", "testnet").strip().lower()
+        if env_name == "production" or hl_net != "testnet":
+            raise HTTPException(
+                status_code=403,
+                detail="Free Testnet Pass is only available in non-production testnet beta mode.",
+            )
+
+        from src.meridix.platform_store import MeridixPlatformStore
+
+        def _grant() -> dict[str, Any]:
+            store = MeridixPlatformStore()
+            sub = store.grant_pro_subscription(
+                user_id=user.id,
+                days=30,
+                amount_usd=0.0,
+                actor_role="SUPER_ADMIN",
+            )
+            clear_role_cache()
+            return {
+                "status": "ACTIVE",
+                "plan": "TESTNET_BETA_30D",
+                "days": 30,
+                "subscription_active": True,
+                "current_period_end": sub.get("current_period_end"),
+            }
+
+        return await asyncio.to_thread(_grant)
+
+    @app.get("/api/v1/meridix/wallet/balance")
+    async def get_meridix_wallet_balance(
+        network: str = Query(default="HYPERLIQUID_TESTNET"),
+        user: AuthUser = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        """Query Hyperliquid /info clearinghouseState for user's live margin balance."""
+        import httpx
+
+        from src.meridix.platform_store import MeridixPlatformStore
+
+        net = network.strip().upper()
+        if net not in {"HYPERLIQUID_TESTNET", "HYPERLIQUID_MAINNET"}:
+            net = "HYPERLIQUID_TESTNET"
+        wallet = await asyncio.to_thread(lambda: MeridixPlatformStore().get_user_wallet(user_id=user.id, network=net))
+        if wallet is None:
+            return {
+                "network": net,
+                "wallet_connected": False,
+                "account_value_usd": 0.0,
+                "withdrawable_usd": 0.0,
+                "deposit_required": True,
+                "deposit_url": "https://app.hyperliquid.xyz" if net == "HYPERLIQUID_MAINNET" else "https://app.hyperliquid-testnet.xyz",
+            }
+        addr = str(wallet["user_main_address"])
+        info_url = "https://api.hyperliquid.xyz/info" if net == "HYPERLIQUID_MAINNET" else "https://api.hyperliquid-testnet.xyz/info"
+        account_val = 0.0
+        withdrawable = 0.0
+        try:
+            async with httpx.AsyncClient(timeout=6.0) as hc:
+                r = await hc.post(info_url, json={"type": "clearinghouseState", "user": addr})
+                if r.status_code == 200:
+                    data = r.json()
+                    ms = data.get("marginSummary") or {}
+                    account_val = float(ms.get("accountValue") or 0.0)
+                    withdrawable = float(data.get("withdrawable") or 0.0)
+        except Exception:
+            pass
+        return {
+            "network": net,
+            "wallet_connected": True,
+            "user_main_address": addr,
+            "account_value_usd": round(account_val, 2),
+            "withdrawable_usd": round(withdrawable, 2),
+            "deposit_required": account_val < 10.0,
+            "deposit_url": "https://app.hyperliquid.xyz" if net == "HYPERLIQUID_MAINNET" else "https://app.hyperliquid-testnet.xyz",
+        }
 
     @app.post("/api/v1/meridix/admin/kill-switch")
     async def toggle_meridix_kill_switch(
@@ -1410,6 +1601,13 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
             landing = DASHBOARD_DIST_DIR / "landing.html"
             if landing.is_file():
                 return FileResponse(str(landing))
+            return FileResponse(str(DASHBOARD_DIST_DIR / "index.html"))
+
+        @app.get("/onboarding", include_in_schema=False)
+        async def serve_onboarding_page() -> FileResponse:
+            ob = DASHBOARD_DIST_DIR / "onboarding.html"
+            if ob.is_file():
+                return FileResponse(str(ob))
             return FileResponse(str(DASHBOARD_DIST_DIR / "index.html"))
 
         @app.get("/app", include_in_schema=False)

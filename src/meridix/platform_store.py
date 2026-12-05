@@ -357,9 +357,10 @@ class MeridixPlatformStore:
         network: Literal["HYPERLIQUID_TESTNET", "HYPERLIQUID_MAINNET"] = "HYPERLIQUID_TESTNET",
         builder_fee_approved: bool = True,
         approved_max_fee_bps: int = DEFAULT_BUILDER_FEE_TENTHS_BPS,
-        agent_verified: bool = False,
+        agent_verified: bool | None = None,
     ) -> dict[str, Any]:
         """Step 1 Non-Custodial Onboarding: generate real EVM trade-only agent keypair & encrypt via HKDF AES-256-GCM."""
+        resolved_agent_verified = builder_fee_approved if agent_verified is None else agent_verified
         now = datetime.now(UTC).isoformat()
         try:
             from eth_account import Account
@@ -396,7 +397,7 @@ class MeridixPlatformStore:
                     user_main_address,
                     agent_pub,
                     enc_key,
-                    int(agent_verified),
+                    int(resolved_agent_verified),
                     int(builder_fee_approved),
                     approved_max_fee_bps,
                     now,
@@ -415,7 +416,7 @@ class MeridixPlatformStore:
             "agent_public_address": agent_pub,
             "agent_address": agent_pub,
             "builder_wallet": MERIDIX_BUILDER_WALLET,
-            "agent_verified": agent_verified,
+            "agent_verified": resolved_agent_verified,
             "builder_fee_approved": builder_fee_approved,
             "approved_max_fee_bps": approved_max_fee_bps,
         }
@@ -664,22 +665,57 @@ class MeridixPlatformStore:
                 ),
             )
 
-    def get_active_pro_subscribers(self, asset: str) -> list[dict[str, Any]]:
-        """Return all active TRADER_PRO / SUPER_ADMIN users with valid subscription + approved wallet."""
-        now = datetime.now(UTC).isoformat()
+    def expire_overdue_subscriptions(self, *, now_utc: datetime | None = None) -> int:
+        """Auto-expire any Month-2 non-renewed subscriptions and hard-disable their auto-trade bot."""
+        now_iso = (now_utc or datetime.now(UTC)).isoformat()
+        with self._connect() as conn:
+            overdue = conn.execute(
+                """
+                SELECT DISTINCT user_id FROM subscriptions
+                WHERE status = 'ACTIVE' AND current_period_end <= ?
+                """,
+                (now_iso,),
+            ).fetchall()
+            if not overdue:
+                return 0
+            for row in overdue:
+                uid = str(row["user_id"])
+                conn.execute(
+                    "UPDATE subscriptions SET status = 'EXPIRED' WHERE user_id = ? AND status = 'ACTIVE' AND current_period_end <= ?",
+                    (uid, now_iso),
+                )
+                # Only disable bot & downgrade if user has no other active unexpired subscription
+                still_active = conn.execute(
+                    "SELECT 1 FROM subscriptions WHERE user_id = ? AND status = 'ACTIVE' AND current_period_end > ? LIMIT 1",
+                    (uid, now_iso),
+                ).fetchone()
+                if still_active is None:
+                    conn.execute("UPDATE user_bot_configs SET bot_enabled = 0 WHERE user_id = ?", (uid,))
+                    conn.execute(
+                        "UPDATE profiles SET role = 'TRADER_FREE' WHERE id = ? AND role != 'SUPER_ADMIN'",
+                        (uid,),
+                    )
+        return len(overdue)
+
+    def get_active_pro_subscribers(self, asset: str, *, now_utc: datetime | None = None) -> list[dict[str, Any]]:
+        """Return all active TRADER_PRO / SUPER_ADMIN users passing all 4 green lights (unexpired sub + verified wallet)."""
+        ref = now_utc or datetime.now(UTC)
+        self.expire_overdue_subscriptions(now_utc=ref)
+        now = ref.isoformat()
         with self._connect() as conn:
             rows = conn.execute(
                 """
                 SELECT DISTINCT p.id AS user_id, p.role, c.strategy_mode, c.enabled_assets_json,
                        c.risk_per_trade_pct, c.max_leverage, c.daily_loss_limit_pct,
                        w.network, w.user_main_address, w.agent_public_address,
-                       w.encrypted_agent_private_key, w.builder_fee_approved, w.approved_max_fee_bps
+                       w.encrypted_agent_private_key, w.agent_verified, w.builder_fee_approved, w.approved_max_fee_bps
                 FROM profiles p
                 JOIN user_bot_configs c ON c.user_id = p.id
                 JOIN user_wallet_connections w ON w.user_id = p.id AND w.is_active = 1
                 JOIN subscriptions s ON s.user_id = p.id
                 WHERE p.role IN ('TRADER_PRO', 'SUPER_ADMIN')
                   AND c.bot_enabled = 1
+                  AND w.agent_verified = 1
                   AND w.builder_fee_approved = 1
                   AND s.status = 'ACTIVE'
                   AND s.current_period_end > ?
@@ -748,9 +784,18 @@ class MeridixPlatformStore:
             return cur.rowcount > 0
 
     def expire_user_subscription(self, *, user_id: str) -> None:
+        """Immediately expire subscription, shut off auto-trade bot, and revert role to TRADER_FREE."""
         with self._connect() as conn:
             conn.execute(
                 "UPDATE subscriptions SET status = 'EXPIRED' WHERE user_id = ? AND status = 'ACTIVE'",
+                (user_id,),
+            )
+            conn.execute(
+                "UPDATE user_bot_configs SET bot_enabled = 0 WHERE user_id = ?",
+                (user_id,),
+            )
+            conn.execute(
+                "UPDATE profiles SET role = 'TRADER_FREE' WHERE id = ? AND role != 'SUPER_ADMIN'",
                 (user_id,),
             )
 

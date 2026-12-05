@@ -34,6 +34,7 @@ def test_pnl_calendar_isolates_per_user_and_deducts_funding_and_fees(
 
     store = MeridixPlatformStore(db_path=db_path)
     user_a = store.create_user(email="a@meridix.io", role="TRADER_PRO")
+    store.grant_pro_subscription(user_id=user_a["id"], days=30, amount_usd=39.0, actor_role="SUPER_ADMIN")
     user_b = store.create_user(email="b@meridix.io", role="TRADER_PRO")
 
     # Insert 3 CLOSED positions for User A (2 wins on Dec 2, 1 loss on Dec 3) and 1 for User B

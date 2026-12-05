@@ -32,7 +32,7 @@ interface AppState {
   labResult: MultiYearBacktestResponse | null;
   selectedLabTrade: TradeRecord | null;
   ledgerFilter: "ALL" | "WIN" | "BEP" | "SL" | "LONG" | "SHORT";
-  activeView: "live" | "wallet" | "lab" | "autopsy" | "ops" | "admin";
+  activeView: "live" | "wallet" | "billing" | "lab" | "autopsy" | "ops" | "admin";
 }
 
 const FACTOR_WEIGHTS: Record<AssetSymbol, Record<string, number>> = {
@@ -988,12 +988,21 @@ async function fetchRealHistoricalBars(): Promise<void> {
       timeframe: state.timeframe,
       limit: isLongHistory ? "8760" : "1000",
     });
-    const res = await fetch(`${apiBase()}/api/v1/chart/history?${q.toString()}`);
+    const res = await fetch(`${apiBase()}/api/v1/chart/history?${q.toString()}`, { headers: authHeaders() });
     if (!res.ok) return;
     const data = (await res.json()) as {
+      locked?: boolean;
+      latest_price?: number;
       bars?: Array<ChartOverlayBar & { bb_upper?: number | null; bb_lower?: number | null }>;
       annotations?: ChartAnnotationsPayload;
     };
+    const glassEl = document.getElementById("glass-box-paywall");
+    if (glassEl && typeof data.locked === "boolean") {
+      glassEl.hidden = !data.locked;
+    }
+    if (data.locked && typeof data.latest_price === "number" && data.latest_price > 0) {
+      marketPriceCache[state.selectedAsset] = data.latest_price;
+    }
     if (data.annotations) {
       latestChartAnnotations = data.annotations;
     }
@@ -1144,6 +1153,7 @@ const marketPriceCache: Partial<Record<AssetSymbol, number>> = {};
 const VIEW_TITLES: Record<AppState["activeView"], string> = {
   live: "Dashboard Overview",
   wallet: "My Bot & Non-Custodial Wallet",
+  billing: "Subscription Plans & Activation",
   lab: "Backtest & Capital Lab",
   autopsy: "Loss Autopsy",
   ops: "Macro & Calendar",
@@ -1153,6 +1163,7 @@ const VIEW_TITLES: Record<AppState["activeView"], string> = {
 const VIEW_PATHS: Record<AppState["activeView"], string> = {
   live: "/app",
   wallet: "/app/wallet",
+  billing: "/app/billing",
   lab: "/app/backtest",
   autopsy: "/app/autopsy",
   ops: "/app/macro",
@@ -1314,40 +1325,103 @@ async function apiFetch(path: string, init: RequestInit = {}, promptOn401 = fals
   return res;
 }
 
-function renderAuthProfileChrome(me: { email?: string; role?: string; wallet_address?: string } | null): void {
+interface MeProfilePayload {
+  email?: string;
+  role?: string;
+  wallet_address?: string;
+  subscription_active?: boolean;
+  wallet_connected?: boolean;
+  agent_verified?: boolean;
+  builder_fee_approved?: boolean;
+  bot_enabled?: boolean;
+  bot_status_label?: string;
+  network?: string;
+}
+
+function setStatusPill(el: HTMLElement | null, text: string, tone: "live" | "warn" | "danger"): void {
+  if (!el) return;
+  el.textContent = text;
+  el.className = `pill pill-${tone} tabular`;
+}
+
+function renderAuthProfileChrome(me: MeProfilePayload | null): void {
   const openBtn = document.getElementById("open-auth-modal-btn");
-  const demoPill = document.getElementById("auth-demo-pill");
   const profileChip = document.getElementById("profile-chip");
   const avatarEl = document.getElementById("profile-avatar");
   const nameEl = document.getElementById("profile-name");
   const walletEl = document.getElementById("profile-wallet");
   const sidebarWalletEl = document.getElementById("sidebar-wallet-address");
   const adminTab = document.getElementById("nav-tab-admin");
+  const blackoutBtn = document.getElementById("blackout-toggle-btn");
+  const glassBox = document.getElementById("glass-box-paywall");
+  const sidebarBotBadge = document.getElementById("sidebar-bot-badge");
+  const ksPill = document.getElementById("meridix-ks-pill");
+  const botCfgPill = document.getElementById("bot-cfg-status-pill");
+  const readySub = document.getElementById("ready-sub-pill");
+  const readyAgent = document.getElementById("ready-agent-pill");
+  const readyFee = document.getElementById("ready-fee-pill");
+  const billingPill = document.getElementById("billing-current-pill");
 
   if (!me) {
     if (openBtn) openBtn.hidden = false;
-    if (demoPill) demoPill.hidden = false;
     if (profileChip) profileChip.hidden = true;
     if (sidebarWalletEl) sidebarWalletEl.textContent = "Wallet Not Connected";
     if (adminTab) adminTab.hidden = true;
+    if (blackoutBtn) blackoutBtn.hidden = true;
+    if (glassBox) glassBox.hidden = false;
+    setStatusPill(sidebarBotBadge, "LOCKED", "warn");
+    setStatusPill(ksPill, "LOCKED", "warn");
+    setStatusPill(botCfgPill, "LOCKED", "warn");
+    setStatusPill(readySub, "LOCKED", "warn");
+    setStatusPill(readyAgent, "PENDING", "warn");
+    setStatusPill(readyFee, "PENDING", "warn");
+    setStatusPill(billingPill, "NO ACTIVE PLAN", "warn");
     return;
   }
 
   const isAdmin = me.role === "SUPER_ADMIN";
+  const subActive = Boolean(me.subscription_active);
   const shortWallet =
     me.wallet_address && me.wallet_address.length >= 12
       ? `${me.wallet_address.slice(0, 6)}...${me.wallet_address.slice(-4)}`
       : "Wallet Not Connected";
   if (openBtn) openBtn.hidden = true;
-  if (demoPill) demoPill.hidden = true;
   if (profileChip) profileChip.hidden = false;
   if (avatarEl) avatarEl.textContent = (me.email || me.role || "U").slice(0, 1).toUpperCase();
   if (nameEl) nameEl.textContent = me.email ? `${me.email} (${me.role || "TRADER_FREE"})` : (me.role || "TRADER_FREE");
   if (walletEl) walletEl.textContent = shortWallet;
   if (sidebarWalletEl) sidebarWalletEl.textContent = shortWallet;
   if (adminTab) adminTab.hidden = !isAdmin;
+  if (blackoutBtn) blackoutBtn.hidden = !isAdmin;
+  if (glassBox) glassBox.hidden = subActive;
   if (!isAdmin && window.location.pathname.includes("/admin")) {
     window.history.replaceState({}, "", "/app");
+  }
+
+  const label = me.bot_status_label || (subActive ? "WALLET REQUIRED" : "LOCKED");
+  const tone: "live" | "warn" = label === "ACTIVE 24/7" ? "live" : "warn";
+  setStatusPill(sidebarBotBadge, label === "ACTIVE 24/7" ? "ON" : label, tone);
+  setStatusPill(ksPill, label, tone);
+  setStatusPill(botCfgPill, label, tone);
+  setStatusPill(readySub, subActive ? "✓ ACTIVE" : "LOCKED", subActive ? "live" : "warn");
+  setStatusPill(readyAgent, me.agent_verified ? "✓ VERIFIED" : "PENDING", me.agent_verified ? "live" : "warn");
+  setStatusPill(readyFee, me.builder_fee_approved ? "✓ APPROVED" : "PENDING", me.builder_fee_approved ? "live" : "warn");
+  setStatusPill(billingPill, subActive ? "SUBSCRIPTION ACTIVE" : "NO ACTIVE PLAN", subActive ? "live" : "warn");
+}
+
+async function refreshHyperliquidBalance(): Promise<void> {
+  const balPill = document.getElementById("ready-bal-pill");
+  const depLink = document.getElementById("hl-deposit-link") as HTMLAnchorElement | null;
+  const net = (document.getElementById("wallet-network-select") as HTMLSelectElement | null)?.value ?? "HYPERLIQUID_TESTNET";
+  try {
+    const res = await apiFetch(`/api/v1/meridix/wallet/balance?network=${encodeURIComponent(net)}`);
+    if (!res.ok) return;
+    const d = (await res.json()) as { account_value_usd?: number; deposit_required?: boolean; deposit_url?: string };
+    const val = Number(d.account_value_usd ?? 0);
+    setStatusPill(balPill, `$${val.toFixed(2)}`, d.deposit_required ? "warn" : "live");
+    if (depLink && d.deposit_url) depLink.href = d.deposit_url;
+  } catch {
+    // Ignore transient network errors
   }
 }
 
@@ -1355,8 +1429,9 @@ async function loadMeridixPlatformOverview(): Promise<void> {
   try {
     const meRes = await apiFetch("/api/v1/meridix/me");
     if (meRes.ok) {
-      const me = (await meRes.json()) as { email?: string; role?: string; wallet_address?: string };
+      const me = (await meRes.json()) as MeProfilePayload;
       renderAuthProfileChrome(me);
+      if (me.wallet_connected) void refreshHyperliquidBalance();
     } else {
       renderAuthProfileChrome(null);
       return;
@@ -1607,7 +1682,7 @@ function bindEvents(): void {
   const switchWorkspaceView = (view: AppState["activeView"], pushUrl = true): void => {
     state.activeView = view;
     navTabBtns.forEach((b) => b.setAttribute("aria-selected", String(b.dataset.view === view)));
-    (["live", "wallet", "lab", "autopsy", "ops", "admin"] as const).forEach((v) => {
+    (["live", "wallet", "billing", "lab", "autopsy", "ops", "admin"] as const).forEach((v) => {
       const panel = document.getElementById(`view-${v}`);
       if (panel) panel.hidden = v !== view;
     });
@@ -1631,7 +1706,9 @@ function bindEvents(): void {
   // Hydrate initial view from /app/* route or ?mode=paper / ?plan=pro query params
   const initPath = window.location.pathname.toLowerCase();
   const initParams = new URLSearchParams(window.location.search);
-  if (initPath.includes("/wallet") || initParams.has("plan")) {
+  if (initPath.includes("/billing")) {
+    switchWorkspaceView("billing", false);
+  } else if (initPath.includes("/wallet") || initParams.has("plan")) {
     switchWorkspaceView("wallet", false);
   } else if (initPath.includes("/backtest")) {
     switchWorkspaceView("lab", false);
@@ -1645,6 +1722,32 @@ function bindEvents(): void {
   if (initParams.get("mode") === "paper") {
     const ksPill = document.getElementById("meridix-ks-pill");
     if (ksPill) ksPill.textContent = "PAPER SIMULATOR";
+  }
+
+  const glassUpgradeBtn = document.getElementById("glass-box-upgrade-btn");
+  if (glassUpgradeBtn) glassUpgradeBtn.addEventListener("click", () => switchWorkspaceView("billing", true));
+
+  const refreshBalBtn = document.getElementById("refresh-hl-balance-btn");
+  if (refreshBalBtn) refreshBalBtn.addEventListener("click", () => void refreshHyperliquidBalance());
+
+  const testnetPassBtn = document.getElementById("activate-testnet-pass-btn") as HTMLButtonElement | null;
+  if (testnetPassBtn) {
+    testnetPassBtn.addEventListener("click", () => {
+      const st = document.getElementById("billing-action-status");
+      void (async () => {
+        if (st) st.textContent = "Activating 30-Day Testnet Beta Pass...";
+        const res = await apiFetch("/api/v1/meridix/billing/activate-testnet-pass", { method: "POST" }, true);
+        if (res.ok) {
+          if (st) st.textContent = "✓ Testnet Beta Pass Activated (30 Days)! Unlocking dashboard...";
+          await loadMeridixPlatformOverview();
+          void fetchHistoricalChart();
+          switchWorkspaceView("wallet", true);
+        } else {
+          const err = (await res.json().catch(() => ({}))) as { detail?: string };
+          if (st) st.textContent = String(err.detail || "Sign In first to activate Testnet Pass.");
+        }
+      })();
+    });
   }
 
   // Supabase Auth Modal & OAuth Hash Callback
@@ -2210,11 +2313,13 @@ document.addEventListener("DOMContentLoaded", () => {
     await Promise.all(
       (["XAU/USD", "BTC/USDT"] as const).map(async (sym) => {
         try {
-          const r = await fetch(`${apiBase()}/api/v1/chart/history?asset=${encodeURIComponent(sym)}&timeframe=1H&limit=50`);
+          const r = await fetch(`${apiBase()}/api/v1/chart/history?asset=${encodeURIComponent(sym)}&timeframe=1H&limit=50`, { headers: authHeaders() });
           if (!r.ok) return;
-          const d = (await r.json()) as { bars?: Array<{ close: number }> };
+          const d = (await r.json()) as { latest_price?: number; bars?: Array<{ close: number }> };
           if (Array.isArray(d.bars) && d.bars.length > 0) {
             marketPriceCache[sym] = d.bars[d.bars.length - 1].close;
+          } else if (typeof d.latest_price === "number" && d.latest_price > 0) {
+            marketPriceCache[sym] = d.latest_price;
           }
         } catch {
           // Non-fatal

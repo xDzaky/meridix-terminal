@@ -24,6 +24,9 @@ export default {
     if (url.pathname === "/" || url.pathname === "") {
       return env.ASSETS.fetch(new Request(new URL("/landing", request.url), request));
     }
+    if (url.pathname === "/onboarding" || url.pathname === "/onboarding/") {
+      return env.ASSETS.fetch(new Request(new URL("/onboarding", request.url), request));
+    }
     if (url.pathname === "/app" || url.pathname.startsWith("/app/") || url.pathname === "/dashboard") {
       return env.ASSETS.fetch(new Request(new URL("/app", request.url), request));
     }

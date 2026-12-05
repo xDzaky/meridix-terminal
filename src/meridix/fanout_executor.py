@@ -198,7 +198,7 @@ def dispatch_signal_fanout(
     risk_dist = abs(fmt_entry - fmt_sl)
 
     sig_key = signal_id or f"{hl_symbol}:{side}:{fmt_entry}:{int((now_utc or datetime.now(UTC)).timestamp() // 60)}"
-    subscribers = store.get_active_pro_subscribers(asset)
+    subscribers = store.get_active_pro_subscribers(asset, now_utc=now_utc)
     results: list[FanOutResult] = []
 
     for sub in subscribers:

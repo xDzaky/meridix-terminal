@@ -34,6 +34,10 @@ const combinedTs = `${authTs}\n\n${walletTs}\n\n${chartTs}\n\n${labTs}\n\n${appT
 const compiledJs = stripTypeScriptTypes(combinedTs, { mode: "strip" });
 writeFileSync(join(assetsDir, "app.js"), compiledJs, "utf-8");
 
+const onboardingTs = stripModuleExports(readFileSync(join(srcDir, "onboarding.ts"), "utf-8"));
+const compiledOnboardingJs = stripTypeScriptTypes(`${authTs}\n\n${walletTs}\n\n${onboardingTs}`, { mode: "strip" });
+writeFileSync(join(assetsDir, "onboarding.js"), compiledOnboardingJs, "utf-8");
+
 // Bundle TradingView lightweight-charts standalone runtime into dist/assets/
 const lwcSrc = join(root, "node_modules", "lightweight-charts", "dist", "lightweight-charts.standalone.production.js");
 if (existsSync(lwcSrc)) {
@@ -53,6 +57,10 @@ writeFileSync(join(distDir, "app.html"), html, "utf-8");
 const landingSrc = join(srcDir, "landing.html");
 if (existsSync(landingSrc)) {
   copyFileSync(landingSrc, join(distDir, "landing.html"));
+}
+const onboardingSrc = join(srcDir, "onboarding.html");
+if (existsSync(onboardingSrc)) {
+  copyFileSync(onboardingSrc, join(distDir, "onboarding.html"));
 }
 const workerSrc = join(root, "worker.js");
 if (existsSync(workerSrc)) {

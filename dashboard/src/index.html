@@ -31,7 +31,12 @@
           <button type="button" role="tab" class="nav-tab-btn sidebar-item" id="nav-tab-wallet" data-view="wallet" aria-selected="false" aria-controls="view-wallet">
             <span class="nav-dot" aria-hidden="true"></span>
             <span>My Bot &amp; Wallet</span>
-            <span id="sidebar-bot-badge" class="sidebar-badge tabular">ON</span>
+            <span id="sidebar-bot-badge" class="sidebar-badge pill-warn tabular">LOCKED</span>
+          </button>
+
+          <button type="button" role="tab" class="nav-tab-btn sidebar-item" id="nav-tab-billing" data-view="billing" aria-selected="false" aria-controls="view-billing">
+            <span class="nav-dot" aria-hidden="true"></span>
+            <span>Subscription Plans</span>
           </button>
 
           <div class="sidebar-group-label">Analytics</div>
@@ -99,10 +104,9 @@
 
           <div class="topbar-profile">
             <button type="button" id="open-calendar-btn" class="btn-action btn-compact">📅 PnL Calendar</button>
-            <button type="button" id="blackout-toggle-btn" class="btn-action btn-compact" aria-pressed="false">Blackout</button>
-            <span id="meridix-ks-pill" class="pill pill-live tabular">BOTS ACTIVE</span>
-            <span id="auth-demo-pill" class="pill pill-warn tabular">PAPER DEMO</span>
-            <button type="button" id="open-auth-modal-btn" class="btn-mint btn-compact">Sign In / Register</button>
+            <button type="button" id="blackout-toggle-btn" class="btn-action btn-compact" aria-pressed="false" hidden>Blackout</button>
+            <span id="meridix-ks-pill" class="pill pill-warn tabular">LOCKED</span>
+            <a href="/onboarding" id="open-auth-modal-btn" class="btn-mint btn-compact">Connect &amp; Sign In</a>
             <div id="profile-chip" class="profile-chip" hidden>
               <span id="profile-avatar" class="profile-avatar" aria-hidden="true">U</span>
               <div class="profile-meta">
@@ -142,8 +146,18 @@
           <span id="feed-warning-text"></span>
         </div>
 
-        <!-- VIEW 1: MERIDIX DASHBOARD (Exact Crypsell 12-Col Asymmetric Grid) -->
-        <main id="view-live" class="workspace-grid tab-panel" role="tabpanel" aria-labelledby="nav-tab-live">
+        <!-- VIEW 1: MERIDIX DASHBOARD (Exact Crypsell 12-Col Asymmetric Grid + Glass-Box Paywall) -->
+        <main id="view-live" class="workspace-grid tab-panel glass-box-wrap" role="tabpanel" aria-labelledby="nav-tab-live">
+          <div id="glass-box-paywall" class="glass-box-overlay" hidden>
+            <div class="glass-box-card">
+              <span class="pill pill-warn tabular">SUBSCRIPTION REQUIRED</span>
+              <h2 class="panel-title">Activate Your MERIDIX Subscription</h2>
+              <p class="panel-meta">
+                Unlock 24/7 autonomous Hyperliquid execution, real-time institutional charts, confluence analytics, and automated risk shields.
+              </p>
+              <button type="button" id="glass-box-upgrade-btn" class="btn-mint">Choose Plan &amp; Activate Account</button>
+            </div>
+          </div>
           <!-- Top-Left (8 cols): Portfolio & Market Performance (Interactive TradingView Chart) -->
           <section class="panel col-desk-8 span-tablet-2" aria-labelledby="heading-chart">
             <div class="panel-header">
@@ -338,8 +352,30 @@
 
           <section class="panel col-desk-6" aria-labelledby="heading-bot-cfg">
             <div class="panel-header">
-              <h2 id="heading-bot-cfg" class="panel-title">24/7 Autonomous Bot Configuration</h2>
-              <span id="bot-cfg-status-pill" class="pill pill-live tabular">ENABLED</span>
+              <h2 id="heading-bot-cfg" class="panel-title">24/7 Autonomous Bot Readiness</h2>
+              <span id="bot-cfg-status-pill" class="pill pill-warn tabular">LOCKED</span>
+            </div>
+            <div id="bot-readiness-checklist" class="readiness-list">
+              <div class="readiness-item">
+                <span>1. Account &amp; Subscription Active</span>
+                <span id="ready-sub-pill" class="pill pill-warn tabular">LOCKED</span>
+              </div>
+              <div class="readiness-item">
+                <span>2. Hyperliquid ApproveAgent Verified</span>
+                <span id="ready-agent-pill" class="pill pill-warn tabular">PENDING</span>
+              </div>
+              <div class="readiness-item">
+                <span>3. Builder Fee (0.10%) Approved On-Chain</span>
+                <span id="ready-fee-pill" class="pill pill-warn tabular">PENDING</span>
+              </div>
+              <div class="readiness-item">
+                <span>4. Hyperliquid Margin Balance (&ge; $10 USDC)</span>
+                <span id="ready-bal-pill" class="pill pill-warn tabular">$0.00</span>
+              </div>
+            </div>
+            <div class="status-pills">
+              <button type="button" id="refresh-hl-balance-btn" class="btn-action btn-compact">Refresh Balance</button>
+              <a id="hl-deposit-link" href="https://app.hyperliquid-testnet.xyz" target="_blank" rel="noopener noreferrer" class="btn-action btn-compact">Deposit / Faucet USDC ↗</a>
             </div>
             <form id="meridix-bot-form" class="wizard-form">
               <div class="field-group">
@@ -357,16 +393,67 @@
                 </div>
                 <div class="field-group">
                   <label for="bot-lev-input">Max Isolated Leverage</label>
-                  <input id="bot-lev-input" type="number" class="field-input tabular" min="1" max="10" step="1" value="5" />
+                  <input id="bot-lev-input" type="number" class="field-input tabular" min="1" max="5" step="1" value="3" />
                 </div>
               </div>
               <label class="lab-checkbox">
-                <input id="bot-enabled-toggle" type="checkbox" checked />
+                <input id="bot-enabled-toggle" type="checkbox" />
                 Enable 24/7 Automated Execution &amp; Auto-BEP Shield
               </label>
-              <button type="submit" id="bot-save-btn" class="btn-mint">Save Bot Configuration</button>
+              <button type="submit" id="bot-save-btn" class="btn-mint">Activate 24/7 Auto-Trade</button>
               <div id="bot-save-status" class="panel-meta tabular" aria-live="polite"></div>
             </form>
+          </section>
+        </section>
+
+        <!-- VIEW 2B: SUBSCRIPTION PLANS (/app/billing) -->
+        <section id="view-billing" class="workspace-grid tab-panel" role="tabpanel" aria-labelledby="nav-tab-billing" hidden>
+          <section class="panel col-desk-12" aria-labelledby="heading-billing">
+            <div class="panel-header">
+              <div>
+                <h2 id="heading-billing" class="panel-title">Choose Your MERIDIX Plan</h2>
+                <p class="panel-meta">Non-custodial subscription + transparent on-chain Hyperliquid Builder Fee. Auto-pauses if not renewed.</p>
+              </div>
+              <span id="billing-current-pill" class="pill pill-warn tabular">NO ACTIVE PLAN</span>
+            </div>
+            <div class="billing-plans-grid">
+              <div class="billing-plan-card billing-plan-card-featured">
+                <div>
+                  <span class="pill pill-live tabular">DECEMBER 2026 TESTNET BETA</span>
+                  <h3 class="panel-title">Free Testnet Pass (30-Day Beta)</h3>
+                  <p class="panel-meta">Unlock full charts, live confluence signals, and 24/7 Hyperliquid Testnet Auto-Trade immediately.</p>
+                </div>
+                <div>
+                  <div class="metric-value tabular">$0 <span class="panel-meta">/ 30 days</span></div>
+                  <button type="button" id="activate-testnet-pass-btn" class="btn-mint">Activate Free Testnet Pass (30-Day Beta)</button>
+                </div>
+              </div>
+
+              <div class="billing-plan-card">
+                <div>
+                  <span class="pill tabular">MOST POPULAR</span>
+                  <h3 class="panel-title">Pro Trader</h3>
+                  <p class="panel-meta">24/7 Auto-Trade BTC-PERP &amp; PAXG-PERP, full analytics, Auto-BEP &amp; 0.10% on-chain Builder Fee.</p>
+                </div>
+                <div>
+                  <div class="metric-value tabular">$39 <span class="panel-meta">/ month</span></div>
+                  <button type="button" class="btn-action billing-pro-cta">Upgrade via Stripe / USDC</button>
+                </div>
+              </div>
+
+              <div class="billing-plan-card">
+                <div>
+                  <span class="pill tabular">HIGH VOLUME</span>
+                  <h3 class="panel-title">Desk / Institutional</h3>
+                  <p class="panel-meta">Priority fan-out queue, up to 10x isolated leverage, private webhook API &amp; 0.05% Builder Fee.</p>
+                </div>
+                <div>
+                  <div class="metric-value tabular">$129 <span class="panel-meta">/ month</span></div>
+                  <button type="button" class="btn-action billing-desk-cta">Contact Desk Onboarding</button>
+                </div>
+              </div>
+            </div>
+            <div id="billing-action-status" class="panel-meta tabular" aria-live="polite"></div>
           </section>
         </section>
 
