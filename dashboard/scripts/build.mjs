@@ -38,9 +38,10 @@ const tokensCss = readFileSync(join(srcDir, "styles", "tokens.css"), "utf-8");
 const mainCss = readFileSync(join(srcDir, "styles", "main.css"), "utf-8");
 writeFileSync(join(assetsDir, "styles.css"), `${tokensCss}\n${mainCss}`, "utf-8");
 
-// Copy index.html + landing.html + extracted landing images
+// Copy index.html + app.html (for Cloudflare Pages pretty-URL routing) + landing.html + extracted landing images
 const html = readFileSync(join(srcDir, "index.html"), "utf-8");
 writeFileSync(join(distDir, "index.html"), html, "utf-8");
+writeFileSync(join(distDir, "app.html"), html, "utf-8");
 
 const landingSrc = join(srcDir, "landing.html");
 if (existsSync(landingSrc)) {

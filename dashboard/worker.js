@@ -13,10 +13,10 @@ export default {
       return fetch(new Request(targetUrl, request));
     }
     if (url.pathname === "/" || url.pathname === "") {
-      return env.ASSETS.fetch(new Request(new URL("/landing.html", request.url), request));
+      return env.ASSETS.fetch(new Request(new URL("/landing", request.url), request));
     }
     if (url.pathname === "/app" || url.pathname.startsWith("/app/") || url.pathname === "/dashboard") {
-      return env.ASSETS.fetch(new Request(new URL("/index.html", request.url), request));
+      return env.ASSETS.fetch(new Request(new URL("/app", request.url), request));
     }
     return env.ASSETS.fetch(request);
   },
