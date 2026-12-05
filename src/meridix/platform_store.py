@@ -1179,8 +1179,16 @@ class MeridixPlatformStore:
         tp1: float | None = None,
         tp2: float | None = None,
         now_utc: datetime | None = None,
+        regime: str = "TRENDING",
+        atr_ratio: float = 1.0,
+        vol_z: float = 0.0,
+        moss_sig: float = 0.0,
+        is_adverse_long_shock: bool = False,
+        is_adverse_short_shock: bool = False,
+        max_slots: int = 6,
+        max_unbep_slots: int = 2,
     ) -> list[dict[str, Any]]:
-        """24/7 autonomous paper trade manager: updates TP1/BEP/TP2/SL on open paper trades and opens new setups."""
+        """24/7 V23 BEP-Gated 6x Pyramid paper manager with Adaptive BEP & Flash-Crash Shock Shield."""
         if live_price <= 0:
             return []
         now_dt = now_utc or datetime.now(UTC)
@@ -1189,14 +1197,13 @@ class MeridixPlatformStore:
         hl_sym = "PAXG" if "XAU" in asset.upper() else "BTC"
 
         with self._connect() as conn:
-            # Ensure every SUPER_ADMIN profile has an active paper simulator account for 30-day AFK testing
             admins = conn.execute("SELECT id FROM profiles WHERE role = 'SUPER_ADMIN'").fetchall()
             for a in admins:
                 conn.execute(
                     """
                     INSERT OR IGNORE INTO paper_accounts
                     (user_id, initial_balance_usd, balance_usd, paper_enabled, risk_per_trade_pct, started_at, updated_at)
-                    VALUES (?, 1000.0, 1000.0, 1, 1.0, ?, ?)
+                    VALUES (?, 1000.0, 1000.0, 1, 5.0, ?, ?)
                     """,
                     (str(a["id"]), now_iso, now_iso),
                 )
@@ -1210,17 +1217,18 @@ class MeridixPlatformStore:
                 bal = float(acct["balance_usd"])
                 risk_pct = float(acct["risk_per_trade_pct"])
 
-                # 1. Check open paper positions on this asset
-                open_pos = conn.execute(
+                # 1. Manage ALL open paper positions (up to 6x BEP-Gated Pyramid slots)
+                open_positions = conn.execute(
                     """
                     SELECT * FROM user_positions
                     WHERE user_id = ? AND asset = ? AND mode = 'PAPER' AND state != 'CLOSED'
-                    LIMIT 1
+                    ORDER BY opened_at ASC
                     """,
                     (uid, asset),
-                ).fetchone()
+                ).fetchall()
 
-                if open_pos is not None:
+                surviving_positions: list[dict[str, Any]] = []
+                for open_pos in open_positions:
                     pid = str(open_pos["id"])
                     side = str(open_pos["side"]).upper()
                     entry = float(open_pos["entry_price"])
@@ -1232,19 +1240,41 @@ class MeridixPlatformStore:
                     fee_paid = float(open_pos["builder_fee_paid_usd"])
                     st = str(open_pos["state"])
                     is_long = side == "LONG"
+                    sign = 1.0 if is_long else -1.0
+                    is_adverse_shock = is_adverse_long_shock if is_long else is_adverse_short_shock
+                    # Estimate 1R risk distance from initial TP2 or SL
+                    rd_est = max(abs(entry - sl), abs(p_tp2 - entry) / 2.25 if p_tp2 > 0 else 0.0, entry * 0.005)
+                    unreal_r = sign * (live_price - entry) / rd_est
 
                     hit_sl = (live_price <= sl) if is_long else (live_price >= sl)
                     hit_tp2 = (p_tp2 > 0) and ((live_price >= p_tp2) if is_long else (live_price <= p_tp2))
-                    hit_tp1 = (st == "OPEN_INITIAL") and (p_tp1 > 0) and ((live_price >= p_tp1) if is_long else (live_price <= p_tp1))
+
+                    # Pillar 4a: Flash-Crash / Adverse Volume-Shock Pre-SL Cut
+                    if not hit_sl and not hit_tp2 and is_adverse_shock and st != "OPEN_BEP_SECURED" and unreal_r < -0.15:
+                        leg_pnl = sign * (live_price - entry) * qty_rem
+                        leg_fee = abs(live_price * qty_rem) * 0.0005
+                        bal = round(max(0.0, bal + leg_pnl - leg_fee), 2)
+                        conn.execute(
+                            """
+                            UPDATE user_positions
+                            SET state = 'CLOSED', qty_remaining = 0.0, realized_pnl_usd = ?,
+                                builder_fee_paid_usd = ?, exit_reason = 'FLASH_SHOCK_CUT', closed_at = ?
+                            WHERE id = ?
+                            """,
+                            (round(realized + leg_pnl, 4), round(fee_paid + leg_fee, 4), now_iso, pid),
+                        )
+                        conn.execute(
+                            "UPDATE paper_accounts SET balance_usd = ?, updated_at = ? WHERE user_id = ?",
+                            (bal, now_iso, uid),
+                        )
+                        events.append({"event": "PAPER_FLASH_SHOCK_CUT", "user_id": uid, "asset": asset, "pnl": round(leg_pnl - leg_fee, 2)})
+                        continue
 
                     if hit_sl or hit_tp2:
                         exit_px = sl if hit_sl else p_tp2
-                        sign = 1.0 if is_long else -1.0
                         leg_pnl = sign * (exit_px - entry) * qty_rem
                         leg_fee = abs(exit_px * qty_rem) * 0.0005
-                        total_realized = round(realized + leg_pnl, 4)
-                        total_fee = round(fee_paid + leg_fee, 4)
-                        new_bal = round(max(0.0, bal + leg_pnl - leg_fee), 2)
+                        bal = round(max(0.0, bal + leg_pnl - leg_fee), 2)
                         reason = "TP2" if hit_tp2 else ("BEP" if st == "OPEN_BEP_SECURED" else "SL")
                         conn.execute(
                             """
@@ -1253,48 +1283,104 @@ class MeridixPlatformStore:
                                 builder_fee_paid_usd = ?, exit_reason = ?, closed_at = ?
                             WHERE id = ?
                             """,
-                            (total_realized, total_fee, reason, now_iso, pid),
+                            (round(realized + leg_pnl, 4), round(fee_paid + leg_fee, 4), reason, now_iso, pid),
                         )
                         conn.execute(
                             "UPDATE paper_accounts SET balance_usd = ?, updated_at = ? WHERE user_id = ?",
-                            (new_bal, now_iso, uid),
+                            (bal, now_iso, uid),
                         )
                         events.append({"event": "PAPER_CLOSE", "user_id": uid, "asset": asset, "reason": reason, "pnl": round(leg_pnl - leg_fee, 2)})
                         continue
 
+                    # Pillar 4b: Flash-Crash Profit Lock across stacked runners
+                    if is_adverse_shock and unreal_r >= 0.45:
+                        lock_px = round(entry + sign * (0.55 * unreal_r) * rd_est, 2)
+                        new_sl = max(sl, lock_px) if is_long else min(sl, lock_px)
+                        conn.execute(
+                            "UPDATE user_positions SET state = 'OPEN_BEP_SECURED', current_sl = ? WHERE id = ?",
+                            (new_sl, pid),
+                        )
+                        st = "OPEN_BEP_SECURED"
+                        sl = new_sl
+                        events.append({"event": "PAPER_FLASH_PROFIT_LOCK", "user_id": uid, "asset": asset, "sl": new_sl})
+
+                    # Pillar 3a: Stage 1 Partial (+0.28R / TP1) + Smart Adaptive BEP (Immediate vs Delayed Retest Buffer)
+                    hit_tp1 = (st == "OPEN_INITIAL") and (p_tp1 > 0) and ((live_price >= p_tp1) if is_long else (live_price <= p_tp1))
                     if hit_tp1:
-                        half_qty = qty_rem * 0.5
-                        sign = 1.0 if is_long else -1.0
-                        leg_pnl = sign * (p_tp1 - entry) * half_qty
-                        leg_fee = abs(p_tp1 * half_qty) * 0.0005
-                        new_bal = round(max(0.0, bal + leg_pnl - leg_fee), 2)
+                        partial_qty = qty_rem * 0.18
+                        leg_pnl = sign * (p_tp1 - entry) * partial_qty
+                        leg_fee = abs(p_tp1 * partial_qty) * 0.0005
+                        bal = round(max(0.0, bal + leg_pnl - leg_fee), 2)
+                        healthy_retest = (
+                            regime in {"TRENDING", "SUPER_TREND"}
+                            and atr_ratio < 1.35
+                            and vol_z < 1.8
+                            and (sign * moss_sig) >= 0.15
+                            and not is_adverse_shock
+                        )
+                        if healthy_retest:
+                            retest_sl = round(entry - sign * 0.30 * rd_est, 2)
+                            next_sl = max(sl, retest_sl) if is_long else min(sl, retest_sl)
+                            next_st = "OPEN_RETEST_BUFFER"
+                            ev_name = "PAPER_TP1_DELAYED_BEP"
+                        else:
+                            next_sl = round(entry, 2)
+                            next_st = "OPEN_BEP_SECURED"
+                            ev_name = "PAPER_TP1_IMMEDIATE_BEP"
                         conn.execute(
                             """
                             UPDATE user_positions
-                            SET state = 'OPEN_BEP_SECURED', current_sl = ?, qty_remaining = ?,
+                            SET state = ?, current_sl = ?, qty_remaining = ?,
                                 realized_pnl_usd = ?, builder_fee_paid_usd = ?
                             WHERE id = ?
                             """,
-                            (entry, qty_rem - half_qty, round(realized + leg_pnl, 4), round(fee_paid + leg_fee, 4), pid),
+                            (next_st, next_sl, qty_rem - partial_qty, round(realized + leg_pnl, 4), round(fee_paid + leg_fee, 4), pid),
                         )
                         conn.execute(
                             "UPDATE paper_accounts SET balance_usd = ?, updated_at = ? WHERE user_id = ?",
-                            (new_bal, now_iso, uid),
+                            (bal, now_iso, uid),
                         )
-                        events.append({"event": "PAPER_TP1_BEP", "user_id": uid, "asset": asset, "pnl": round(leg_pnl - leg_fee, 2)})
-                    continue
+                        st = next_st
+                        sl = next_sl
+                        events.append({"event": ev_name, "user_id": uid, "asset": asset, "pnl": round(leg_pnl - leg_fee, 2)})
 
-                # 2. No open position on this asset -> open on actionable BUY / SELL signal
+                    # Pillar 3b: Promote Delayed-BEP -> Full True BEP at +0.55R or any adverse warning
+                    elif st == "OPEN_RETEST_BUFFER":
+                        if unreal_r >= 0.55 or is_adverse_shock or regime in {"SIDEWAYS", "VOL_SHOCK"} or (sign * moss_sig) < 0.0:
+                            conn.execute(
+                                "UPDATE user_positions SET state = 'OPEN_BEP_SECURED', current_sl = ? WHERE id = ?",
+                                (round(entry, 2), pid),
+                            )
+                            st = "OPEN_BEP_SECURED"
+                            sl = round(entry, 2)
+                            events.append({"event": "PAPER_BEP_PROMOTED", "user_id": uid, "asset": asset, "sl": sl})
+
+                    surviving_positions.append({"side": side, "state": st})
+
+                # 2. BEP-Gated 6x Pyramid Entry Gate
                 dir_up = direction.upper()
                 if ("BUY" not in dir_up and "SELL" not in dir_up) or bal < 10.0:
                     continue
+                if regime == "VOL_SHOCK":
+                    continue  # Never open new entries during flash-crash / news spike
                 side = "LONG" if "BUY" in dir_up else "SHORT"
+                # Do not hedge opposite sides simultaneously
+                if any(p["side"] != side for p in surviving_positions):
+                    continue
+                eff_max_slots = 2 if regime == "SIDEWAYS" else max_slots
+                if len(surviving_positions) >= eff_max_slots:
+                    continue
+                unbep_count = sum(1 for p in surviving_positions if p["state"] != "OPEN_BEP_SECURED")
+                if len(surviving_positions) >= max_unbep_slots and unbep_count >= max_unbep_slots:
+                    continue  # BEP-Gated Pyramid: wait until prior slots are BEP-secured!
+
                 sl_px = float(stop_loss) if (stop_loss and stop_loss > 0) else (live_price * (0.985 if side == "LONG" else 1.015))
                 risk_dist = abs(live_price - sl_px)
                 if risk_dist <= 0:
                     continue
-                tp1_px = float(tp1) if (tp1 and tp1 > 0) else (live_price + (1.5 * risk_dist if side == "LONG" else -1.5 * risk_dist))
-                tp2_px = float(tp2) if (tp2 and tp2 > 0) else (live_price + (3.0 * risk_dist if side == "LONG" else -3.0 * risk_dist))
+                sign_new = 1.0 if side == "LONG" else -1.0
+                tp1_px = round(live_price + sign_new * 0.28 * risk_dist, 2)
+                tp2_px = float(tp2) if (tp2 and tp2 > 0) else round(live_price + sign_new * 2.25 * risk_dist, 2)
 
                 risk_usd = bal * (risk_pct / 100.0)
                 qty = min(risk_usd / risk_dist, (bal * 5.0) / live_price)
@@ -1302,7 +1388,8 @@ class MeridixPlatformStore:
                     continue
                 entry_fee = round(abs(live_price * qty) * 0.0005, 4)
                 pid = str(uuid.uuid4())
-                cloid = f"paper:{uid[:8]}:{hl_sym}:{int(now_dt.timestamp() // 3600)}"
+                slot_num = len(surviving_positions) + 1
+                cloid = f"paper:{uid[:8]}:{hl_sym}:{int(now_dt.timestamp() // 3600)}:s{slot_num}"
                 try:
                     conn.execute(
                         """
@@ -1312,14 +1399,23 @@ class MeridixPlatformStore:
                         VALUES (?, ?, ?, ?, ?, ?, 'OPEN_INITIAL', ?, ?, ?, ?, 'PAPER', ?, ?, ?, ?)
                         """,
                         (pid, uid, asset, hl_sym, cloid, side, round(live_price, 2), round(sl_px, 2),
-                         round(tp1_px, 2), round(tp2_px, 2), round(qty, 6), round(qty, 6), entry_fee, now_iso),
+                         tp1_px, round(tp2_px, 2), round(qty, 6), round(qty, 6), entry_fee, now_iso),
                     )
                     conn.execute(
                         "UPDATE paper_accounts SET balance_usd = ?, updated_at = ? WHERE user_id = ?",
                         (round(max(0.0, bal - entry_fee), 2), now_iso, uid),
                     )
-                    events.append({"event": "PAPER_OPEN", "user_id": uid, "asset": asset, "side": side, "entry": round(live_price, 2)})
+                    events.append(
+                        {
+                            "event": "PAPER_OPEN",
+                            "user_id": uid,
+                            "asset": asset,
+                            "side": side,
+                            "slot": f"{slot_num}/{eff_max_slots}",
+                            "regime": regime,
+                            "entry": round(live_price, 2),
+                        }
+                    )
                 except sqlite3.IntegrityError:
-                    # Idempotent cloid already opened this hour
                     pass
         return events
