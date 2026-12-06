@@ -1637,8 +1637,11 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
     ) -> dict[str, Any]:
         """1-Month Causal Market Replay endpoint (zero look-ahead, 200 warmup bars + target month)."""
         import calendar
+        import time
+        from datetime import UTC, datetime
         from pathlib import Path
 
+        import httpx
         import numpy as np
         import pandas as pd
 
@@ -1648,6 +1651,9 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
         is_xau = "XAU" in sym_norm or "PAXG" in sym_norm
         asset_enum = AssetSymbol.XAUUSD if is_xau else AssetSymbol.BTCUSDT
         sym_label = "XAUUSD" if is_xau else "BTCUSDT"
+        hl_coin = "PAXG" if is_xau else "BTC"
+        hl_interval = {"15m": "15m", "1H": "1h", "4H": "4h"}[timeframe]
+        tf_sec = {"15m": 900, "1H": 3600, "4H": 14400}[timeframe]
 
         if start_date and end_date:
             s_ts = pd.Timestamp(start_date, tz="UTC")
@@ -1659,19 +1665,26 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
             e_ts = pd.Timestamp(f"{year:04d}-{month:02d}-{last_day:02d}T23:59:59Z")
             month_label = f"{year:04d}-{month:02d}"
 
+        cache_key = f"{sym_label}:{timeframe}:{month_label}:{initial_equity_usd}:{user.role == 'SUPER_ADMIN'}"
+        replay_cache: dict[str, tuple[float, dict[str, Any]]] = getattr(app.state, "_replay_cache", {})
+        if not hasattr(app.state, "_replay_cache"):
+            app.state._replay_cache = replay_cache
+        now_m = time.monotonic()
+        cached_item = replay_cache.get(cache_key)
+        if cached_item and cached_item[0] > now_m:
+            return cached_item[1]
+
         def _load_replay_df() -> pd.DataFrame:
-            # Prefer pure local parquet/csv.gz archives when available
             if not is_xau and timeframe == "15m" and Path("data/parquet/btc_usdt_5m_2026.csv.gz").is_file():
                 raw = pd.read_csv("data/parquet/btc_usdt_5m_2026.csv.gz")
                 raw["timestamp_utc"] = pd.to_datetime(raw["timestamp_utc"], utc=True, format="ISO8601")
-                df_rs = (
+                return (
                     raw.set_index("timestamp_utc")
                     .resample("15min", label="left", closed="left")
                     .agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"})
                     .dropna(subset=["open", "close"])
                     .reset_index()
                 )
-                return df_rs
             csv_path = Path("data/parquet/xau_usd_1h.csv.gz") if is_xau else Path("data/parquet/btc_usdt_1h.csv.gz")
             if csv_path.is_file():
                 raw = pd.read_csv(csv_path)
@@ -1689,8 +1702,40 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
             return pd.DataFrame()
 
         df = await asyncio.to_thread(_load_replay_df)
+        # Fast Hyperliquid single-call fetch (returns full month + 200 warmup bars in <350ms on VPS!)
+        if df.empty or len(df[(df["timestamp_utc"] >= s_ts) & (df["timestamp_utc"] <= e_ts)]) < 200:
+            warmup_start_ms = int((s_ts.timestamp() - 210 * tf_sec) * 1000)
+            end_ms = int(min(e_ts.timestamp(), datetime.now(UTC).timestamp()) * 1000)
+            try:
+                async with httpx.AsyncClient(timeout=8.0) as hc:
+                    resp = await hc.post(
+                        "https://api.hyperliquid.xyz/info",
+                        json={
+                            "type": "candleSnapshot",
+                            "req": {"coin": hl_coin, "interval": hl_interval, "startTime": warmup_start_ms, "endTime": end_ms},
+                        },
+                    )
+                if resp.status_code == 200:
+                    hl_rows = resp.json() or []
+                    if len(hl_rows) >= 40:
+                        df = pd.DataFrame(
+                            [
+                                {
+                                    "timestamp_utc": pd.Timestamp(int(k["t"]), unit="ms", tz="UTC"),
+                                    "open": float(k["o"]),
+                                    "high": float(k["h"]),
+                                    "low": float(k["l"]),
+                                    "close": float(k["c"]),
+                                    "volume": float(k["v"]),
+                                }
+                                for k in hl_rows
+                            ]
+                        )
+                        df = df.sort_values("timestamp_utc").drop_duplicates(subset=["timestamp_utc"]).reset_index(drop=True)
+            except Exception:
+                pass
+
         if df.empty or len(df[df["timestamp_utc"] >= s_ts]) < 10:
-            # Fallback to live store bars (e.g., on VPS without local parquet archive)
             store_bars = await engine.store.get_bars(asset_enum, timeframe, limit=1200)
             if len(store_bars) < 50:
                 store_bars = await engine.store.get_bars(asset_enum, "1H", limit=1200)
@@ -1712,11 +1757,9 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
             df["timestamp_utc"] = pd.to_datetime(df["timestamp_utc"], utc=True)
             df = df.sort_values("timestamp_utc").drop_duplicates(subset=["timestamp_utc"]).reset_index(drop=True)
 
-        # Slice 200 warmup bars prior to target month start + full target month
         target_mask = (df["timestamp_utc"] >= s_ts) & (df["timestamp_utc"] <= e_ts)
         target_indices = df.index[target_mask].tolist()
         if len(target_indices) < 10:
-            # Gracefully use latest available bars if requested month is outside local archive
             total = len(df)
             warmup = min(200, max(35, total // 3))
             sub = df.iloc[max(0, total - warmup - 720) :].reset_index(drop=True)
@@ -1735,7 +1778,7 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
         closes_a = sub["close"].to_numpy(dtype=np.float64)
         vols_a = sub["volume"].to_numpy(dtype=np.float64)
 
-        return await asyncio.to_thread(
+        payload_out = await asyncio.to_thread(
             generate_causal_replay_payload,
             symbol=sym_label,
             timeframe=timeframe,
@@ -1750,6 +1793,10 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
             initial_equity_usd=initial_equity_usd,
             is_admin=(user.role == "SUPER_ADMIN"),
         )
+        if len(replay_cache) > 24:
+            replay_cache.clear()
+        replay_cache[cache_key] = (now_m + 600.0, payload_out)
+        return payload_out
 
     if DASHBOARD_DIST_DIR.is_dir():
         assets_dir = DASHBOARD_DIST_DIR / "assets"

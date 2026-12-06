@@ -8,6 +8,7 @@ import {
   type ChartAnnotationPosition,
   type ChartAnnotationZone,
   getTradingViewReplayContext,
+  setTradingViewReplayLock,
 } from "./chart.ts";
 
 export interface ReplayBar {
@@ -88,6 +89,9 @@ export class CausalReplayRecorder {
   private latestEntry: ReplayTimelineEntry | null = null;
   private latestTradeNote = "Scanning causal HTF structure...";
   private latestTags: string[] = [];
+  private ema50Series: Array<{ time: number; value: number }> = [];
+  private ema200Series: Array<{ time: number; value: number }> = [];
+  private lastPlottedTime = -1;
 
   // Browser MediaRecorder state
   private compositeCanvas: HTMLCanvasElement;
@@ -131,13 +135,32 @@ export class CausalReplayRecorder {
   }
 
   public loadPayload(payload: ReplayMonthPayload): void {
-    this.stop();
+    this.pause();
+    if (this.isRecording) {
+      this.stopRecordingAndSave();
+    }
+    setTradingViewReplayLock(true);
     this.payload = payload;
     this.timelineByBar.clear();
     for (const ev of payload.timeline) {
       this.timelineByBar.set(ev.bar_index, ev);
     }
-    this.resetToIndex(0);
+    // Precompute causal EMA50 & EMA200 on replay bars so indicator lines match replay prices cleanly
+    this.ema50Series = [];
+    this.ema200Series = [];
+    let e50 = payload.bars[0]?.close ?? 0;
+    let e200 = payload.bars[0]?.close ?? 0;
+    const k50 = 2 / 51;
+    const k200 = 2 / 201;
+    for (const b of payload.bars) {
+      e50 = b.close * k50 + e50 * (1 - k50);
+      e200 = b.close * k200 + e200 * (1 - k200);
+      this.ema50Series.push({ time: b.time, value: Number(e50.toFixed(2)) });
+      this.ema200Series.push({ time: b.time, value: Number(e200.toFixed(2)) });
+    }
+    // Start at bar 25 (or 0 if short) so candles & initial SMC structures are immediately visible
+    const initialIdx = Math.min(25, Math.max(0, payload.bars.length - 1));
+    this.resetToIndex(initialIdx);
     this.callbacks.onStatus(
       `Loaded ${payload.meta.symbol} ${payload.meta.timeframe} (${payload.meta.month} • ${payload.meta.total_bars} bars)`,
     );
@@ -155,11 +178,12 @@ export class CausalReplayRecorder {
 
     const ctx = getTradingViewReplayContext();
     const slice = this.payload.bars.slice(0, clamped + 1);
-    if (ctx.candleSeries) {
-      ctx.candleSeries.setData(
-        slice.map((b) => ({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close })),
-      );
-    }
+    ctx.setReplayBars(
+      slice,
+      this.ema50Series.slice(0, clamped + 1),
+      this.ema200Series.slice(0, clamped + 1),
+    );
+    this.lastPlottedTime = slice[slice.length - 1]?.time ?? -1;
 
     for (let i = 0; i <= clamped; i++) {
       this.applyBarEvents(i);
@@ -199,6 +223,7 @@ export class CausalReplayRecorder {
     if (this.isRecording) {
       this.stopRecordingAndSave();
     }
+    setTradingViewReplayLock(false);
   }
 
   public startRecording(): boolean {
@@ -375,6 +400,8 @@ export class CausalReplayRecorder {
     if (!this.payload) return;
     const ctx = getTradingViewReplayContext();
     const visibleTimes = this.payload.bars.slice(0, this.currentIdx + 1).map((b) => b.time);
+    const bias = this.latestEntry?.trend_bias ?? "NEUTRAL";
+    const hudTxt = `REPLAY ${this.payload.meta.symbol} ${this.payload.meta.timeframe} | Bias: ${bias} | ${this.latestTradeNote}`;
     ctx.setReplayAnnotations(
       {
         zones: this.zones,
@@ -382,6 +409,7 @@ export class CausalReplayRecorder {
         positions: this.positions,
       },
       visibleTimes,
+      hudTxt,
     );
     if (ctx.chart) {
       ctx.chart.timeScale().setVisibleLogicalRange({
@@ -517,8 +545,16 @@ export class CausalReplayRecorder {
           }
           this.currentIdx += 1;
           const b = this.payload.bars[this.currentIdx];
-          if (ctx.candleSeries && typeof ctx.candleSeries.update === "function") {
+          if (ctx.candleSeries && typeof ctx.candleSeries.update === "function" && b.time >= this.lastPlottedTime) {
             ctx.candleSeries.update({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close });
+            this.lastPlottedTime = b.time;
+          } else {
+            ctx.setReplayBars(
+              this.payload.bars.slice(0, this.currentIdx + 1),
+              this.ema50Series.slice(0, this.currentIdx + 1),
+              this.ema200Series.slice(0, this.currentIdx + 1),
+            );
+            this.lastPlottedTime = b.time;
           }
           const hasTradeEvent = this.applyBarEvents(this.currentIdx);
           if (hasTradeEvent) {

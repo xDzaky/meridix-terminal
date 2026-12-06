@@ -345,6 +345,8 @@ let tvVwapUpSeries: LightweightChartsSeries | null = null;
 let tvVwapLoSeries: LightweightChartsSeries | null = null;
 let tvBbUpperSeries: LightweightChartsSeries | null = null;
 let tvBbLowerSeries: LightweightChartsSeries | null = null;
+let tvReplayLocked = false;
+let tvReplayHudText = "";
 let tvPriceLines: unknown[] = [];
 let tvLastDatasetKey = "";
 let tvCurrentAnnotations: ChartAnnotationsPayload = { zones: [], lines: [], positions: [] };
@@ -621,6 +623,20 @@ function redrawTradingViewOverlay(): void {
     }
   }
 
+  // On-chart Replay Live Analysis Banner (visible during live browser playback & video recording)
+  if (tvReplayLocked && tvReplayHudText) {
+    ctx.globalAlpha = 0.88;
+    ctx.fillStyle = colors.bgCanvas;
+    ctx.fillRect(10, 10, Math.min(plotRight - 20, 620), 28);
+    ctx.strokeStyle = colors.buy;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(10, 10, Math.min(plotRight - 20, 620), 28);
+    ctx.globalAlpha = 0.98;
+    ctx.fillStyle = colors.inkPrimary;
+    ctx.font = `600 11px ${colors.fontMono}`;
+    ctx.fillText(tvReplayHudText.slice(0, 92), 18, 28);
+  }
+
   // 4. User Manual Drawings (Trendline / H-Line / Zone Box)
   const allDrawings = tvDraftDrawing ? [...tvUserDrawings, tvDraftDrawing] : tvUserDrawings;
   for (const d of allDrawings) {
@@ -763,20 +779,52 @@ export function resizeTradingViewChart(width: number, height: number): void {
   requestAnimationFrame(() => redrawTradingViewOverlay());
 }
 
+export function setTradingViewReplayLock(locked: boolean): void {
+  tvReplayLocked = locked;
+  if (!locked) {
+    tvReplayHudText = "";
+  }
+}
+
 export function getTradingViewReplayContext(): {
   chart: ReturnType<LightweightChartsGlobal["createChart"]> | null;
   candleSeries: LightweightChartsSeries | null;
   overlayCanvas: HTMLCanvasElement | null;
-  setReplayAnnotations: (ann: ChartAnnotationsPayload, times: number[]) => void;
+  setReplayBars: (
+    bars: Array<{ time: number; open: number; high: number; low: number; close: number; volume: number }>,
+    ema50: Array<{ time: number; value: number }>,
+    ema200: Array<{ time: number; value: number }>,
+  ) => void;
+  setReplayAnnotations: (ann: ChartAnnotationsPayload, times: number[], hudText?: string) => void;
 } {
   return {
     chart: tvChartInstance,
     candleSeries: tvCandleSeries,
     overlayCanvas: tvOverlayCanvas,
-    setReplayAnnotations: (ann: ChartAnnotationsPayload, times: number[]) => {
+    setReplayBars: (bars, ema50, ema200) => {
+      tvBarsCache = bars;
+      tvSortedTimes = bars.map((b) => b.time);
+      tvCandleSeries?.setData(bars.map((b) => ({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close })));
+      tvEma50Series?.setData(ema50);
+      tvEma200Series?.setData(ema200);
+      tvVwapSeries?.setData([]);
+      tvVwapUpSeries?.setData([]);
+      tvVwapLoSeries?.setData([]);
+      tvBbUpperSeries?.setData([]);
+      tvBbLowerSeries?.setData([]);
+      tvVolumeSeries?.setData(
+        bars.map((b) => ({
+          time: b.time,
+          value: b.volume,
+          color: b.close >= b.open ? "rgba(0,229,153,0.28)" : "rgba(255,77,106,0.28)",
+        })),
+      );
+    },
+    setReplayAnnotations: (ann: ChartAnnotationsPayload, times: number[], hudText = "") => {
       tvCurrentAnnotations = ann;
       tvSortedTimes = times;
       tvAutoDrawEnabled = true;
+      tvReplayHudText = hudText;
       redrawTradingViewOverlay();
     },
   };
@@ -789,6 +837,9 @@ export function renderTradingViewChart(
   datasetKey = "",
   annotations: ChartAnnotationsPayload | null = null,
 ): boolean {
+  if (tvReplayLocked) {
+    return true;
+  }
   const lwc = (window as unknown as { LightweightCharts?: LightweightChartsGlobal }).LightweightCharts;
   if (!lwc || typeof lwc.createChart !== "function" || bars.length < 2) {
     return false;

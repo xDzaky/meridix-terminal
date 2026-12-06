@@ -545,8 +545,14 @@ def _compute_causal_smc_engine(
             cand_side = ""
             tags: list[str] = []
 
-            # LONG check: MUST be in Discount (px_c <= eq) OR recent SSL Sweep + POI, AND >= 1.2*ATR clearance to BSL
-            long_dealing_ok = (px_c <= eq or (recent_ssl_sweep and (near_bull_ob or near_sr_support))) and dist_to_bsl >= 1.2 * cur_atr
+            # LONG check: Discount (px_c <= eq) OR Fresh Bull OB continuation retest after BOS OR SSL Sweep + POI,
+            # ALWAYS enforcing >= 1.2*ATR clearance to nearest resting BSL!
+            bull_ob_continuation = near_bull_ob and (i - recent_bull_struct_idx) <= 24
+            long_dealing_ok = (
+                px_c <= eq
+                or bull_ob_continuation
+                or (recent_ssl_sweep and (near_bull_ob or near_sr_support))
+            ) and dist_to_bsl >= 1.2 * cur_atr
             if long_dealing_ok and px_c > px_o:
                 f_score = 0
                 if htf_bull:
@@ -570,8 +576,14 @@ def _compute_causal_smc_engine(
                 if f_score >= 3:
                     cand_side = "LONG"
 
-            # SHORT check: MUST be in Premium (px_c >= eq) OR recent BSL Sweep + POI, AND >= 1.2*ATR clearance to SSL
-            short_dealing_ok = (px_c >= eq or (recent_bsl_sweep and (near_bear_ob or near_sr_resist))) and dist_to_ssl >= 1.2 * cur_atr
+            # SHORT check: Premium (px_c >= eq) OR Fresh Bear OB continuation retest after BOS OR BSL Sweep + POI,
+            # ALWAYS enforcing >= 1.2*ATR clearance to nearest resting SSL!
+            bear_ob_continuation = near_bear_ob and (i - recent_bear_struct_idx) <= 24
+            short_dealing_ok = (
+                px_c >= eq
+                or bear_ob_continuation
+                or (recent_bsl_sweep and (near_bear_ob or near_sr_resist))
+            ) and dist_to_ssl >= 1.2 * cur_atr
             if not cand_side and short_dealing_ok and px_c < px_o:
                 f_score = 0
                 if htf_bear:
@@ -673,12 +685,24 @@ def _compute_causal_smc_engine(
                 )
 
     # ------------------------------------------------------------------
-    # 8. Assemble Clean Decluttered Chart Output (max 3 FRESH OBs per side)
+    # 8. Assemble Clean Decluttered Chart Output (max 3 FRESH OBs per side, zero overlap)
     # ------------------------------------------------------------------
     fresh_bull = [ob for ob in obs if ob["direction"] == "BULLISH" and ob["status"] == "FRESH"][-3:]
     fresh_bear = [ob for ob in obs if ob["direction"] == "BEARISH" and ob["status"] == "FRESH"][-3:]
-    recent_mitigated = [ob for ob in obs if ob["status"] == "MITIGATED"][-4:]
-    clean_zones: list[dict[str, Any]] = fresh_bull + fresh_bear + recent_mitigated
+    active_fresh = fresh_bull + fresh_bear
+
+    def _overlaps_fresh(cand: dict[str, Any]) -> bool:
+        for f in active_fresh:
+            if f["direction"] != cand["direction"]:
+                continue
+            inter = min(f["high"], cand["high"]) - max(f["low"], cand["low"])
+            span = max(min(f["high"] - f["low"], cand["high"] - cand["low"]), 1e-6)
+            if inter / span >= 0.45:
+                return True
+        return False
+
+    recent_mitigated = [ob for ob in obs if ob["status"] == "MITIGATED" and not _overlaps_fresh(ob)][-3:]
+    clean_zones: list[dict[str, Any]] = active_fresh + recent_mitigated
 
     cur_atr_last = max(float(atr_arr[-1]), float(c[-1]) * 0.001)
     cur_poc = v16[-1].poc_price
