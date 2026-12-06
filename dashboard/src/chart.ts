@@ -327,6 +327,7 @@ interface LightweightChartsGlobal {
       subscribeVisibleLogicalRangeChange: (cb: () => void) => void;
     };
     applyOptions: (opts: Record<string, unknown>) => void;
+    priceScale: (id: string) => { applyOptions: (opts: Record<string, unknown>) => void };
     takeScreenshot?: () => HTMLCanvasElement;
     remove: () => void;
   };
@@ -795,6 +796,11 @@ export function getTradingViewReplayContext(): {
     ema50: Array<{ time: number; value: number }>,
     ema200: Array<{ time: number; value: number }>,
   ) => void;
+  updateReplayBar: (
+    bar: { time: number; open: number; high: number; low: number; close: number; volume: number },
+    ema50Pt?: { time: number; value: number },
+    ema200Pt?: { time: number; value: number },
+  ) => void;
   setReplayAnnotations: (ann: ChartAnnotationsPayload, times: number[], hudText?: string) => void;
 } {
   return {
@@ -819,12 +825,27 @@ export function getTradingViewReplayContext(): {
           color: b.close >= b.open ? "rgba(0,229,153,0.28)" : "rgba(255,77,106,0.28)",
         })),
       );
+      tvChartInstance?.priceScale("right").applyOptions({ autoScale: true });
+    },
+    updateReplayBar: (bar, ema50Pt, ema200Pt) => {
+      tvBarsCache.push(bar);
+      tvSortedTimes.push(bar.time);
+      tvCandleSeries?.update?.({ time: bar.time, open: bar.open, high: bar.high, low: bar.low, close: bar.close });
+      if (ema50Pt) tvEma50Series?.update?.(ema50Pt);
+      if (ema200Pt) tvEma200Series?.update?.(ema200Pt);
+      tvVolumeSeries?.update?.({
+        time: bar.time,
+        value: bar.volume,
+        color: bar.close >= bar.open ? "rgba(0,229,153,0.28)" : "rgba(255,77,106,0.28)",
+      });
+      tvChartInstance?.priceScale("right").applyOptions({ autoScale: true });
     },
     setReplayAnnotations: (ann: ChartAnnotationsPayload, times: number[], hudText = "") => {
       tvCurrentAnnotations = ann;
       tvSortedTimes = times;
       tvAutoDrawEnabled = true;
       tvReplayHudText = hudText;
+      tvChartInstance?.priceScale("right").applyOptions({ autoScale: true });
       redrawTradingViewOverlay();
     },
   };

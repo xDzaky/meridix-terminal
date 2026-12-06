@@ -38,8 +38,8 @@ def _compute_causal_smc_engine(
     closes: np.ndarray,
     volumes: np.ndarray,
     *,
-    left_bars: int = 5,
-    right_bars: int = 3,
+    left_bars: int = 6,
+    right_bars: int = 4,
     record_timeline_from: int | None = None,
     initial_equity_usd: float = 100.0,
     risk_pct: float = 5.0,
@@ -74,6 +74,7 @@ def _compute_causal_smc_engine(
 
     atr_arr = atr(h, l_arr, c, 14)
     adx_arr = adx(h, l_arr, c, 14)
+    ema_20 = ema(c, 20)
     ema_50 = ema(c, 50)
     ema_200 = ema(c, 200)
     _, st_dir = supertrend(h, l_arr, c, period=10, multiplier=3.0)
@@ -137,22 +138,26 @@ def _compute_causal_smc_engine(
             last_sh = sh_rec
             swing_highs.append(sh_rec)
 
-            # Register resting BSL pool
-            liq_seq += 1
-            bsl_obj = {
-                "id": f"bsl_{liq_seq}",
-                "kind": "BSL",
-                "label": "BSL",
-                "status": "RESTING",
-                "t_start": times[p],
-                "t_end": times[i],
-                "confirm_idx": i,
-                "price": round(sh_px, 2),
-            }
-            liq_pools.append(bsl_obj)
-            # Keep memory bounded to recent pools
-            if len(liq_pools) > 60:
-                liq_pools = liq_pools[-60:]
+            # Register resting BSL pool only if meaningfully separated (>= 0.5*ATR) from existing resting BSL
+            too_close_bsl = any(
+                lp["kind"] == "BSL" and lp["status"] == "RESTING" and abs(lp["price"] - sh_px) < 0.5 * cur_atr
+                for lp in liq_pools[-10:]
+            )
+            if not too_close_bsl:
+                liq_seq += 1
+                bsl_obj = {
+                    "id": f"bsl_{liq_seq}",
+                    "kind": "BSL",
+                    "label": "BSL",
+                    "status": "RESTING",
+                    "t_start": times[p],
+                    "t_end": times[i],
+                    "confirm_idx": i,
+                    "price": round(sh_px, 2),
+                }
+                liq_pools.append(bsl_obj)
+                if len(liq_pools) > 60:
+                    liq_pools = liq_pools[-60:]
 
             # Update causal HTF S/R cluster (tolerance 0.35 * ATR)
             matched = False
@@ -183,20 +188,25 @@ def _compute_causal_smc_engine(
             last_sl = sl_rec
             swing_lows.append(sl_rec)
 
-            liq_seq += 1
-            ssl_obj = {
-                "id": f"ssl_{liq_seq}",
-                "kind": "SSL",
-                "label": "SSL",
-                "status": "RESTING",
-                "t_start": times[p],
-                "t_end": times[i],
-                "confirm_idx": i,
-                "price": round(sl_px, 2),
-            }
-            liq_pools.append(ssl_obj)
-            if len(liq_pools) > 60:
-                liq_pools = liq_pools[-60:]
+            too_close_ssl = any(
+                lp["kind"] == "SSL" and lp["status"] == "RESTING" and abs(lp["price"] - sl_px) < 0.5 * cur_atr
+                for lp in liq_pools[-10:]
+            )
+            if not too_close_ssl:
+                liq_seq += 1
+                ssl_obj = {
+                    "id": f"ssl_{liq_seq}",
+                    "kind": "SSL",
+                    "label": "SSL",
+                    "status": "RESTING",
+                    "t_start": times[p],
+                    "t_end": times[i],
+                    "confirm_idx": i,
+                    "price": round(sl_px, 2),
+                }
+                liq_pools.append(ssl_obj)
+                if len(liq_pools) > 60:
+                    liq_pools = liq_pools[-60:]
 
             matched = False
             for cl in sr_clusters:
@@ -263,7 +273,7 @@ def _compute_causal_smc_engine(
         # ------------------------------------------------------------------
         # 3. Strict Body-Close Confirmed BOS vs CHoCH + Displacement OB Origin
         # ------------------------------------------------------------------
-        if last_sh is not None and not last_sh["broken"] and px_c > last_sh["price"]:
+        if last_sh is not None and not last_sh["broken"] and px_c > last_sh["price"] + 0.10 * cur_atr:
             last_sh["broken"] = True
             ev_kind = "BULLISH_BOS" if trend_bias == "BULLISH" else "BULLISH_CHoCH"
             ev_label = "BOS" if ev_kind == "BULLISH_BOS" else "CHoCH"
@@ -323,7 +333,7 @@ def _compute_causal_smc_engine(
                         }
                     )
 
-        if last_sl is not None and not last_sl["broken"] and px_c < last_sl["price"]:
+        if last_sl is not None and not last_sl["broken"] and px_c < last_sl["price"] - 0.10 * cur_atr:
             last_sl["broken"] = True
             ev_kind = "BEARISH_BOS" if trend_bias == "BEARISH" else "BEARISH_CHoCH"
             ev_label = "BOS" if ev_kind == "BEARISH_BOS" else "CHoCH"
@@ -483,9 +493,11 @@ def _compute_causal_smc_engine(
             and swing_lows
         ):
             # Active Dealing Range (last confirmed swing high & swing low)
-            range_hi = max(s["price"] for s in swing_highs[-3:])
-            range_lo = min(s["price"] for s in swing_lows[-3:])
+            range_hi = max(s["price"] for s in swing_highs[-4:])
+            range_lo = min(s["price"] for s in swing_lows[-4:])
             eq = (range_hi + range_lo) / 2.0
+            range_pos = (px_c - range_lo) / max(range_hi - range_lo, 1e-6)
+            ema20_val = float(ema_20[i])
 
             # Nearest resting opposing liquidity clearance check (>= 1.2 * ATR)
             resting_bsls = [lp["price"] for lp in liq_pools if lp["kind"] == "BSL" and lp["status"] == "RESTING" and lp["price"] > px_c]
@@ -545,14 +557,21 @@ def _compute_causal_smc_engine(
             cand_side = ""
             tags: list[str] = []
 
-            # LONG check: Discount (px_c <= eq) OR Fresh Bull OB continuation retest after BOS OR SSL Sweep + POI,
-            # ALWAYS enforcing >= 1.2*ATR clearance to nearest resting BSL!
+            # LONG check: Discount (px_c <= eq) OR Fresh Bull OB continuation retest after BOS OR SSL Sweep + POI.
+            # HARD ANTI-TRAP / ANTI-CHASE: never buy top 40% (range_pos > 0.60), never buy right after BSL Sweep,
+            # never chase > 1.5*ATR above EMA20, and keep >= 1.2*ATR clearance to nearest resting BSL!
             bull_ob_continuation = near_bull_ob and (i - recent_bull_struct_idx) <= 24
-            long_dealing_ok = (
+            long_not_chasing = (
+                range_pos <= 0.60
+                and (px_c - ema20_val) <= 1.5 * cur_atr
+                and (i - recent_bsl_sweep_idx) > 5
+                and dist_to_bsl >= 1.2 * cur_atr
+            )
+            long_dealing_ok = long_not_chasing and (
                 px_c <= eq
                 or bull_ob_continuation
                 or (recent_ssl_sweep and (near_bull_ob or near_sr_support))
-            ) and dist_to_bsl >= 1.2 * cur_atr
+            )
             if long_dealing_ok and px_c > px_o:
                 f_score = 0
                 if htf_bull:
@@ -576,14 +595,21 @@ def _compute_causal_smc_engine(
                 if f_score >= 3:
                     cand_side = "LONG"
 
-            # SHORT check: Premium (px_c >= eq) OR Fresh Bear OB continuation retest after BOS OR BSL Sweep + POI,
-            # ALWAYS enforcing >= 1.2*ATR clearance to nearest resting SSL!
+            # SHORT check: Premium (px_c >= eq) OR Fresh Bear OB continuation retest after BOS OR BSL Sweep + POI.
+            # HARD ANTI-TRAP / ANTI-CHASE: never short bottom 40% (range_pos < 0.40), never short right after SSL Sweep,
+            # never chase > 1.5*ATR below EMA20, and keep >= 1.2*ATR clearance to nearest resting SSL!
             bear_ob_continuation = near_bear_ob and (i - recent_bear_struct_idx) <= 24
-            short_dealing_ok = (
+            short_not_chasing = (
+                range_pos >= 0.40
+                and (ema20_val - px_c) <= 1.5 * cur_atr
+                and (i - recent_ssl_sweep_idx) > 5
+                and dist_to_ssl >= 1.2 * cur_atr
+            )
+            short_dealing_ok = short_not_chasing and (
                 px_c >= eq
                 or bear_ob_continuation
                 or (recent_bsl_sweep and (near_bear_ob or near_sr_resist))
-            ) and dist_to_ssl >= 1.2 * cur_atr
+            )
             if not cand_side and short_dealing_ok and px_c < px_o:
                 f_score = 0
                 if htf_bear:

@@ -356,17 +356,20 @@ export class CausalReplayRecorder {
 
     if (ev.liquidity_events) {
       for (const lq of ev.liquidity_events) {
-        this.lines.push({
-          kind: lq.type.startsWith("BSL") ? "BSL" : "SSL",
-          label: lq.type.startsWith("BSL") ? "BSL × SWEPT" : "SSL × SWEPT",
-          status: "SWEPT",
-          t_start: this.payload.bars[Math.max(0, idx - 8)].time,
-          t_end: bar.time,
-          price: lq.price,
-        });
+        const dup = this.lines.some((ln) => ln.status === "SWEPT" && Math.abs(ln.price - lq.price) / Math.max(bar.close, 1) < 0.004);
+        if (!dup) {
+          this.lines.push({
+            kind: lq.type.startsWith("BSL") ? "BSL" : "SSL",
+            label: lq.type.startsWith("BSL") ? "BSL × SWEPT" : "SSL × SWEPT",
+            status: "SWEPT",
+            t_start: this.payload.bars[Math.max(0, idx - 8)].time,
+            t_end: bar.time,
+            price: lq.price,
+          });
+        }
       }
     }
-    if (this.lines.length > 14) this.lines = this.lines.slice(-14);
+    if (this.lines.length > 8) this.lines = this.lines.slice(-8);
 
     if (ev.trade_event) {
       const te = ev.trade_event;
@@ -546,7 +549,7 @@ export class CausalReplayRecorder {
           this.currentIdx += 1;
           const b = this.payload.bars[this.currentIdx];
           if (ctx.candleSeries && typeof ctx.candleSeries.update === "function" && b.time >= this.lastPlottedTime) {
-            ctx.candleSeries.update({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close });
+            ctx.updateReplayBar(b, this.ema50Series[this.currentIdx], this.ema200Series[this.currentIdx]);
             this.lastPlottedTime = b.time;
           } else {
             ctx.setReplayBars(
