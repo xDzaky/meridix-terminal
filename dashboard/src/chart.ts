@@ -253,9 +253,12 @@ export function renderCandlestickChart(
 }
 
 export interface ChartAnnotationZone {
+  id?: string;
   kind: string;
   label: string;
   side: string;
+  direction?: string;
+  status?: string;
   t_start: number;
   t_end: number;
   low: number;
@@ -263,8 +266,10 @@ export interface ChartAnnotationZone {
 }
 
 export interface ChartAnnotationLine {
+  id?: string;
   kind: string;
   label: string;
+  status?: string;
   t_start: number;
   t_end: number;
   price: number;
@@ -299,6 +304,7 @@ interface UserDrawing {
 
 interface LightweightChartsSeries {
   setData: (data: unknown[]) => void;
+  update?: (data: unknown) => void;
   applyOptions: (opts: Record<string, unknown>) => void;
   createPriceLine: (opts: Record<string, unknown>) => unknown;
   removePriceLine: (line: unknown) => void;
@@ -321,6 +327,7 @@ interface LightweightChartsGlobal {
       subscribeVisibleLogicalRangeChange: (cb: () => void) => void;
     };
     applyOptions: (opts: Record<string, unknown>) => void;
+    takeScreenshot?: () => HTMLCanvasElement;
     remove: () => void;
   };
   CandlestickSeries: unknown;
@@ -449,8 +456,25 @@ function redrawTradingViewOverlay(): void {
   }
 
   if (tvAutoDrawEnabled) {
-    // 1. Shaded SMC Zones: ADV OB, BB (Breaker Block), FVG, High-VP POC
+    // Anti-collision label tracker: shifts colliding labels vertically by +/-16px
+    const placedLabels: Array<{ x: number; y: number }> = [];
+    const resolveLabelY = (x: number, rawY: number, preferUp = true): number => {
+      let y = Math.max(14, Math.min(h - 28, rawY));
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const hit = placedLabels.some((pt) => Math.abs(pt.x - x) < 40 && Math.abs(pt.y - y) < 16);
+        if (!hit) break;
+        const step = (attempt + 1) * 16;
+        y = preferUp ? rawY - step : rawY + step;
+        if (y < 14) y = rawY + step;
+        if (y > h - 28) y = rawY - step;
+      }
+      placedLabels.push({ x, y });
+      return y;
+    };
+
+    // 1. Shaded SMC Zones: BULL OB (buy token), BEAR OB (sell token), Mitigated (0.06 opacity), POC
     for (const z of tvCurrentAnnotations.zones) {
+      if (z.status === "INVALIDATED") continue;
       const x1 = nearestTimeCoord(z.t_start);
       const x2 = nearestTimeCoord(z.t_end);
       const yTop = tvCandleSeries.priceToCoordinate(z.high);
@@ -461,39 +485,63 @@ function redrawTradingViewOverlay(): void {
       const boxY = Math.min(yTop, yBot);
       const boxH = Math.max(Math.abs(yBot - yTop), 10);
 
+      const isBullOb = z.kind === "BULL_OB" || z.direction === "BULLISH" || z.side === "LONG";
+      const isBearOb = z.kind === "BEAR_OB" || z.direction === "BEARISH" || z.side === "SHORT";
+      const isMitigated = z.status === "MITIGATED";
       const strokeCol =
         z.kind === "POC"
           ? colors.accentGold
-          : z.kind === "BB" || z.kind === "OB"
-            ? colors.accentBtc
-            : z.side === "LONG"
-              ? colors.buy
-              : colors.sell;
-      ctx.globalAlpha = z.kind === "POC" ? 0.16 : 0.22;
+          : isBullOb
+            ? colors.buy
+            : isBearOb
+              ? colors.sell
+              : colors.accentBtc;
+      ctx.globalAlpha = isMitigated ? 0.06 : z.kind === "POC" ? 0.14 : 0.14;
       ctx.fillStyle = strokeCol;
       ctx.fillRect(boxX, boxY, boxW, boxH);
-      ctx.globalAlpha = 0.85;
+      ctx.globalAlpha = isMitigated ? 0.35 : 0.85;
       ctx.strokeStyle = strokeCol;
       ctx.lineWidth = 1;
       ctx.strokeRect(boxX, boxY, boxW, boxH);
 
-      ctx.globalAlpha = 0.95;
-      ctx.fillStyle = colors.inkPrimary;
+      ctx.globalAlpha = isMitigated ? 0.55 : 0.95;
+      ctx.fillStyle = strokeCol;
       ctx.font = `600 10px ${colors.fontMono}`;
-      ctx.fillText(z.label, boxX + 5, boxY + Math.min(boxH - 2, 12));
+      const lblY = resolveLabelY(boxX + 5, boxY + Math.min(boxH - 2, 12), false);
+      ctx.fillText(isMitigated ? `${z.label} (MIT)` : z.label, boxX + 5, lblY);
     }
 
-    // 2. Structure & Liquidity Lines: BSL, SSL, BOS
+    // 2. Structure & Liquidity Lines: BOS, CHoCH, BSL/SSL (Resting vs SWEPT), HTF S/R & S/R FLIP
     for (const ln of tvCurrentAnnotations.lines) {
       const x1 = nearestTimeCoord(ln.t_start);
       const x2 = nearestTimeCoord(ln.t_end);
       const y = tvCandleSeries.priceToCoordinate(ln.price);
       if (x1 === null || x2 === null || y === null) continue;
 
-      ctx.globalAlpha = 0.85;
-      ctx.strokeStyle = ln.kind === "BOS" ? colors.accentGold : colors.inkPrimary;
-      ctx.lineWidth = 1;
-      ctx.setLineDash(ln.kind === "BOS" ? [4, 3] : []);
+      const isSwept = ln.status === "SWEPT" || ln.label.includes("SWEPT");
+      const isChoch = ln.kind.includes("CHoCH");
+      const isBullBos = ln.kind === "BULLISH_BOS";
+      const isBearBos = ln.kind === "BEARISH_BOS";
+      const isSr = ln.kind === "HTF_SUPPORT" || ln.kind === "HTF_RESISTANCE" || ln.kind === "SR_FLIP";
+
+      const lineCol = isBullBos
+        ? colors.buy
+        : isBearBos
+          ? colors.sell
+          : isChoch
+            ? colors.accentGold
+            : isSr
+              ? ln.kind === "SR_FLIP"
+                ? colors.accentGold
+                : colors.accentBtc
+              : isSwept
+                ? colors.accentGold
+                : colors.inkPrimary;
+
+      ctx.globalAlpha = isSwept ? 0.72 : 0.85;
+      ctx.strokeStyle = lineCol;
+      ctx.lineWidth = isSr ? 1.25 : 1;
+      ctx.setLineDash(isSwept || isChoch || isBullBos || isBearBos ? [4, 3] : isSr ? [6, 4] : []);
       ctx.beginPath();
       ctx.moveTo(x1, y);
       ctx.lineTo(x2, y);
@@ -501,16 +549,20 @@ function redrawTradingViewOverlay(): void {
       ctx.setLineDash([]);
 
       const midX = (x1 + x2) / 2;
+      const lblY = resolveLabelY(midX, y - 4, true);
+      const txtW = Math.max(36, ln.label.length * 6.2 + 8);
       ctx.fillStyle = colors.bgCanvas;
-      ctx.fillRect(midX - 16, y - 13, 32, 12);
-      ctx.fillStyle = ln.kind === "BOS" ? colors.accentGold : colors.inkPrimary;
+      ctx.globalAlpha = 0.85;
+      ctx.fillRect(midX - txtW / 2, lblY - 10, txtW, 12);
+      ctx.globalAlpha = 0.96;
+      ctx.fillStyle = lineCol;
       ctx.font = `600 9px ${colors.fontMono}`;
       ctx.textAlign = "center";
-      ctx.fillText(ln.label, midX, y - 4);
+      ctx.fillText(ln.label, midX, lblY);
       ctx.textAlign = "left";
     }
 
-    // 3. Draw compact entry markers for ALL visible historical setups as you scroll left + full R:R box for selected/latest!
+    // 3. Draw compact entry markers for ALL visible historical setups + full R:R box for selected/latest!
     const posList = tvCurrentAnnotations.positions;
     const activePos =
       posList.find((p) => tvSelectedPositionTime !== null && p.t_start === tvSelectedPositionTime) ??
@@ -527,7 +579,8 @@ function redrawTradingViewOverlay(): void {
       ctx.arc(px, py, 4, 0, Math.PI * 2);
       ctx.fill();
       ctx.font = `700 9px ${colors.fontMono}`;
-      ctx.fillText(p.label, px + 6, py + (p.side === "LONG" ? 12 : -8));
+      const lblY = resolveLabelY(px + 6, py + (p.side === "LONG" ? 12 : -8), p.side !== "LONG");
+      ctx.fillText(p.label, px + 6, lblY);
     }
 
     if (activePos) {
@@ -702,6 +755,31 @@ export function resetTradingViewZoom(): void {
     tvChartInstance.timeScale().scrollToRealTime();
     requestAnimationFrame(() => redrawTradingViewOverlay());
   }
+}
+
+export function resizeTradingViewChart(width: number, height: number): void {
+  if (!tvChartInstance) return;
+  tvChartInstance.applyOptions({ width: Math.max(280, Math.floor(width)), height: Math.max(260, Math.floor(height)) });
+  requestAnimationFrame(() => redrawTradingViewOverlay());
+}
+
+export function getTradingViewReplayContext(): {
+  chart: ReturnType<LightweightChartsGlobal["createChart"]> | null;
+  candleSeries: LightweightChartsSeries | null;
+  overlayCanvas: HTMLCanvasElement | null;
+  setReplayAnnotations: (ann: ChartAnnotationsPayload, times: number[]) => void;
+} {
+  return {
+    chart: tvChartInstance,
+    candleSeries: tvCandleSeries,
+    overlayCanvas: tvOverlayCanvas,
+    setReplayAnnotations: (ann: ChartAnnotationsPayload, times: number[]) => {
+      tvCurrentAnnotations = ann;
+      tvSortedTimes = times;
+      tvAutoDrawEnabled = true;
+      redrawTradingViewOverlay();
+    },
+  };
 }
 
 export function renderTradingViewChart(

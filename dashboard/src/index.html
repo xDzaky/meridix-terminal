@@ -159,12 +159,61 @@
             </div>
           </div>
           <!-- Top-Left (8 cols): Portfolio & Market Performance (Interactive TradingView Chart) -->
-          <section class="panel col-desk-8 span-tablet-2" aria-labelledby="heading-chart">
+          <section id="chart-stage-container" class="panel col-desk-8 span-tablet-2 chart-stage-container" aria-labelledby="heading-chart">
             <div class="panel-header">
               <h2 id="heading-chart" class="panel-title">Portfolio &amp; Market Performance</h2>
               <div class="chart-legend">
                 <span id="chart-history-badge" class="panel-meta tabular">Drag left for history</span>
+                <button type="button" id="tv-replay-toggle-btn" class="btn-action btn-compact" title="1-Month Causal Replay &amp; Video Recorder">▶ Replay &amp; Record</button>
                 <button type="button" id="tv-reset-zoom-btn" class="btn-action btn-compact">Latest</button>
+                <button type="button" id="tv-fullscreen-btn" class="btn-action btn-compact" title="Toggle Chart Fullscreen (Shortcut: F)" aria-label="Toggle Chart Fullscreen">⛶ Fullscreen</button>
+              </div>
+            </div>
+
+            <!-- Replay & Browser Video Recorder Control Bar (hidden until opened) -->
+            <div id="replay-hud-bar" class="replay-hud-bar" hidden>
+              <div class="replay-hud-row">
+                <label class="replay-field">
+                  <span>Month</span>
+                  <input type="month" id="replay-month-input" value="2026-11" class="replay-input" />
+                </label>
+                <label class="replay-field">
+                  <span>TF</span>
+                  <select id="replay-tf-select" class="replay-input">
+                    <option value="1H" selected>1H</option>
+                    <option value="15m">15m</option>
+                    <option value="4H">4H</option>
+                  </select>
+                </label>
+                <label class="replay-field">
+                  <span>Speed</span>
+                  <select id="replay-speed-select" class="replay-input">
+                    <option value="1">1x</option>
+                    <option value="5">5x</option>
+                    <option value="15" selected>15x</option>
+                    <option value="30">30x</option>
+                    <option value="60">60x</option>
+                  </select>
+                </label>
+                <label class="replay-field">
+                  <span>Video</span>
+                  <select id="replay-format-select" class="replay-input">
+                    <option value="16:9" selected>16:9 (1080p)</option>
+                    <option value="9:16">9:16 (Reels/TikTok)</option>
+                  </select>
+                </label>
+                <button type="button" id="replay-load-btn" class="btn-action btn-compact">Load</button>
+                <button type="button" id="replay-step-back-btn" class="btn-action btn-compact" title="Step -1 Candle">⏮</button>
+                <button type="button" id="replay-play-btn" class="btn-mint btn-compact">▶ Play</button>
+                <button type="button" id="replay-step-fwd-btn" class="btn-action btn-compact" title="Step +1 Candle">⏭</button>
+                <button type="button" id="replay-record-btn" class="btn-action btn-compact replay-rec-btn">⏺ Record &amp; Save</button>
+                <button type="button" id="replay-close-btn" class="btn-action btn-compact" aria-label="Exit Replay">✕ Exit</button>
+              </div>
+              <div class="replay-hud-row replay-scrubber-row">
+                <input type="range" id="replay-scrubber" min="0" max="100" value="0" class="replay-scrubber" aria-label="Replay progress" />
+                <span id="replay-progress-label" class="panel-meta tabular">Candle 0 / 0</span>
+                <span id="replay-live-stats" class="panel-meta tabular">$100.00 (0.0%) • WR 0%</span>
+                <span id="replay-status-text" class="panel-meta">Ready (0% VPS CPU)</span>
               </div>
             </div>
 
@@ -749,6 +798,7 @@
             <button type="button" id="cal-prev-btn" class="btn-action btn-compact" aria-label="Previous Month">‹</button>
             <span id="cal-month-label" class="cal-month-label tabular">Nov 2026</span>
             <button type="button" id="cal-next-btn" class="btn-action btn-compact" aria-label="Next Month">›</button>
+            <button type="button" id="cal-record-replay-btn" class="btn-mint btn-compact" title="Load &amp; Record 1-Month Causal Replay Video">🎬 Record Month Replay</button>
           </div>
           <button type="button" id="cal-close-btn" class="btn-action btn-compact" aria-label="Close PnL Calendar">✕</button>
         </div>

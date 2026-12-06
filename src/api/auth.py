@@ -10,6 +10,7 @@ crypto dependencies, caches user role lookups for 60s, and enforces strict RBAC:
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -193,9 +194,9 @@ async def get_current_user(authorization: str | None = Header(default=None)) -> 
         raise HTTPException(status_code=401, detail="Missing or invalid Authorization Bearer token.")
 
     token = authorization[7:].strip()
-    claims = verify_supabase_jwt(token)
+    claims = await asyncio.to_thread(verify_supabase_jwt, token)
     uid = str(claims["sub"])
-    role, email = _resolve_role(uid, claims)
+    role, email = await asyncio.to_thread(_resolve_role, uid, claims)
     return AuthUser(id=uid, email=email, role=role)
 
 

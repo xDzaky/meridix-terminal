@@ -1,5 +1,7 @@
-import { clearTradingViewDrawings, jumpTradingViewToTime, renderCandlestickChart, renderMeridixEquityGlowChart, renderTradingViewChart, resetTradingViewZoom, setTradingViewAutoDraw, setTradingViewTool, toggleTradingViewIndicator } from "./chart.ts";
+import { clearTradingViewDrawings, jumpTradingViewToTime, renderCandlestickChart, renderMeridixEquityGlowChart, renderTradingViewChart, resetTradingViewZoom, resizeTradingViewChart, setTradingViewAutoDraw, setTradingViewTool, toggleTradingViewIndicator } from "./chart.ts";
 import type { ChartAnnotationsPayload, DrawingToolMode } from "./chart.ts";
+import { CausalReplayRecorder } from "./replay_recorder.ts";
+import type { ReplayMonthPayload, VideoFormat } from "./replay_recorder.ts";
 import { renderAutopsyScatterChart, renderEquityCurveChart, renderHistoricalReplayChart } from "./backtest_lab.ts";
 import { consumeOAuthCallbackHash, ensureFreshAccessToken, loginWithEmail, loginWithGoogle, logoutSession, refreshAuthSession, registerWithEmail } from "./auth.ts";
 import { initEip6963Discovery, requestWalletAccount, signHyperliquidApproveAgent, signHyperliquidApproveBuilderFee, signOwnershipNonce } from "./wallet_connector.ts";
@@ -2397,6 +2399,192 @@ function bindEvents(): void {
       calYear += 1;
     }
     void loadPnlCalendar();
+  });
+
+  // --- Sprint 2: Chart Fullscreen Mode (⛶ / F / Esc + ResizeObserver) ---
+  const chartStage = document.getElementById("chart-stage-container");
+  const tvContainer = document.getElementById("tv-chart-container");
+  const fsBtn = document.getElementById("tv-fullscreen-btn");
+  const toggleChartFullscreen = async (): Promise<void> => {
+    if (!chartStage) return;
+    try {
+      if (document.fullscreenElement === chartStage) {
+        await document.exitFullscreen();
+      } else {
+        await chartStage.requestFullscreen();
+      }
+    } catch {
+      // Ignore fullscreen denial
+    }
+  };
+  fsBtn?.addEventListener("click", () => {
+    void toggleChartFullscreen();
+  });
+  document.addEventListener("fullscreenchange", () => {
+    const isFs = document.fullscreenElement === chartStage;
+    if (fsBtn) fsBtn.textContent = isFs ? "✕ Exit Fullscreen" : "⛶ Fullscreen";
+    if (tvContainer) {
+      const r = tvContainer.getBoundingClientRect();
+      resizeTradingViewChart(r.width, r.height);
+    }
+  });
+  document.addEventListener("keydown", (ev) => {
+    const tag = (ev.target as HTMLElement | null)?.tagName ?? "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if ((ev.key === "f" || ev.key === "F") && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      if (state.activeView === "live") {
+        ev.preventDefault();
+        void toggleChartFullscreen();
+      }
+    }
+  });
+  if (tvContainer && typeof ResizeObserver !== "undefined") {
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const cr = entry.contentRect;
+        if (cr.width > 100 && cr.height > 100) {
+          resizeTradingViewChart(cr.width, cr.height);
+        }
+      }
+    });
+    ro.observe(tvContainer);
+  }
+
+  // --- Sprint 3: 1-Month Causal Market Replay & Browser Video Recorder ---
+  const replayHud = document.getElementById("replay-hud-bar");
+  const replayMonthInput = document.getElementById("replay-month-input") as HTMLInputElement | null;
+  const replayTfSelect = document.getElementById("replay-tf-select") as HTMLSelectElement | null;
+  const replaySpeedSelect = document.getElementById("replay-speed-select") as HTMLSelectElement | null;
+  const replayFormatSelect = document.getElementById("replay-format-select") as HTMLSelectElement | null;
+  const replayScrubber = document.getElementById("replay-scrubber") as HTMLInputElement | null;
+  const replayProgressLabel = document.getElementById("replay-progress-label");
+  const replayLiveStats = document.getElementById("replay-live-stats");
+  const replayStatusText = document.getElementById("replay-status-text");
+  const replayPlayBtn = document.getElementById("replay-play-btn");
+  const replayRecordBtn = document.getElementById("replay-record-btn");
+
+  const replayRecorder = new CausalReplayRecorder({
+    onStatus: (text) => {
+      if (replayStatusText) replayStatusText.textContent = text;
+    },
+    onProgress: (cur, total, entry) => {
+      if (replayScrubber) {
+        replayScrubber.max = String(Math.max(1, total - 1));
+        replayScrubber.value = String(Math.max(0, cur - 1));
+      }
+      if (replayProgressLabel) replayProgressLabel.textContent = `Candle ${cur} / ${total}`;
+      if (replayLiveStats && entry?.stats_snapshot) {
+        const st = entry.stats_snapshot;
+        const sg = st.return_pct >= 0 ? "+" : "";
+        replayLiveStats.textContent = `$${st.equity_usd.toFixed(2)} (${sg}${st.return_pct.toFixed(1)}%) • T:${st.trades} • WR ${st.win_rate.toFixed(1)}%`;
+      }
+    },
+    onRecordingChange: (recording) => {
+      if (replayRecordBtn) {
+        replayRecordBtn.textContent = recording ? "⏹ Stop & Save" : "⏺ Record & Save";
+        replayRecordBtn.classList.toggle("is-recording", recording);
+      }
+    },
+    onExitReplay: () => {
+      void loadAssetSpecificViews(state.selectedAsset);
+    },
+  });
+
+  const loadReplayMonth = async (autoRecord = false): Promise<void> => {
+    const ym = (replayMonthInput?.value || "2026-11").split("-");
+    const year = Number(ym[0]) || 2026;
+    const month = Number(ym[1]) || 11;
+    const tf = replayTfSelect?.value || "1H";
+    const sym = state.selectedAsset.replace("/", "");
+    if (replayStatusText) replayStatusText.textContent = `Loading ${sym} ${tf} ${year}-${String(month).padStart(2, "0")}...`;
+    try {
+      const qs = new URLSearchParams({ symbol: sym, timeframe: tf, year: String(year), month: String(month) });
+      const res = await apiFetch(`${apiBase()}/api/v1/replay/month?${qs.toString()}`);
+      if (!res.ok) {
+        if (replayStatusText) replayStatusText.textContent = `Replay error HTTP ${res.status} (login required)`;
+        return;
+      }
+      const payload = (await res.json()) as ReplayMonthPayload;
+      replayRecorder.setSpeed(Number(replaySpeedSelect?.value || 15));
+      replayRecorder.setFormat((replayFormatSelect?.value || "16:9") as VideoFormat);
+      replayRecorder.loadPayload(payload);
+      if (autoRecord) {
+        replayRecorder.startRecording();
+        if (replayPlayBtn) replayPlayBtn.textContent = "⏸ Pause";
+      }
+    } catch {
+      if (replayStatusText) replayStatusText.textContent = "Gagal memuat data replay.";
+    }
+  };
+
+  document.getElementById("tv-replay-toggle-btn")?.addEventListener("click", () => {
+    if (!replayHud) return;
+    replayHud.hidden = !replayHud.hidden;
+    if (!replayHud.hidden && !replayRecorder.isLoaded()) {
+      void loadReplayMonth(false);
+    }
+  });
+  document.getElementById("replay-load-btn")?.addEventListener("click", () => {
+    void loadReplayMonth(false);
+  });
+  replaySpeedSelect?.addEventListener("change", () => {
+    replayRecorder.setSpeed(Number(replaySpeedSelect.value || 15));
+  });
+  replayFormatSelect?.addEventListener("change", () => {
+    replayRecorder.setFormat((replayFormatSelect.value || "16:9") as VideoFormat);
+  });
+  replayPlayBtn?.addEventListener("click", () => {
+    if (!replayRecorder.isLoaded()) {
+      void loadReplayMonth(false);
+      return;
+    }
+    if (replayRecorder.isPlaying()) {
+      replayRecorder.pause();
+      replayPlayBtn.textContent = "▶ Play";
+    } else {
+      replayRecorder.play();
+      replayPlayBtn.textContent = "⏸ Pause";
+    }
+  });
+  document.getElementById("replay-step-back-btn")?.addEventListener("click", () => {
+    replayRecorder.step(-1);
+    if (replayPlayBtn) replayPlayBtn.textContent = "▶ Play";
+  });
+  document.getElementById("replay-step-fwd-btn")?.addEventListener("click", () => {
+    replayRecorder.step(1);
+    if (replayPlayBtn) replayPlayBtn.textContent = "▶ Play";
+  });
+  replayScrubber?.addEventListener("input", () => {
+    replayRecorder.pause();
+    if (replayPlayBtn) replayPlayBtn.textContent = "▶ Play";
+    replayRecorder.resetToIndex(Number(replayScrubber.value || 0));
+  });
+  replayRecordBtn?.addEventListener("click", () => {
+    if (replayRecorder.getRecording()) {
+      replayRecorder.stopRecordingAndSave();
+      replayRecorder.pause();
+      if (replayPlayBtn) replayPlayBtn.textContent = "▶ Play";
+    } else if (!replayRecorder.isLoaded()) {
+      void loadReplayMonth(true);
+    } else {
+      replayRecorder.startRecording();
+      if (replayPlayBtn) replayPlayBtn.textContent = "⏸ Pause";
+    }
+  });
+  document.getElementById("replay-close-btn")?.addEventListener("click", () => {
+    replayRecorder.stop();
+    if (replayHud) replayHud.hidden = true;
+    if (replayPlayBtn) replayPlayBtn.textContent = "▶ Play";
+    void loadAssetSpecificViews(state.selectedAsset);
+  });
+  document.getElementById("cal-record-replay-btn")?.addEventListener("click", () => {
+    if (calModal) calModal.hidden = true;
+    if (replayMonthInput) {
+      replayMonthInput.value = `${calYear}-${String(calMonth).padStart(2, "0")}`;
+    }
+    if (replayTfSelect) replayTfSelect.value = "1H";
+    if (replayHud) replayHud.hidden = false;
+    void loadReplayMonth(true);
   });
 
   window.addEventListener("resize", () => {

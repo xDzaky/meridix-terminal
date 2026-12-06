@@ -1237,6 +1237,7 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
                 "wallet_connected": False,
                 "account_value_usd": 0.0,
                 "withdrawable_usd": 0.0,
+                "min_balance_usd": 25.0,
                 "deposit_required": True,
                 "deposit_url": "https://app.hyperliquid.xyz" if net == "HYPERLIQUID_MAINNET" else "https://app.hyperliquid-testnet.xyz",
             }
@@ -1622,6 +1623,133 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
             engine.bus.unsubscribe(sub_queue)
             rate_limiter.clear_ws_socket(socket_id)
             rate_limiter.release_ws(client_ip)
+
+    @app.get("/api/v1/replay/month")
+    async def get_causal_month_replay(
+        symbol: str = Query(default="BTCUSDT"),
+        timeframe: str = Query(default="1H", pattern="^(15m|1H|4H)$"),
+        year: int = Query(default=2026, ge=2020, le=2030),
+        month: int = Query(default=11, ge=1, le=12),
+        start_date: str | None = Query(default=None),
+        end_date: str | None = Query(default=None),
+        initial_equity_usd: float = Query(default=100.0, ge=10.0, le=1_000_000.0),
+        user: AuthUser = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        """1-Month Causal Market Replay endpoint (zero look-ahead, 200 warmup bars + target month)."""
+        import calendar
+        from pathlib import Path
+
+        import numpy as np
+        import pandas as pd
+
+        from src.quant.chart_annotations import generate_causal_replay_payload
+
+        sym_norm = symbol.upper().replace("/", "").replace("-", "")
+        is_xau = "XAU" in sym_norm or "PAXG" in sym_norm
+        asset_enum = AssetSymbol.XAUUSD if is_xau else AssetSymbol.BTCUSDT
+        sym_label = "XAUUSD" if is_xau else "BTCUSDT"
+
+        if start_date and end_date:
+            s_ts = pd.Timestamp(start_date, tz="UTC")
+            e_ts = pd.Timestamp(end_date, tz="UTC") + pd.Timedelta(days=1)
+            month_label = f"{start_date}_to_{end_date}"
+        else:
+            last_day = calendar.monthrange(year, month)[1]
+            s_ts = pd.Timestamp(f"{year:04d}-{month:02d}-01", tz="UTC")
+            e_ts = pd.Timestamp(f"{year:04d}-{month:02d}-{last_day:02d}T23:59:59Z")
+            month_label = f"{year:04d}-{month:02d}"
+
+        def _load_replay_df() -> pd.DataFrame:
+            # Prefer pure local parquet/csv.gz archives when available
+            if not is_xau and timeframe == "15m" and Path("data/parquet/btc_usdt_5m_2026.csv.gz").is_file():
+                raw = pd.read_csv("data/parquet/btc_usdt_5m_2026.csv.gz")
+                raw["timestamp_utc"] = pd.to_datetime(raw["timestamp_utc"], utc=True, format="ISO8601")
+                df_rs = (
+                    raw.set_index("timestamp_utc")
+                    .resample("15min", label="left", closed="left")
+                    .agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"})
+                    .dropna(subset=["open", "close"])
+                    .reset_index()
+                )
+                return df_rs
+            csv_path = Path("data/parquet/xau_usd_1h.csv.gz") if is_xau else Path("data/parquet/btc_usdt_1h.csv.gz")
+            if csv_path.is_file():
+                raw = pd.read_csv(csv_path)
+                raw["timestamp_utc"] = pd.to_datetime(raw["timestamp_utc"], utc=True, format="ISO8601")
+                raw = raw.sort_values("timestamp_utc").drop_duplicates(subset=["timestamp_utc"]).reset_index(drop=True)
+                if timeframe == "4H":
+                    return (
+                        raw.set_index("timestamp_utc")
+                        .resample("4h", label="left", closed="left")
+                        .agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"})
+                        .dropna(subset=["open", "close"])
+                        .reset_index()
+                    )
+                return raw[["timestamp_utc", "open", "high", "low", "close", "volume"]]
+            return pd.DataFrame()
+
+        df = await asyncio.to_thread(_load_replay_df)
+        if df.empty or len(df[df["timestamp_utc"] >= s_ts]) < 10:
+            # Fallback to live store bars (e.g., on VPS without local parquet archive)
+            store_bars = await engine.store.get_bars(asset_enum, timeframe, limit=1200)
+            if len(store_bars) < 50:
+                store_bars = await engine.store.get_bars(asset_enum, "1H", limit=1200)
+            if not store_bars:
+                raise HTTPException(status_code=404, detail="No historical bars available for requested replay period.")
+            df = pd.DataFrame(
+                [
+                    {
+                        "timestamp_utc": b.timestamp_utc,
+                        "open": float(b.open),
+                        "high": float(b.high),
+                        "low": float(b.low),
+                        "close": float(b.close),
+                        "volume": float(b.volume),
+                    }
+                    for b in store_bars
+                ]
+            )
+            df["timestamp_utc"] = pd.to_datetime(df["timestamp_utc"], utc=True)
+            df = df.sort_values("timestamp_utc").drop_duplicates(subset=["timestamp_utc"]).reset_index(drop=True)
+
+        # Slice 200 warmup bars prior to target month start + full target month
+        target_mask = (df["timestamp_utc"] >= s_ts) & (df["timestamp_utc"] <= e_ts)
+        target_indices = df.index[target_mask].tolist()
+        if len(target_indices) < 10:
+            # Gracefully use latest available bars if requested month is outside local archive
+            total = len(df)
+            warmup = min(200, max(35, total // 3))
+            sub = df.iloc[max(0, total - warmup - 720) :].reset_index(drop=True)
+            actual_warmup = min(warmup, max(0, len(sub) - 30))
+        else:
+            first_idx = target_indices[0]
+            last_idx = target_indices[-1]
+            start_with_warmup = max(0, first_idx - 200)
+            actual_warmup = first_idx - start_with_warmup
+            sub = df.iloc[start_with_warmup : last_idx + 1].reset_index(drop=True)
+
+        times_u = [int(t.timestamp()) for t in sub["timestamp_utc"].tolist()]
+        opens_a = sub["open"].to_numpy(dtype=np.float64)
+        highs_a = sub["high"].to_numpy(dtype=np.float64)
+        lows_a = sub["low"].to_numpy(dtype=np.float64)
+        closes_a = sub["close"].to_numpy(dtype=np.float64)
+        vols_a = sub["volume"].to_numpy(dtype=np.float64)
+
+        return await asyncio.to_thread(
+            generate_causal_replay_payload,
+            symbol=sym_label,
+            timeframe=timeframe,
+            month_label=month_label,
+            times=times_u,
+            opens=opens_a,
+            highs=highs_a,
+            lows=lows_a,
+            closes=closes_a,
+            volumes=vols_a,
+            warmup_bars=actual_warmup,
+            initial_equity_usd=initial_equity_usd,
+            is_admin=(user.role == "SUPER_ADMIN"),
+        )
 
     if DASHBOARD_DIST_DIR.is_dir():
         assets_dir = DASHBOARD_DIST_DIR / "assets"
