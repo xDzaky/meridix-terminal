@@ -16,21 +16,24 @@ const stripModuleExports = (code) =>
   code
     .replace(/^import type .*$/gm, "")
     .replace(/^import \{[\s\S]*?\} from "\.\/[^"]+";$/gm, "")
-    .replace(/^export (async function|function|interface|type) /gm, "$1 ");
+    .replace(/^export (async function|function|interface|type|class) /gm, "$1 ");
 
 const authTs = stripModuleExports(readFileSync(join(srcDir, "auth.ts"), "utf-8"));
 const walletTs = stripModuleExports(readFileSync(join(srcDir, "wallet_connector.ts"), "utf-8"));
 const chartTs = stripModuleExports(readFileSync(join(srcDir, "chart.ts"), "utf-8"));
+const replayTs = stripModuleExports(readFileSync(join(srcDir, "replay_recorder.ts"), "utf-8"));
 const labTs = stripModuleExports(readFileSync(join(srcDir, "backtest_lab.ts"), "utf-8"));
 const appTs = readFileSync(join(srcDir, "app.ts"), "utf-8")
   .replace(/^import \{[\s\S]*?\} from "\.\/chart\.ts";$/gm, "")
   .replace(/^import type .*from "\.\/chart\.ts";$/gm, "")
+  .replace(/^import \{[\s\S]*?\} from "\.\/replay_recorder\.ts";$/gm, "")
+  .replace(/^import type .*from "\.\/replay_recorder\.ts";$/gm, "")
   .replace(/^import \{ renderAutopsyScatterChart, renderEquityCurveChart, renderHistoricalReplayChart \}.*$/gm, "")
   .replace(/^import \{[\s\S]*?\} from "\.\/auth\.ts";$/gm, "")
   .replace(/^import \{[\s\S]*?\} from "\.\/wallet_connector\.ts";$/gm, "")
   .replace(/^import type [\s\S]*?from "\.\/types\.ts";$/gm, "");
 
-const combinedTs = `${authTs}\n\n${walletTs}\n\n${chartTs}\n\n${labTs}\n\n${appTs}`;
+const combinedTs = `${authTs}\n\n${walletTs}\n\n${chartTs}\n\n${replayTs}\n\n${labTs}\n\n${appTs}`;
 const compiledJs = stripTypeScriptTypes(combinedTs, { mode: "strip" });
 writeFileSync(join(assetsDir, "app.js"), compiledJs, "utf-8");
 
