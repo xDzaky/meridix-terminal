@@ -926,3 +926,43 @@ body.term-body {
     animation-duration: 0.01ms !important;
   }
 }
+
+/* === v2.4.1 Live UI Polish & Overflow/Wrapping Fixes === */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) var(--bg-canvas);
+}
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+*::-webkit-scrollbar-track {
+  background: var(--bg-canvas);
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 3px;
+}
+.blotter-body {
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 14px;
+}
+.compact-feed-list {
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 12px;
+}
+.term-topbar,
+.term-topbar *,
+.chart-toolbar,
+.chart-toolbar .term-btn {
+  white-space: nowrap;
+}
+.chart-toolbar {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+.boot-list {
+  min-height: 230px;
+}

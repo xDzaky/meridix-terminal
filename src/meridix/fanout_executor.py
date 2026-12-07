@@ -252,10 +252,21 @@ def dispatch_signal_fanout(
             if risk_dist <= 0:
                 raise ValueError("Invalid stop-loss distance")
 
-            risk_usd = user_equity * (float(sub["risk_per_trade_pct"]) / 100.0)
-            raw_qty = risk_usd / risk_dist
-            max_notional = user_equity * float(margin_guard.effective_leverage)
-            qty = format_hl_size(min(raw_qty, max_notional / max(fmt_entry, 1e-6)), sz_decimals)
+            from src.risk.smart_capital_engine import compute_smart_capital_allocation
+
+            sl_dist_pct = risk_dist / max(fmt_entry, 1e-6)
+            sub_conv = str(sub.get("conviction_tier") or "HIGH")
+            sub_dd = float(sub.get("current_dd_pct") or 0.0)
+            alloc = compute_smart_capital_allocation(
+                equity_usd=user_equity,
+                conviction_tier=sub_conv,
+                sl_dist_pct=sl_dist_pct,
+                current_dd_pct=sub_dd,
+            )
+            if not alloc.allowed:
+                raise PermissionError(f"SmartCapital Gate [{alloc.capital_tier}]: {alloc.reason}")
+            max_notional = min(alloc.notional_usd, user_equity * float(margin_guard.effective_leverage))
+            qty = format_hl_size(max_notional / max(fmt_entry, 1e-6), sz_decimals)
             if qty <= 0:
                 raise ValueError("Floored order size is 0 (insufficient equity for szDecimals)")
 

@@ -389,10 +389,17 @@ def test_keyless_ai_synthesis_and_autonomous_bep_lifecycle(tmp_path: Path) -> No
     assert acct1["orders"][0]["status"] == "OPEN_BEP_SECURED"
     assert acct1["orders"][0]["stop_loss"] > 50_000.0
 
-    # Price reaches TP ($52,300 >= $52,200) -> settles CLOSED_TP and credits realized equity!
+    # Price reaches TP2 ($52,300 >= +2.25R) -> takes 30% partial & locks +1.0R floor, leaving uncapped Chandelier Runner!
     mtm2 = store.mark_and_manage_open_positions({"BTC": {"mark_px": 52_300.0}})
-    assert mtm2["closed_count"] == 1
-    acct2 = store.get_paper_account_summary({"BTC": {"mark_px": 52_300.0}})
+    assert mtm2["closed_count"] == 0
+    acct2_run = store.get_paper_account_summary({"BTC": {"mark_px": 52_300.0}})
+    assert acct2_run["orders"][0]["status"] == "OPEN_BEP_SECURED"
+    assert acct2_run["orders"][0]["stop_loss"] > 50_900.0
+
+    # Trailing stop hit at $50,800 -> closes runner as CLOSED_TP with positive realized equity!
+    mtm3 = store.mark_and_manage_open_positions({"BTC": {"mark_px": 50_800.0}})
+    assert mtm3["closed_count"] == 1
+    acct2 = store.get_paper_account_summary({"BTC": {"mark_px": 50_800.0}})
     assert acct2["orders"][0]["status"] == "CLOSED_TP"
     assert acct2["equity_usd"] > 10_000.0
     assert acct2["closed_trades_count"] == 1

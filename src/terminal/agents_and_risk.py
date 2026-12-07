@@ -378,15 +378,46 @@ class TerminalOperationsStore:
             )
         return cur
 
-    def mark_and_manage_open_positions(self, universe_ctxs: dict[str, dict[str, Any]]) -> dict[str, Any]:
-        """Real-time mark-to-market, V23 Early-BEP (+0.35R), Trailing Lock (+1.2R), and SL/TP settlement."""
+    def _ensure_v23_order_columns(self, conn: sqlite3.Connection) -> None:
+        cols = {row["name"] for row in conn.execute("PRAGMA table_info(terminal_paper_orders)").fetchall()}
+        additions = [
+            ("initial_qty", "REAL NOT NULL DEFAULT 0.0"),
+            ("init_risk_dist", "REAL NOT NULL DEFAULT 0.0"),
+            ("tp1_hit", "INTEGER NOT NULL DEFAULT 0"),
+            ("tp2_hit", "INTEGER NOT NULL DEFAULT 0"),
+            ("bep_pending", "INTEGER NOT NULL DEFAULT 0"),
+            ("bep_armed", "INTEGER NOT NULL DEFAULT 0"),
+            ("realized_partial_pnl", "REAL NOT NULL DEFAULT 0.0"),
+        ]
+        for col, ddl in additions:
+            if col not in cols:
+                conn.execute(f"ALTER TABLE terminal_paper_orders ADD COLUMN {col} {ddl}")
+
+    def mark_and_manage_open_positions(
+        self,
+        universe_ctxs: dict[str, dict[str, Any]],
+        v23_context_by_symbol: dict[str, dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """Real-time MTM + Full V23 Adaptive Multi-Stage Exit:
+        1) +0.28R TP1 (18% partial) + Two-Stage Adaptive BEP (-0.30R retest buffer in clean trend vs immediate True BEP)
+        2) +0.55R or warning -> promote to OPEN_BEP_SECURED (True BEP + 12bps fee buffer)
+        3) +2.25R TP2 (30% partial) + +1.00R floor lock -> Uncapped Chandelier Runner on remaining 52%
+        4) Flash-Crash Shock Cut (-0.15R un-BEP) / Flash Profit Lock (55% @ +0.45R) / Moss Reverse Cut (-0.25R)
+        """
         now_iso = utc_now_iso()
         closed_count = 0
         bep_locked = 0
         total_upnl = 0.0
 
+        v23_map = v23_context_by_symbol or {}
         with self._connect() as conn:
-            open_rows = [dict(r) for r in conn.execute("SELECT * FROM terminal_paper_orders WHERE status IN ('FILLED_OPEN', 'OPEN_BEP_SECURED')").fetchall()]
+            self._ensure_v23_order_columns(conn)
+            open_rows = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM terminal_paper_orders WHERE status IN ('FILLED_OPEN', 'OPEN_RETEST_BUFFER', 'OPEN_BEP_SECURED')"
+                ).fetchall()
+            ]
             eq_row = conn.execute("SELECT value_json FROM terminal_controls WHERE key = 'paper_equity'").fetchone()
             eq_obj = json.loads(str(eq_row["value_json"])) if eq_row else {"initial_usd": 10_000.0, "equity_usd": 10_000.0, "realized_pnl_usd": 0.0}
 
@@ -400,64 +431,213 @@ class TerminalOperationsStore:
                 mark_px = float(ctx["mark_px"])
                 fill_px = float(pos["fill_price"] or pos["entry_price"])
                 sl_px = float(pos["stop_loss"])
-                tp_px = float(pos["take_profit"]) if pos["take_profit"] is not None else None
                 qty = float(pos["qty"])
+                init_qty = float(pos.get("initial_qty") or 0.0) or qty
                 side = str(pos["side"])
                 direction = 1.0 if side == "BUY" else -1.0
 
-                # Initial 1R distance estimate (~2.0% fallback if already moved to BEP)
-                init_risk_dist = max(abs(fill_px - sl_px), fill_px * 0.018) if pos["status"] == "FILLED_OPEN" else fill_px * 0.02
+                stored_rd = float(pos.get("init_risk_dist") or 0.0)
+                init_risk_dist = stored_rd if stored_rd > 0 else (
+                    max(abs(fill_px - sl_px), fill_px * 0.012) if pos["status"] == "FILLED_OPEN" else fill_px * 0.025
+                )
+                if stored_rd <= 0:
+                    conn.execute(
+                        "UPDATE terminal_paper_orders SET initial_qty = ?, init_risk_dist = ? WHERE order_id = ?",
+                        (init_qty, init_risk_dist, pos["order_id"]),
+                    )
+
+                tp1_hit = bool(pos.get("tp1_hit"))
+                tp2_hit = bool(pos.get("tp2_hit"))
+                bep_pending = bool(pos.get("bep_pending"))
+                bep_armed = bool(pos.get("bep_armed")) or pos["status"] == "OPEN_BEP_SECURED"
+                partial_pnl_acc = float(pos.get("realized_partial_pnl") or 0.0)
+
                 price_diff = (mark_px - fill_px) * direction
-                upnl = price_diff * qty
                 r_mult = price_diff / max(init_risk_dist, 1e-8)
 
-                # Check SL or TP hit
-                sl_hit = (side == "BUY" and mark_px <= sl_px) or (side == "SELL" and mark_px >= sl_px)
-                tp_hit = tp_px is not None and ((side == "BUY" and mark_px >= tp_px) or (side == "SELL" and mark_px <= tp_px))
+                v23_ctx = v23_map.get(sym, {})
+                regime_lbl = str(v23_ctx.get("regime") or "TRENDING")
+                atr_ratio = float(v23_ctx.get("atr_ratio") or 1.0)
+                vol_z = float(v23_ctx.get("vol_z") or 0.0)
+                cur_moss = float(v23_ctx.get("moss") or 0.0)
+                is_adverse_shock = bool(v23_ctx.get("is_adverse_long_shock") if side == "BUY" else v23_ctx.get("is_adverse_short_shock"))
+                chandelier_stop = float(v23_ctx.get("chandelier_long" if side == "BUY" else "chandelier_short") or 0.0)
 
-                if sl_hit or tp_hit:
-                    exit_px = tp_px if tp_hit and tp_px is not None else sl_px
+                # 1. Check SL hit (NOTE: No hard 3.0R TP cap — runners trail uncapped via Chandelier!)
+                sl_hit = (side == "BUY" and mark_px <= sl_px) or (side == "SELL" and mark_px >= sl_px)
+                if sl_hit:
+                    exit_px = sl_px
                     gross_pnl = (exit_px - fill_px) * direction * qty
                     close_fee = round(abs(exit_px * qty) * 0.00045, 4)
                     net_pnl = round(gross_pnl - close_fee, 4)
-                    new_status = "CLOSED_TP" if tp_hit else ("CLOSED_BEP" if pos["status"] == "OPEN_BEP_SECURED" and abs(gross_pnl) < fill_px * qty * 0.004 else "CLOSED_SL")
-                    note = f"{pos['rationale']} | Exit@${exit_px:,.4f} NetPnL=${net_pnl:+.2f}"
+                    total_trade_pnl = round(partial_pnl_acc + net_pnl, 4)
+                    if tp2_hit:
+                        new_status = "CLOSED_TP"
+                    elif bep_armed and total_trade_pnl >= -0.05 * init_risk_dist * init_qty:
+                        new_status = "CLOSED_BEP"
+                    else:
+                        new_status = "CLOSED_SL"
+                    note = f"{pos['rationale']} | Exit@${exit_px:,.4f} NetPnL=${total_trade_pnl:+.2f}"
                     conn.execute(
-                        "UPDATE terminal_paper_orders SET status = ?, rationale = ?, updated_at = ? WHERE order_id = ?",
+                        "UPDATE terminal_paper_orders SET status = ?, qty = 0.0, rationale = ?, updated_at = ? WHERE order_id = ?",
                         (new_status, note[:240], now_iso, pos["order_id"]),
+                    )
+                    eq_obj["equity_usd"] = round(float(eq_obj.get("equity_usd", 10_000.0)) + net_pnl, 4)
+                    eq_obj["realized_pnl_usd"] = round(float(eq_obj.get("realized_pnl_usd", 0.0)) + net_pnl, 4)
+                    # Track 2-SL 18h circuit breaker in terminal_controls
+                    if new_status == "CLOSED_SL":
+                        cb_row = conn.execute("SELECT value_json FROM terminal_controls WHERE key = 'v23_circuit_breaker'").fetchone()
+                        cb = json.loads(str(cb_row["value_json"])) if cb_row else {"consec_sl": 0, "cooldown_until_utc": ""}
+                        cb["consec_sl"] = int(cb.get("consec_sl", 0)) + 1
+                        if cb["consec_sl"] >= 2:
+                            from datetime import timedelta
+                            cb["cooldown_until_utc"] = (datetime.now(UTC) + timedelta(hours=18)).isoformat().replace("+00:00", "Z")
+                            cb["consec_sl"] = 0
+                        conn.execute(
+                            "INSERT OR REPLACE INTO terminal_controls (key, value_json, updated_at) VALUES ('v23_circuit_breaker', ?, ?)",
+                            (json.dumps(cb), now_iso),
+                        )
+                    else:
+                        conn.execute(
+                            "INSERT OR REPLACE INTO terminal_controls (key, value_json, updated_at) VALUES ('v23_circuit_breaker', ?, ?)",
+                            (json.dumps({"consec_sl": 0, "cooldown_until_utc": ""}), now_iso),
+                        )
+                    closed_count += 1
+                    continue
+
+                # 2. Pillar 4a: Flash-Crash / Adverse Volume-Shock Shield
+                if is_adverse_shock and qty > 1e-9:
+                    if not bep_armed and r_mult < -0.15:
+                        gross_pnl = (mark_px - fill_px) * direction * qty
+                        close_fee = round(abs(mark_px * qty) * 0.00045, 4)
+                        net_pnl = round(gross_pnl - close_fee, 4)
+                        note = f"{pos['rationale']} | FLASH_SHOCK_CUT@${mark_px:,.4f} NetPnL=${partial_pnl_acc + net_pnl:+.2f}"
+                        conn.execute(
+                            "UPDATE terminal_paper_orders SET status = 'CLOSED_SL', qty = 0.0, rationale = ?, updated_at = ? WHERE order_id = ?",
+                            (note[:240], now_iso, pos["order_id"]),
+                        )
+                        eq_obj["equity_usd"] = round(float(eq_obj.get("equity_usd", 10_000.0)) + net_pnl, 4)
+                        eq_obj["realized_pnl_usd"] = round(float(eq_obj.get("realized_pnl_usd", 0.0)) + net_pnl, 4)
+                        closed_count += 1
+                        continue
+                    elif r_mult >= 0.45:
+                        lock_px = round(fill_px + direction * (0.55 * r_mult) * init_risk_dist, 6)
+                        better = (side == "BUY" and lock_px > sl_px) or (side == "SELL" and lock_px < sl_px)
+                        if better:
+                            sl_px = lock_px
+                            bep_armed = True
+                            bep_pending = False
+                            conn.execute(
+                                "UPDATE terminal_paper_orders SET status = 'OPEN_BEP_SECURED', stop_loss = ?, bep_armed = 1, bep_pending = 0, updated_at = ? WHERE order_id = ?",
+                                (sl_px, now_iso, pos["order_id"]),
+                            )
+                            bep_locked += 1
+
+                # 3. Pillar 4b: Moss Reverse-Signal Pre-SL Cut (avoids full -1.0R stop-out)
+                if not bep_armed and qty > 1e-9 and (direction * cur_moss) <= -0.45 and r_mult < -0.25:
+                    gross_pnl = (mark_px - fill_px) * direction * qty
+                    close_fee = round(abs(mark_px * qty) * 0.00045, 4)
+                    net_pnl = round(gross_pnl - close_fee, 4)
+                    note = f"{pos['rationale']} | MOSS_REV_CUT@${mark_px:,.4f} NetPnL=${partial_pnl_acc + net_pnl:+.2f}"
+                    conn.execute(
+                        "UPDATE terminal_paper_orders SET status = 'CLOSED_SL', qty = 0.0, rationale = ?, updated_at = ? WHERE order_id = ?",
+                        (note[:240], now_iso, pos["order_id"]),
                     )
                     eq_obj["equity_usd"] = round(float(eq_obj.get("equity_usd", 10_000.0)) + net_pnl, 4)
                     eq_obj["realized_pnl_usd"] = round(float(eq_obj.get("realized_pnl_usd", 0.0)) + net_pnl, 4)
                     closed_count += 1
                     continue
 
-                # V22/V23 Smart Early-BEP (+0.28R -> lock SL to True BEP + 12 bps fee buffer)
-                if pos["status"] == "FILLED_OPEN" and r_mult >= 0.28:
-                    bep_px = round(fill_px * (1.0012 if side == "BUY" else 0.9988), 6)
-                    conn.execute(
-                        "UPDATE terminal_paper_orders SET status = 'OPEN_BEP_SECURED', stop_loss = ?, updated_at = ? WHERE order_id = ?",
-                        (bep_px, now_iso, pos["order_id"]),
+                # 4. Stage 1: +0.28R TP1 (18% partial close) + Smart Two-Stage Adaptive BEP
+                if not tp1_hit and r_mult >= 0.28:
+                    tp1_hit = True
+                    q_part = min(qty, init_qty * 0.18)
+                    gross_p = (mark_px - fill_px) * direction * q_part
+                    fee_p = round(abs(mark_px * q_part) * 0.00045, 4)
+                    net_p = round(gross_p - fee_p, 4)
+                    qty = max(0.0, qty - q_part)
+                    partial_pnl_acc = round(partial_pnl_acc + net_p, 4)
+                    eq_obj["equity_usd"] = round(float(eq_obj.get("equity_usd", 10_000.0)) + net_p, 4)
+                    eq_obj["realized_pnl_usd"] = round(float(eq_obj.get("realized_pnl_usd", 0.0)) + net_p, 4)
+
+                    healthy_retest_env = (
+                        regime_lbl in {"TRENDING", "SUPER_TREND"}
+                        and atr_ratio < 1.35
+                        and vol_z < 1.8
+                        and (direction * cur_moss) >= 0.15
+                        and not is_adverse_shock
                     )
-                    bep_locked += 1
-                elif pos["status"] == "OPEN_BEP_SECURED" and r_mult >= 2.00:
-                    # V23 Chandelier-style Runner Profit Lock (65% of unrealized trend gain)
-                    lock_px = round(fill_px + 0.65 * (mark_px - fill_px), 6)
-                    better = (side == "BUY" and lock_px > sl_px) or (side == "SELL" and lock_px < sl_px)
-                    if better:
+                    if healthy_retest_env:
+                        retest_sl = round(fill_px - direction * 0.30 * init_risk_dist, 6)
+                        if (side == "BUY" and retest_sl > sl_px) or (side == "SELL" and retest_sl < sl_px):
+                            sl_px = retest_sl
+                        bep_pending = True
                         conn.execute(
-                            "UPDATE terminal_paper_orders SET stop_loss = ?, updated_at = ? WHERE order_id = ?",
-                            (lock_px, now_iso, pos["order_id"]),
+                            "UPDATE terminal_paper_orders SET status = 'OPEN_RETEST_BUFFER', qty = ?, stop_loss = ?, tp1_hit = 1, bep_pending = 1, realized_partial_pnl = ?, updated_at = ? WHERE order_id = ?",
+                            (qty, sl_px, partial_pnl_acc, now_iso, pos["order_id"]),
                         )
-                elif pos["status"] == "OPEN_BEP_SECURED" and r_mult >= 1.10:
-                    # Stage-2 Profit Lock (50% of unrealized gain)
-                    lock_px = round(fill_px + 0.50 * (mark_px - fill_px), 6)
-                    better = (side == "BUY" and lock_px > sl_px) or (side == "SELL" and lock_px < sl_px)
-                    if better:
+                    else:
+                        bep_px = round(fill_px * (1.0012 if side == "BUY" else 0.9988), 6)
+                        if (side == "BUY" and bep_px > sl_px) or (side == "SELL" and bep_px < sl_px):
+                            sl_px = bep_px
+                        bep_armed = True
+                        bep_pending = False
+                        conn.execute(
+                            "UPDATE terminal_paper_orders SET status = 'OPEN_BEP_SECURED', qty = ?, stop_loss = ?, tp1_hit = 1, bep_armed = 1, bep_pending = 0, realized_partial_pnl = ?, updated_at = ? WHERE order_id = ?",
+                            (qty, sl_px, partial_pnl_acc, now_iso, pos["order_id"]),
+                        )
+                        bep_locked += 1
+
+                # 5. Stage 1b: Promote OPEN_RETEST_BUFFER -> True BEP at +0.55R OR warning
+                if bep_pending and not bep_armed:
+                    warn = is_adverse_shock or regime_lbl in {"SIDEWAYS", "VOL_SHOCK"} or (direction * cur_moss) < 0.0
+                    if r_mult >= 0.55 or warn:
+                        bep_px = round(fill_px * (1.0012 if side == "BUY" else 0.9988), 6)
+                        if (side == "BUY" and bep_px > sl_px) or (side == "SELL" and bep_px < sl_px):
+                            sl_px = bep_px
+                        bep_armed = True
+                        bep_pending = False
+                        conn.execute(
+                            "UPDATE terminal_paper_orders SET status = 'OPEN_BEP_SECURED', stop_loss = ?, bep_armed = 1, bep_pending = 0, updated_at = ? WHERE order_id = ?",
+                            (sl_px, now_iso, pos["order_id"]),
+                        )
+                        bep_locked += 1
+
+                # 6. Stage 2: +2.25R TP2 (30% partial close) + +1.00R Floor Lock
+                if qty > 1e-9 and not tp2_hit and r_mult >= 2.25:
+                    tp2_hit = True
+                    bep_armed = True
+                    bep_pending = False
+                    q_part = min(qty, init_qty * 0.30)
+                    gross_p = (mark_px - fill_px) * direction * q_part
+                    fee_p = round(abs(mark_px * q_part) * 0.00045, 4)
+                    net_p = round(gross_p - fee_p, 4)
+                    qty = max(0.0, qty - q_part)
+                    partial_pnl_acc = round(partial_pnl_acc + net_p, 4)
+                    eq_obj["equity_usd"] = round(float(eq_obj.get("equity_usd", 10_000.0)) + net_p, 4)
+                    eq_obj["realized_pnl_usd"] = round(float(eq_obj.get("realized_pnl_usd", 0.0)) + net_p, 4)
+                    floor_px = round(fill_px + direction * 1.00 * init_risk_dist, 6)
+                    if (side == "BUY" and floor_px > sl_px) or (side == "SELL" and floor_px < sl_px):
+                        sl_px = floor_px
+                    conn.execute(
+                        "UPDATE terminal_paper_orders SET status = 'OPEN_BEP_SECURED', qty = ?, stop_loss = ?, tp2_hit = 1, bep_armed = 1, bep_pending = 0, realized_partial_pnl = ?, updated_at = ? WHERE order_id = ?",
+                        (qty, sl_px, partial_pnl_acc, now_iso, pos["order_id"]),
+                    )
+
+                # 7. Stage 3: Uncapped Chandelier Runner trailing on remaining 52% after TP2
+                if tp2_hit and qty > 1e-9:
+                    candidate_tr = chandelier_stop if chandelier_stop > 0 else round(fill_px + 0.65 * (mark_px - fill_px), 6)
+                    valid_tr = (side == "BUY" and candidate_tr < mark_px and candidate_tr > sl_px) or (
+                        side == "SELL" and candidate_tr > mark_px and candidate_tr < sl_px
+                    )
+                    if valid_tr:
+                        sl_px = round(candidate_tr, 6)
                         conn.execute(
                             "UPDATE terminal_paper_orders SET stop_loss = ?, updated_at = ? WHERE order_id = ?",
-                            (lock_px, now_iso, pos["order_id"]),
+                            (sl_px, now_iso, pos["order_id"]),
                         )
 
+                upnl = (mark_px - fill_px) * direction * qty
                 total_upnl += upnl
 
             eq_obj["unrealized_pnl_usd"] = round(total_upnl, 4)
@@ -478,14 +658,14 @@ class TerminalOperationsStore:
             eq_row = conn.execute("SELECT value_json FROM terminal_controls WHERE key = 'paper_equity'").fetchone()
             orders = [dict(r) for r in conn.execute("SELECT * FROM terminal_paper_orders ORDER BY created_at DESC LIMIT 60").fetchall()]
         eq = json.loads(str(eq_row["value_json"])) if eq_row else {"initial_usd": 10_000.0, "equity_usd": 10_000.0, "realized_pnl_usd": 0.0, "unrealized_pnl_usd": 0.0}
-        filled_open = [o for o in orders if o["status"] in {"FILLED_OPEN", "OPEN_BEP_SECURED"}]
-        unbep_open = [o for o in orders if o["status"] == "FILLED_OPEN"]
+        filled_open = [o for o in orders if o["status"] in {"FILLED_OPEN", "OPEN_RETEST_BUFFER", "OPEN_BEP_SECURED"}]
+        unbep_open = [o for o in orders if o["status"] in {"FILLED_OPEN", "OPEN_RETEST_BUFFER"}]
         gross_exp = sum(float(o["notional_usd"]) for o in filled_open)
 
         live_upnl = 0.0
         for o in orders:
             sym = str(o["symbol"])
-            if o["status"] in {"FILLED_OPEN", "OPEN_BEP_SECURED"} and universe_ctxs:
+            if o["status"] in {"FILLED_OPEN", "OPEN_RETEST_BUFFER", "OPEN_BEP_SECURED"} and universe_ctxs:
                 hl_c = resolve_instrument(sym).venue_symbols.get("hyperliquid", sym)
                 m_px = float((universe_ctxs.get(hl_c) or {}).get("mark_px") or 0.0)
                 if m_px > 0 and o.get("fill_price"):
@@ -634,11 +814,19 @@ class TerminalOperationsStore:
             except ValueError:
                 return _reject("INVALID_EXPIRY_FORMAT", "Malformed expires_at_utc timestamp.")
 
-        # 8. Notional, Leverage & Risk-Per-Trade Caps
-        if notional_usd > equity * 0.50:
-            return _reject("MAX_LEVERAGE_OR_NOTIONAL_EXCEEDED", f"Order notional (${notional_usd:,.2f}) exceeds 50% single-order cap (${equity * 0.50:,.2f}).")
-        if acct["gross_exposure_usd"] + notional_usd > equity * 1.50:
-            return _reject("MAX_PORTFOLIO_EXPOSURE_EXCEEDED", "Total gross portfolio exposure would exceed 150% cap.")
+        # 8. Notional, Leverage & Risk-Per-Trade Caps (Profile-aware Hyperliquid Isolated Margin)
+        risk_prof = str(acct.get("risk_profile", "FIXED")).upper()
+        base_r_pct = float(acct.get("demo_risk_pct", 1.0))
+        if risk_prof in {"V23_DYNAMIC", "V23_GROWTH"} or base_r_pct >= 4.0:
+            single_lev_cap, gross_lev_cap = 5.0, 8.0
+        elif base_r_pct >= 2.0:
+            single_lev_cap, gross_lev_cap = 3.0, 6.0
+        else:
+            single_lev_cap, gross_lev_cap = 2.0, 4.0
+        if notional_usd > equity * single_lev_cap:
+            return _reject("MAX_LEVERAGE_OR_NOTIONAL_EXCEEDED", f"Order notional (${notional_usd:,.2f}) exceeds {single_lev_cap:.1f}x single-order cap (${equity * single_lev_cap:,.2f}).")
+        if acct["gross_exposure_usd"] + notional_usd > equity * gross_lev_cap:
+            return _reject("MAX_PORTFOLIO_EXPOSURE_EXCEEDED", f"Total gross portfolio exposure would exceed {gross_lev_cap:.1f}x cap.")
 
         qty = notional_usd / entry_price
         sl_dist = abs(entry_price - stop_loss)

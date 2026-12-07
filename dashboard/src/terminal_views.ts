@@ -1180,7 +1180,7 @@ export function renderRiskModule(
         <div class="term-box-title" style="margin:0">8-FACTOR + 9-AGENT OPENTRADE CONFLUENCE SCORECARD (${escHtml(aiBrief.symbol || "BTC")})</div>
         <div>
           <span class="term-badge ${vCls}">${escHtml(verdict)} • IDX ${conv}/100</span>
-          <span class="term-muted" style="margin-left:8px">Entry $${fmtPx(plan.entry_price ?? aiBrief.mark_price)} • SL $${fmtPx(plan.stop_loss)} • BEP $${fmtPx(plan.early_bep_trigger_035r)} • TP $${fmtPx(plan.take_profit_225r)}</span>
+          <span class="term-muted" style="margin-left:8px">Entry $${fmtPx(plan.entry_price ?? aiBrief.mark_price)} • SL $${fmtPx(plan.stop_loss)} • BEP Trig $${fmtPx(plan.early_bep_trigger_035r)} • TP2 $${fmtPx(plan.take_profit_225r)}</span>
         </div>
       </div>
       <table class="term-table"><thead><tr><th>FACTOR</th><th>AGENT</th><th>BIAS</th><th class="num">SCORE</th><th>LIVE EVIDENCE COMPARED BEFORE OPENTRADE</th></tr></thead><tbody>

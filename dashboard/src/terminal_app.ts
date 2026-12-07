@@ -401,37 +401,47 @@ function renderOscillatorSubpane(): void {
   const midY = h * 0.52;
   const barW = Math.max(1, (w - 20) / state.bars.length);
 
-  // Overbought 70 / Oversold 30 dashed guides
+  const plotW = Math.max(40, w - 42);
+  const stepW = Math.max(1.2, plotW / state.bars.length);
+  // Overbought 70 / Zero / Oversold 30 dashed guides + right Y-axis scale labels
   ctx.save();
   ctx.setLineDash([3, 3]);
   ctx.strokeStyle = tk.borderSubtle;
-  const y70 = h - (70 / 100) * (h - 12) - 6;
-  const y30 = h - (30 / 100) * (h - 12) - 6;
+  const y70 = h - (70 / 100) * (h - 14) - 7;
+  const y30 = h - (30 / 100) * (h - 14) - 7;
   ctx.beginPath();
   ctx.moveTo(8, y70);
-  ctx.lineTo(w - 8, y70);
+  ctx.lineTo(plotW + 8, y70);
+  ctx.moveTo(8, midY);
+  ctx.lineTo(plotW + 8, midY);
   ctx.moveTo(8, y30);
-  ctx.lineTo(w - 8, y30);
+  ctx.lineTo(plotW + 8, y30);
   ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = tk.inkMuted;
+  ctx.font = "9px monospace";
+  ctx.fillText("70", plotW + 12, y70 + 3);
+  ctx.fillText("0", plotW + 14, midY + 3);
+  ctx.fillText("30", plotW + 12, y30 + 3);
   ctx.restore();
 
-  // MACD Histogram
+  // MACD Histogram (crisp green/red bars)
   hist.forEach((hv, i) => {
-    const x = 10 + i * barW;
-    const bh = (Math.abs(hv) / maxHist) * (h * 0.34);
+    const x = 8 + i * stepW;
+    const bh = Math.max(1.5, (Math.abs(hv) / maxHist) * (h * 0.36));
     ctx.fillStyle = hv >= 0 ? tk.signalBuy : tk.signalSell;
-    ctx.globalAlpha = 0.42;
-    ctx.fillRect(x, hv >= 0 ? midY - bh : midY, Math.max(1, barW - 1), bh);
+    ctx.globalAlpha = 0.65;
+    ctx.fillRect(x, hv >= 0 ? midY - bh : midY, Math.max(1.5, stepW - 1), bh);
   });
   ctx.globalAlpha = 1;
 
   // RSI(14) curve
   ctx.strokeStyle = tk.accentGold;
-  ctx.lineWidth = 1.5;
+  ctx.lineWidth = 1.6;
   ctx.beginPath();
   rsi.forEach((rv, i) => {
-    const x = 10 + i * barW;
-    const y = h - (rv / 100) * (h - 12) - 6;
+    const x = 8 + i * stepW;
+    const y = h - (rv / 100) * (h - 14) - 7;
     if (i === 0) ctx.moveTo(x, y);
     else ctx.lineTo(x, y);
   });
@@ -645,8 +655,8 @@ function buildChartInstance(): void {
     mainSeries = chart.addSeries(lwcGlobal.LineSeries, { color: tk.inkPrimary, lineWidth: 2 });
   }
 
-  const ema20Series = chart.addSeries(lwcGlobal.LineSeries, { color: tk.accentGold, lineWidth: 1, priceLineVisible: false });
-  const ema50Series = chart.addSeries(lwcGlobal.LineSeries, { color: tk.emaSlow, lineWidth: 1, priceLineVisible: false });
+  const ema20Series = chart.addSeries(lwcGlobal.LineSeries, { color: tk.accentGold, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
+  const ema50Series = chart.addSeries(lwcGlobal.LineSeries, { color: tk.emaSlow, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
   const volSeries = chart.addSeries(lwcGlobal.HistogramSeries, {
     priceFormat: { type: "volume" },
     priceScaleId: "vol",
@@ -784,10 +794,10 @@ function renderRightStream(): void {
     const vCls = verdict.includes("LONG") ? "badge-buy" : verdict.includes("SHORT") || verdict.includes("HALT") ? "badge-sell" : "badge-warn";
     aiEl.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
-        <strong>${escHtml(state.aiBrief.symbol || state.symbol)} // IDX ${conv}/100</strong>
+        <strong>${escHtml(state.aiBrief.symbol || state.symbol)} // AI CONV ${conv}/100</strong>
         <span class="term-badge ${vCls}">${escHtml(verdict)}</span>
       </div>
-      <div class="term-muted" style="margin-bottom:3px">SL $${fmtPx(plan.stop_loss)} • BEP $${fmtPx(plan.early_bep_trigger_035r)} • TP $${fmtPx(plan.take_profit_225r)}</div>
+      <div class="term-muted" style="margin-bottom:3px">SL $${fmtPx(plan.stop_loss)} • BEP Trig $${fmtPx(plan.early_bep_trigger_035r)} • TP2 $${fmtPx(plan.take_profit_225r)}</div>
       <div class="pos-txt" style="font-size:10px">+ ${escHtml(bull[0] || "Evaluating multi-venue confluence...")}</div>
       <div class="neg-txt" style="font-size:10px">- ${escHtml(bear[0] || "Monitoring adverse liquidity...")}</div>
     `;
@@ -799,7 +809,7 @@ function renderRightStream(): void {
       .slice(0, 7)
       .map(
         (c) => `<li class="feed-item" data-stream-sym="${escHtml(c.symbol)}">
-          <div style="display:flex;justify-content:space-between"><strong>${escHtml(c.symbol)}</strong><span class="term-badge badge-buy">IDX ${Number(c.ranking_index ?? 0)}</span></div>
+          <div style="display:flex;justify-content:space-between"><strong>${escHtml(c.symbol)}</strong><span class="term-badge badge-buy">RANK ${Number(c.ranking_index ?? 0)}</span></div>
           <div class="term-muted">${escHtml(c.directional_thesis)} • $${fmtPx(c.mark_price)} • SL $${fmtPx(c.invalidation_price)}</div>
         </li>`
       )

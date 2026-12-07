@@ -21,6 +21,7 @@ Covers:
 from __future__ import annotations
 
 import hashlib
+import html
 import math
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -709,10 +710,12 @@ def cluster_and_sanitize_news(raw_items: list[dict[str, Any]]) -> dict[str, Any]
     }
 
     for item in raw_items:
-        raw_title = str(item.get("title") or item.get("headline") or "")
-        raw_sum = str(item.get("summary") or "")
-        clean_title, inj_t = sanitize_untrusted_content(raw_title, max_len=200)
-        clean_sum, inj_s = sanitize_untrusted_content(raw_sum, max_len=320)
+        raw_title = html.unescape(str(item.get("title") or item.get("headline") or ""))
+        raw_sum = html.unescape(str(item.get("summary") or ""))
+        clean_title_esc, inj_t = sanitize_untrusted_content(raw_title, max_len=200)
+        clean_sum_esc, inj_s = sanitize_untrusted_content(raw_sum, max_len=320)
+        clean_title = html.unescape(clean_title_esc).replace('<', '').replace('>', '')
+        clean_sum = html.unescape(clean_sum_esc).replace('<', '').replace('>', '')
         if not clean_title:
             continue
         is_injected = inj_t or inj_s
@@ -731,7 +734,7 @@ def cluster_and_sanitize_news(raw_items: list[dict[str, Any]]) -> dict[str, Any]
         matched_syms = sorted({sym for kw, sym in aliases.items() if f" {kw} " in f" {upper_blob} " and sym in known_symbols})
 
         pub_ts = str(item.get("published_at") or item.get("timestamp_utc") or utc_now_iso())
-        source_name = sanitize_untrusted_content(str(item.get("source") or "Public RSS"), max_len=60)[0]
+        source_name = html.unescape(sanitize_untrusted_content(html.unescape(str(item.get("source") or "Public RSS")), max_len=60)[0]).replace("<", "").replace(">", "")
         url = str(item.get("url") or item.get("link") or "")
 
         if fp in clusters:
