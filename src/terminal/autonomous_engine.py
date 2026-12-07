@@ -166,6 +166,7 @@ def _evaluate_v22_cycle_alpha_live(bars: list[dict[str, Any]], symbol: str) -> d
             "bias": bias,
             "score_delta": round(score, 2),
             "triggers": active_tr,
+            "trigger_count": len(active_tr),
             "moss": round(cur_moss, 3),
             "zigzag": round(cur_zz, 2),
             "manip_blocked": cur_manip,
@@ -486,7 +487,10 @@ def synthesize_keyless_ai_brief(
     elif reg == "HIGH_VOLATILITY" or v23_vol_shock or bool(v22.get("manip_blocked")) or oracle_info.get("status") == "ABSTAIN":
         verdict = "RISK_GATED_VOLATILITY"
         risk_ruling = "GATED: V22/V23 Manipulation Spike or VOL_SHOCK active; standing aside."
-    elif abs(net_score) >= 22.0 and conviction >= 60:
+    elif v22.get("ready") and (adx_v < 17.5 or chop_v > 60.0):
+        verdict = "WAIT_CONFLUENCE_BELOW_THRESHOLD"
+        risk_ruling = f"STANDBY: 1H Regime choppy (ADX {adx_v:.1f}, CHOP {chop_v:.1f}); V22 gate waiting for clean trend."
+    elif abs(net_score) >= 22.0 and conviction >= 60 and (not v22.get("ready") or int(v22.get("trigger_count", 0)) >= 1):
         verdict = f"ACTIONABLE_{'LONG' if direction == 'BUY' else 'SHORT'}"
         risk_ruling = f"APPROVED: 1H ATR SL ${sl_px:,.4f} | V22 Early-BEP @ ${bep_trig_px:,.4f} (+0.28R) | Chandelier Runner TP ${tp_px:,.4f} (3.0R)."
     else:
@@ -657,7 +661,6 @@ class AutonomousTerminalEngine:
 
             open_orders = [o for o in acct["orders"] if o["status"] in {"FILLED_OPEN", "OPEN_BEP_SECURED"}]
             unbep_orders = [o for o in acct["orders"] if o["status"] == "FILLED_OPEN"]
-            unbep_syms = {str(o["symbol"]) for o in unbep_orders}
 
             decision_msg = f"Scanned {len(ctxs)} perps [{routing_mode}] | Open={len(open_orders)}/6 (Un-BEP={len(unbep_orders)}/2)"
             auto_filled = 0
@@ -669,11 +672,12 @@ class AutonomousTerminalEngine:
             elif len(unbep_orders) >= 2:
                 decision_msg = f"V23 BEP-GATE HOLD: {len(unbep_orders)} positions not yet BEP-secured; awaiting +0.35R lock."
             elif ap_state.get("enabled", True) or trigger == "manual_force":
+                open_syms = {str(o["symbol"]) for o in open_orders}
                 all_liq_syms = {"BTC", "ETH", "SOL", "HYPE", "PAXG", "BNB", "XRP", "DOGE", "SUI", "AVAX", "LINK"}
                 scan_syms = [
                     c["symbol"]
                     for c in alpha.get("candidates", [])
-                    if c["symbol"] in all_liq_syms and c["symbol"] not in unbep_syms
+                    if c["symbol"] in all_liq_syms and c["symbol"] not in open_syms
                 ][:4]
                 for cand_sym in scan_syms:
                     c_spec = resolve_instrument(cand_sym)
