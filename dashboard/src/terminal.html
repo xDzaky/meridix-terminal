@@ -56,18 +56,18 @@
           <span class="brand-sub">TERMINAL v2.3</span>
         </div>
         <div class="clock-strip" id="world-clock-strip">
-          <div class="clock-cell"><span class="clock-city">NEW YORK</span><span class="clock-time" data-tz="America/New_York">--:--:--</span></div>
-          <div class="clock-cell"><span class="clock-city">LONDON</span><span class="clock-time" data-tz="Europe/London">--:--:--</span></div>
-          <div class="clock-cell"><span class="clock-city">FRANKFURT</span><span class="clock-time" data-tz="Europe/Berlin">--:--:--</span></div>
-          <div class="clock-cell"><span class="clock-city">SINGAPORE</span><span class="clock-time" data-tz="Asia/Singapore">--:--:--</span></div>
-          <div class="clock-cell"><span class="clock-city">TOKYO</span><span class="clock-time" data-tz="Asia/Tokyo">--:--:--</span></div>
-          <div class="clock-cell clock-utc"><span class="clock-city">UTC</span><span class="clock-time" data-tz="UTC">--:--:--</span></div>
+          <div class="clock-cell" title="New York"><span class="clock-city">NYC</span><span class="clock-time" data-tz="America/New_York">--:--:--</span></div>
+          <div class="clock-cell" title="London"><span class="clock-city">LDN</span><span class="clock-time" data-tz="Europe/London">--:--:--</span></div>
+          <div class="clock-cell" title="Frankfurt"><span class="clock-city">FRA</span><span class="clock-time" data-tz="Europe/Berlin">--:--:--</span></div>
+          <div class="clock-cell" title="Singapore"><span class="clock-city">SGP</span><span class="clock-time" data-tz="Asia/Singapore">--:--:--</span></div>
+          <div class="clock-cell" title="Tokyo"><span class="clock-city">TYO</span><span class="clock-time" data-tz="Asia/Tokyo">--:--:--</span></div>
+          <div class="clock-cell clock-utc" title="UTC"><span class="clock-city">UTC</span><span class="clock-time" data-tz="UTC">--:--:--</span></div>
         </div>
         <div class="top-actions">
-          <button type="button" id="open-cmd-btn" class="term-btn" title="Open Command Palette (Ctrl+K or /)">⌘K COMMAND</button>
-          <button type="button" id="toggle-left-btn" class="term-btn" title="Toggle Left Watchlist">[Watchlist]</button>
-          <button type="button" id="toggle-right-btn" class="term-btn" title="Toggle Right Radar">[Radar]</button>
-          <button type="button" id="toggle-bottom-btn" class="term-btn" title="Toggle Bottom Blotter">[Blotter]</button>
+          <button type="button" id="open-cmd-btn" class="term-btn" title="Open Command Palette (Ctrl+K or /)">⌘K CMD</button>
+          <button type="button" id="toggle-left-btn" class="term-btn is-on" title="Toggle Left Watchlist">[Watchlist]</button>
+          <button type="button" id="toggle-right-btn" class="term-btn is-on" title="Toggle Right Radar">[Radar]</button>
+          <button type="button" id="toggle-bottom-btn" class="term-btn is-on" title="Toggle Bottom Blotter">[Blotter]</button>
           <a id="gm-wallet-btn" href="/onboarding" class="term-btn">Wallet / Auth</a>
         </div>
       </div>
@@ -145,7 +145,7 @@
             <span id="ctx-price" class="ctx-px">—</span>
             <span id="ctx-chg" class="term-badge">—</span>
           </div>
-          <div class="ctx-controls">
+          <div class="ctx-controls" id="ctx-chart-controls">
             <label for="ctx-tf-select" class="term-sr-only">Timeframe</label>
             <select id="ctx-tf-select" class="term-select" title="Timeframe (Sub-minute aggregated from real trades)">
               <option value="5s">5s (Trades)</option>

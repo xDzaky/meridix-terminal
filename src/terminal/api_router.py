@@ -540,7 +540,25 @@ async def get_terminal_options(symbol: str = Query(default="BTC")) -> dict[str, 
     )
     res = compute_options_intelligence(opt_ccy, rows, bars_1h)
 
-    # Fallback / Enrichment via ByKaranteli 5-Exchange Options Aggregator (Deribit+Bybit+Binance+OKX+Delta)!
+    # Enrichment via ByKaranteli 5-Exchange Options Aggregator (Call/Put Walls, Zero-Gamma, Total OI)!
+    if opt_ccy in {"BTC", "ETH"}:
+        byk_opt, _, q_bo = await fetch_byk_json("/api/public/options", ttl_sec=180.0)
+        asset_snap = (byk_opt.get("assets") or {}).get(opt_ccy) or {}
+        if asset_snap:
+            if asset_snap.get("call_wall") is not None:
+                res["call_wall_usd"] = asset_snap.get("call_wall")
+            if asset_snap.get("put_wall") is not None:
+                res["put_wall_usd"] = asset_snap.get("put_wall")
+            if asset_snap.get("zero_gamma_level") is not None:
+                res["zero_gamma_usd"] = asset_snap.get("zero_gamma_level")
+            if asset_snap.get("total_open_interest_usd") is not None:
+                res["total_options_oi_usd"] = asset_snap.get("total_open_interest_usd")
+            if asset_snap.get("put_call_oi_ratio") is not None and not res.get("put_call_oi_ratio"):
+                res["put_call_oi_ratio"] = asset_snap.get("put_call_oi_ratio")
+            if q_bo == "LIVE":
+                qual = "LIVE"
+
+    # Full chain fallback via ByKaranteli if Deribit summary was empty
     if (not rows) and opt_ccy in {"BTC", "ETH"}:
         (byk_opt, _, q_bo), (byk_ch, _, q_bc), (byk_sf, _, _) = await asyncio.gather(
             fetch_byk_json("/api/public/options", ttl_sec=180.0),

@@ -949,6 +949,11 @@ async function renderActiveModule(): Promise<void> {
   });
   syncUrlState();
 
+  const chartControls = document.getElementById("ctx-chart-controls");
+  if (chartControls) {
+    chartControls.hidden = targetMod !== "CHART";
+  }
+
   if (targetMod === "CHART") {
     chartStage.hidden = false;
     dynStage.hidden = true;
@@ -1103,6 +1108,8 @@ async function selectSymbol(sym: string): Promise<void> {
 function activateBlotterTab(tab: string): void {
   state.activeBlotter = tab;
   document.getElementById("pane-bottom")?.classList.remove("is-collapsed");
+  document.getElementById("term-workspace")?.classList.remove("expand-center");
+  document.getElementById("toggle-bottom-btn")?.classList.add("is-on");
   document.querySelectorAll<HTMLButtonElement>(".blot-tab").forEach((b) => {
     b.classList.toggle("is-active", b.dataset.blot === tab);
   });
@@ -1250,25 +1257,41 @@ function bindEvents(): void {
   });
 
   const ws = document.getElementById("term-workspace");
-  const syncCenterGrid = (): void => {
-    if (!ws) return;
-    const leftHidden = ws.classList.contains("hide-left");
-    const rightHidden = ws.classList.contains("hide-right");
-    ws.classList.toggle("expand-center", leftHidden && rightHidden);
+  const paneBottom = document.getElementById("pane-bottom");
+  const leftBtn = document.getElementById("toggle-left-btn");
+  const rightBtn = document.getElementById("toggle-right-btn");
+  const bottomBtn = document.getElementById("toggle-bottom-btn");
+
+  const refitAfterPaneToggle = (): void => {
+    setTimeout(() => {
+      if (state.activeModule === "CHART") {
+        buildChartInstance();
+        renderOscillatorSubpane();
+        renderOverlayCanvas();
+      } else {
+        void renderActiveModule();
+      }
+    }, 45);
   };
-  document.getElementById("toggle-left-btn")?.addEventListener("click", () => {
-    ws?.classList.toggle("hide-left");
-    syncCenterGrid();
-    setTimeout(() => buildChartInstance(), 40);
+
+  leftBtn?.addEventListener("click", () => {
+    if (!ws) return;
+    const isHidden = ws.classList.toggle("hide-left");
+    leftBtn.classList.toggle("is-on", !isHidden);
+    refitAfterPaneToggle();
   });
-  document.getElementById("toggle-right-btn")?.addEventListener("click", () => {
-    ws?.classList.toggle("hide-right");
-    syncCenterGrid();
-    setTimeout(() => buildChartInstance(), 40);
+  rightBtn?.addEventListener("click", () => {
+    if (!ws) return;
+    const isHidden = ws.classList.toggle("hide-right");
+    rightBtn.classList.toggle("is-on", !isHidden);
+    refitAfterPaneToggle();
   });
-  document.getElementById("toggle-bottom-btn")?.addEventListener("click", () => {
-    document.getElementById("pane-bottom")?.classList.toggle("is-collapsed");
-    setTimeout(() => buildChartInstance(), 40);
+  bottomBtn?.addEventListener("click", () => {
+    if (!paneBottom || !ws) return;
+    const isCollapsed = paneBottom.classList.toggle("is-collapsed");
+    ws.classList.toggle("expand-center", isCollapsed);
+    bottomBtn.classList.toggle("is-on", !isCollapsed);
+    refitAfterPaneToggle();
   });
 
   document.getElementById("gm-autopilot-btn")?.addEventListener("click", () => {

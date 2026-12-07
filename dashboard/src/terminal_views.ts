@@ -306,8 +306,13 @@ export function renderLiqModule(
       <div class="term-box">
         <div class="term-box-title">MODELED LEVERAGE LIQUIDATION BANDS [ESTIMATED — NOT OBSERVED]</div>
         <div class="term-muted" style="font-size:10px;margin-bottom:6px">${escHtml(mod.assumptions)}</div>
-        <table class="term-table"><thead><tr><th>TIER</th><th>POOL</th><th class="num">ZONE PX</th><th class="num">DIST %</th><th class="num">EST. NOTIONAL</th></tr></thead><tbody>
-          ${clusters.map((c) => `<tr><td>${escHtml(c.leverage_tier)}</td><td class="${String(c.side).includes("SHORT") ? "pos-txt" : "neg-txt"}">${escHtml(c.side)}</td><td class="num">$${fmtPx(c.price_zone)}</td><td class="num">${fmtPct(c.distance_pct)}</td><td class="num">${fmtUsdCompact(c.modeled_notional_usd)}</td></tr>`).join("")}
+        <table class="term-table term-table-compact"><thead><tr><th>TIER</th><th>POOL</th><th class="num">ZONE PX</th><th class="num">DIST %</th><th class="num">EST. NOTIONAL</th></tr></thead><tbody>
+          ${clusters
+            .map((c) => {
+              const isShort = String(c.side).includes("SHORT");
+              return `<tr><td><strong>${escHtml(c.leverage_tier)}</strong></td><td><span class="term-badge ${isShort ? "badge-buy" : "badge-sell"}">${isShort ? "SHORT LIQ" : "LONG LIQ"}</span></td><td class="num">$${fmtPx(c.price_zone)}</td><td class="num">${fmtPct(c.distance_pct)}</td><td class="num">${fmtUsdCompact(c.modeled_notional_usd)}</td></tr>`;
+            })
+            .join("")}
         </tbody></table>
       </div>
     </div>
@@ -340,43 +345,81 @@ export function renderLiqModule(
     if (col > maxCol) maxCol = col;
   }
   const spanP = Math.max(maxP - minP, minP * 0.0005);
-  const padR = 68;
+  const padR = 72;
   const plotW = w - padR;
-  const colW = Math.max(8, plotW / (maxCol + 1));
+  const colW = Math.max(6, plotW / (maxCol + 1));
 
+  // Subtle horizontal price reference grid
+  ctx.strokeStyle = tk.borderSubtle;
+  ctx.lineWidth = 0.7;
+  for (let g = 0; g <= 4; g++) {
+    const gy = 14 + (g / 4) * (h - 28);
+    ctx.beginPath();
+    ctx.moveTo(0, gy);
+    ctx.lineTo(plotW, gy);
+    ctx.stroke();
+  }
+
+  // Smooth ByKaranteli thermal depth bands (deep cyan -> signal -> gold wall highlight)
   for (const c of cells) {
     const col = Number(c.col);
     const px = Number(c.price);
-    const ratio = Math.min(1, Number(c.notional_usd) / maxNtl);
+    const ratio = Math.min(1, Math.pow(Number(c.notional_usd) / maxNtl, 0.72));
     const x = col * colW;
-    const y = 12 + ((maxP - px) / spanP) * (h - 24);
-    ctx.globalAlpha = 0.16 + ratio * 0.78;
-    ctx.fillStyle = c.side === "BID" ? tk.signalBuy : tk.signalSell;
-    ctx.fillRect(x, y - 4, colW - 1, 8);
+    const y = 14 + ((maxP - px) / spanP) * (h - 28);
+    const bandH = Math.max(4, Math.min(10, (h - 28) / 28));
+    if (ratio > 0.72) {
+      ctx.fillStyle = tk.accentGold;
+      ctx.globalAlpha = 0.35 + ratio * 0.55;
+    } else if (c.side === "BID") {
+      ctx.fillStyle = ratio > 0.35 ? tk.signalBuy : tk.accentBtc;
+      ctx.globalAlpha = 0.14 + ratio * 0.68;
+    } else {
+      ctx.fillStyle = ratio > 0.35 ? tk.signalSell : tk.emaSlow;
+      ctx.globalAlpha = 0.14 + ratio * 0.68;
+    }
+    ctx.fillRect(x, y - bandH / 2, Math.max(2, colW - 0.5), bandH);
   }
   ctx.globalAlpha = 1;
+
+  // Mid-price reference line
+  const midPx = Number(liqData.mid_price || (minP + maxP) / 2);
+  const midY = 14 + ((maxP - midPx) / spanP) * (h - 28);
+  ctx.save();
+  ctx.setLineDash([4, 3]);
+  ctx.strokeStyle = tk.inkPrimary;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(0, midY);
+  ctx.lineTo(plotW, midY);
+  ctx.stroke();
+  ctx.restore();
 
   bubbles.forEach((b, idx) => {
     const px = Number(b.price);
     if (px < minP || px > maxP) return;
     const bx = plotW - 14 - (idx / Math.max(bubbles.length, 1)) * (plotW * 0.65);
-    const by = 12 + ((maxP - px) / spanP) * (h - 24);
-    const rad = Math.max(3, Math.min(13, Math.sqrt(Number(b.notional_usd || 100) / 800)));
+    const by = 14 + ((maxP - px) / spanP) * (h - 28);
+    const rad = Math.max(3, Math.min(11, Math.sqrt(Number(b.notional_usd || 100) / 900)));
     ctx.beginPath();
     ctx.arc(bx, by, rad, 0, Math.PI * 2);
     ctx.fillStyle = b.side === "BUY" ? tk.signalBuy : tk.signalSell;
-    ctx.globalAlpha = 0.72;
+    ctx.globalAlpha = 0.78;
     ctx.fill();
     ctx.globalAlpha = 1;
     ctx.strokeStyle = tk.inkPrimary;
+    ctx.lineWidth = 1;
     ctx.stroke();
   });
 
-  ctx.fillStyle = tk.accentGold;
+  // Right price axis labels
+  ctx.fillStyle = tk.inkSecondary;
   ctx.font = "10px monospace";
-  ctx.fillText(`$${fmtPx(maxP)}`, plotW + 4, 16);
-  ctx.fillText(`$${fmtPx(liqData.mid_price)}`, plotW + 4, h / 2);
-  ctx.fillText(`$${fmtPx(minP)}`, plotW + 4, h - 8);
+  ctx.fillText(`$${fmtPx(maxP)}`, plotW + 5, 16);
+  ctx.fillStyle = tk.accentGold;
+  ctx.fillText(`$${fmtPx(midPx)}`, plotW + 5, Math.max(28, Math.min(h - 22, midY + 3)));
+  ctx.fillStyle = tk.inkSecondary;
+  ctx.fillText(`$${fmtPx(minP)}`, plotW + 5, h - 8);
 }
 
 // ---------------------------------------------------------------------------
@@ -418,49 +461,152 @@ export function renderFlowModule(hdr: HTMLElement, body: HTMLElement, flow: Reco
   ctx.fillRect(0, 0, w, h);
 
   const vp = asArr(flow.volume_profile);
-  const cols = asArr(flow.footprint_columns).slice(-6);
-  if (vp.length === 0) return;
+  const rawCols = asArr(flow.footprint_columns).slice(-6);
+  const fullTape = asArr(flow.tape);
 
-  const vpWidth = Math.floor(w * 0.28);
+  // If live recentTrades fell into only 1-2 minute buckets, slice into adaptive trade-count clusters for crisp ATAS matrix
+  let cols: Record<string, unknown>[] = rawCols;
+  if (rawCols.length < 3 && fullTape.length >= 6) {
+    const bucketCount = Math.min(5, Math.max(3, Math.floor(fullTape.length / 4)));
+    const chunkSize = Math.max(2, Math.ceil(fullTape.length / bucketCount));
+    const synth: Record<string, unknown>[] = [];
+    const chronological = fullTape.slice().reverse();
+    for (let bi = 0; bi < bucketCount; bi++) {
+      const slice = chronological.slice(bi * chunkSize, (bi + 1) * chunkSize);
+      if (slice.length === 0) continue;
+      const lvlMap = new Map<number, { sell_bid: number; buy_ask: number }>();
+      let colDelta = 0;
+      for (const tr of slice) {
+        const px = Number(tr.price || 0);
+        const sz = Number(tr.size || 0);
+        const side = String(tr.side || "");
+        const prev = lvlMap.get(px) || { sell_bid: 0, buy_ask: 0 };
+        if (side === "BUY") {
+          prev.buy_ask += sz;
+          colDelta += sz;
+        } else {
+          prev.sell_bid += sz;
+          colDelta -= sz;
+        }
+        lvlMap.set(px, prev);
+      }
+      const levels = Array.from(lvlMap.entries())
+        .sort((a, b) => b[0] - a[0])
+        .slice(0, 7)
+        .map(([price, v]) => ({
+          price,
+          sell_bid: v.sell_bid,
+          buy_ask: v.buy_ask,
+          imbalance: v.buy_ask > v.sell_bid * 2.2 ? "BUY_IMBALANCE" : v.sell_bid > v.buy_ask * 2.2 ? "SELL_IMBALANCE" : "NEUTRAL",
+        }));
+      synth.push({ label: `B${bi + 1}`, delta: colDelta, levels });
+    }
+    if (synth.length >= 2) cols = synth;
+  }
+
+  if (vp.length === 0 && cols.length === 0) return;
+
+  const cvdH = 44;
+  const mainH = h - cvdH - 8;
+  const vpWidth = Math.floor(w * 0.27);
   const maxTot = Math.max(...vp.map((r) => Number(r.total_vol || 0)), 1e-6);
-  const rowH = Math.max(14, Math.min(28, (h - 24) / vp.length));
+  const rowH = Math.max(15, Math.min(26, (mainH - 22) / Math.max(vp.length, 1)));
 
-  vp.forEach((r, idx) => {
-    const y = 12 + idx * rowH;
-    const buyW = (Number(r.buy_vol || 0) / maxTot) * (vpWidth - 16);
-    const sellW = (Number(r.sell_vol || 0) / maxTot) * (vpWidth - 16);
+  // Left: Horizontal Volume Profile with POC highlight
+  ctx.fillStyle = tk.inkMuted;
+  ctx.font = "9px monospace";
+  ctx.fillText("VOL PROFILE", 8, 13);
+  vp.slice(0, 12).forEach((r, idx) => {
+    const y = 18 + idx * rowH;
+    if (y + rowH > mainH) return;
+    const buyW = (Number(r.buy_vol || 0) / maxTot) * (vpWidth - 18);
+    const sellW = (Number(r.sell_vol || 0) / maxTot) * (vpWidth - 18);
+    const isPoc = Number(r.price) === Number(flow.poc_price);
     ctx.fillStyle = tk.signalSell;
-    ctx.globalAlpha = 0.55;
-    ctx.fillRect(8, y, sellW, rowH - 2);
+    ctx.globalAlpha = isPoc ? 0.8 : 0.48;
+    ctx.fillRect(8, y, sellW, rowH - 3);
     ctx.fillStyle = tk.signalBuy;
-    ctx.fillRect(8 + sellW, y, buyW, rowH - 2);
+    ctx.fillRect(8 + sellW, y, buyW, rowH - 3);
     ctx.globalAlpha = 1;
-    ctx.fillStyle = Number(r.price) === Number(flow.poc_price) ? tk.accentGold : tk.inkSecondary;
-    ctx.font = "10px monospace";
-    ctx.fillText(`$${fmtPx(r.price)}`, 12, y + rowH - 5);
+    if (isPoc) {
+      ctx.strokeStyle = tk.accentGold;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(7, y - 1, vpWidth - 14, rowH - 1);
+    }
+    ctx.fillStyle = isPoc ? tk.accentGold : tk.inkPrimary;
+    ctx.font = isPoc ? "bold 10px monospace" : "10px monospace";
+    ctx.fillText(`$${fmtPx(r.price)}`, 12, y + rowH - 6);
   });
 
-  // Footprint Bid x Ask columns on right 70%
-  const fpStart = vpWidth + 12;
-  const colW = Math.max(78, (w - fpStart - 8) / Math.max(cols.length, 1));
+  // Right: Multi-column ATAS Bid x Ask Footprint Matrix
+  const fpStart = vpWidth + 10;
+  const colW = Math.max(76, (w - fpStart - 8) / Math.max(cols.length, 1));
   cols.forEach((col, ci) => {
     const cx = fpStart + ci * colW;
+    const colDelta = Number(col.delta ?? 0);
+    ctx.fillStyle = tk.bgPanel;
+    ctx.fillRect(cx, 6, colW - 4, mainH - 8);
     ctx.strokeStyle = tk.borderSubtle;
-    ctx.strokeRect(cx, 8, colW - 4, h - 16);
-    ctx.fillStyle = tk.accentGold;
+    ctx.strokeRect(cx, 6, colW - 4, mainH - 8);
+    ctx.fillStyle = colDelta >= 0 ? tk.signalBuy : tk.signalSell;
     ctx.font = "bold 10px monospace";
-    ctx.fillText(`Δ ${Number(col.delta ?? 0).toFixed(3)}`, cx + 4, 20);
-    asArr(col.levels)
-      .slice(0, 8)
-      .forEach((lv, li) => {
-        const ly = 34 + li * 24;
-        if (ly > h - 18) return;
-        const imb = String(lv.imbalance || "NEUTRAL");
-        ctx.fillStyle = imb === "BUY_IMBALANCE" ? tk.signalBuy : imb === "SELL_IMBALANCE" ? tk.signalSell : tk.inkPrimary;
-        ctx.font = "10px monospace";
-        ctx.fillText(`${Number(lv.sell_bid ?? 0).toFixed(2)} x ${Number(lv.buy_ask ?? 0).toFixed(2)}`, cx + 4, ly);
-      });
+    ctx.fillText(`Δ ${colDelta >= 0 ? "+" : ""}${colDelta.toFixed(3)}`, cx + 5, 19);
+
+    const levels = asArr(col.levels).slice(0, 8);
+    levels.forEach((lv, li) => {
+      const ly = 26 + li * 22;
+      if (ly + 18 > mainH - 4) return;
+      const imb = String(lv.imbalance || "NEUTRAL");
+      if (imb === "BUY_IMBALANCE" || imb === "SELL_IMBALANCE") {
+        ctx.fillStyle = imb === "BUY_IMBALANCE" ? tk.signalBuy : tk.signalSell;
+        ctx.globalAlpha = 0.16;
+        ctx.fillRect(cx + 2, ly, colW - 8, 18);
+        ctx.globalAlpha = 1;
+      }
+      ctx.fillStyle = imb === "BUY_IMBALANCE" ? tk.signalBuy : imb === "SELL_IMBALANCE" ? tk.signalSell : tk.inkPrimary;
+      ctx.font = "10px monospace";
+      ctx.fillText(`${Number(lv.sell_bid ?? 0).toFixed(2)}×${Number(lv.buy_ask ?? 0).toFixed(2)}`, cx + 5, ly + 13);
+    });
   });
+
+  // Bottom sub-strip: Cumulative Volume Delta (CVD) Sparkline
+  const cvdTop = mainH + 4;
+  ctx.strokeStyle = tk.borderSubtle;
+  ctx.beginPath();
+  ctx.moveTo(8, cvdTop);
+  ctx.lineTo(w - 8, cvdTop);
+  ctx.stroke();
+  ctx.fillStyle = tk.inkMuted;
+  ctx.font = "9px monospace";
+  ctx.fillText("TAPE CVD", 8, cvdTop + 12);
+
+  if (fullTape.length >= 2) {
+    let cum = 0;
+    const pts: number[] = [];
+    fullTape
+      .slice()
+      .reverse()
+      .forEach((tr) => {
+        const sz = Number(tr.size || 0);
+        cum += String(tr.side) === "BUY" ? sz : -sz;
+        pts.push(cum);
+      });
+    const minC = Math.min(...pts, 0);
+    const maxC = Math.max(...pts, 0);
+    const spanC = Math.max(maxC - minC, 1e-6);
+    const lx0 = 64;
+    const lx1 = w - 12;
+    ctx.strokeStyle = cum >= 0 ? tk.signalBuy : tk.signalSell;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    pts.forEach((v, idx) => {
+      const px = lx0 + (idx / Math.max(pts.length - 1, 1)) * (lx1 - lx0);
+      const py = cvdTop + cvdH - 6 - ((v - minC) / spanC) * (cvdH - 12);
+      if (idx === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.stroke();
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -506,12 +652,15 @@ export function renderOptModule(hdr: HTMLElement, body: HTMLElement, data: Recor
   const surf = asArr(data.surface_points);
   const unavailable = data.status !== "READY" || chain.length === 0;
 
+  const chainOiUsd = chain.reduce((acc, r) => acc + Number(r.open_interest ?? 0) * Number(data.underlying_forward_usd ?? 0), 0);
+  const totalOiUsd = Number(data.total_options_oi_usd || 0) || chainOiUsd;
+
   body.innerHTML = `
     <div class="term-grid-4">
       <div class="term-box"><div class="term-box-title">30D ATM IV VS REALIZED VOL</div><div class="kpi-big">${fmtPct(data.atm_iv_pct, 1)} vs ${fmtPct(data.realized_vol_30d_pct, 1)}</div><div class="term-muted">7D RV: ${fmtPct(data.realized_vol_7d_pct, 1)} • P/C OI: ${Number(data.put_call_oi_ratio ?? 0).toFixed(2)}</div></div>
       <div class="term-box"><div class="term-box-title">CALL WALL / PUT WALL</div><div class="kpi-big">$${fmtPx(data.call_wall_usd)} / $${fmtPx(data.put_wall_usd)}</div><div class="term-muted">5-Venue Listed Options OI</div></div>
       <div class="term-box"><div class="term-box-title">ZERO GAMMA LEVEL</div><div class="kpi-big">$${fmtPx(data.zero_gamma_usd)}</div><div class="term-muted">25d Skew: ${Number(data.skew_25d_rr_pct ?? 0).toFixed(2)} pp</div></div>
-      <div class="term-box"><div class="term-box-title">TOTAL OPTIONS OI</div><div class="kpi-big">${data.total_options_oi_usd ? fmtUsdCompact(data.total_options_oi_usd) : escHtml(data.status)}</div><div class="term-muted">${escHtml(data.reason || "Deribit/Bybit/Binance/OKX/Delta")}</div></div>
+      <div class="term-box"><div class="term-box-title">TOTAL OPTIONS OI</div><div class="kpi-big">${totalOiUsd > 0 ? fmtUsdCompact(totalOiUsd) : escHtml(data.status)}</div><div class="term-muted">5-Venue Listed Options</div></div>
     </div>
     ${
       unavailable
@@ -583,27 +732,51 @@ export function renderOptModule(hdr: HTMLElement, body: HTMLElement, data: Recor
     ctx.restore();
   });
 
-  // Connect CALL and PUT IV Smile curves
-  for (const optType of ["PUT", "CALL"]) {
-    const sub = sortedSurf.filter((s) => String(s.type) === optType);
+  // Average IV per strike per option type (eliminates multi-DTE sawtooth zigzag)
+  const buildSmoothCurve = (optType: string): { strike: number; iv: number }[] => {
+    const byStrike = new Map<number, { sum: number; count: number }>();
+    sortedSurf.forEach((s) => {
+      if (String(s.type) !== optType) return;
+      const k = Number(s.strike);
+      const iv = Number(s.iv_pct);
+      if (!Number.isFinite(k) || !Number.isFinite(iv) || iv <= 0) return;
+      const cur = byStrike.get(k) || { sum: 0, count: 0 };
+      cur.sum += iv;
+      cur.count += 1;
+      byStrike.set(k, cur);
+    });
+    return Array.from(byStrike.entries())
+      .map(([strike, v]) => ({ strike, iv: v.sum / v.count }))
+      .sort((a, b) => a.strike - b.strike);
+  };
+
+  for (const [optType, col] of [
+    ["PUT", tk.accentBtc],
+    ["CALL", tk.signalBuy],
+  ] as const) {
+    const sub = buildSmoothCurve(optType);
     if (sub.length < 2) continue;
-    ctx.strokeStyle = optType === "CALL" ? tk.signalBuy : tk.emaSlow;
-    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 2;
     ctx.beginPath();
     sub.forEach((pt, idx) => {
-      const px = xOf(Number(pt.strike));
-      const py = yOf(Number(pt.iv_pct));
+      const px = xOf(pt.strike);
+      const py = yOf(pt.iv);
       if (idx === 0) ctx.moveTo(px, py);
       else ctx.lineTo(px, py);
     });
     ctx.stroke();
     sub.forEach((pt) => {
       ctx.beginPath();
-      ctx.arc(xOf(Number(pt.strike)), yOf(Number(pt.iv_pct)), 3.2, 0, Math.PI * 2);
-      ctx.fillStyle = optType === "CALL" ? tk.signalBuy : tk.emaSlow;
+      ctx.arc(xOf(pt.strike), yOf(pt.iv), 3, 0, Math.PI * 2);
+      ctx.fillStyle = col;
       ctx.fill();
     });
   }
+  ctx.fillStyle = tk.signalBuy;
+  ctx.fillText("● CALL IV", w - padR - 130, 14);
+  ctx.fillStyle = tk.accentBtc;
+  ctx.fillText("● PUT IV", w - padR - 62, 14);
   ctx.fillStyle = tk.inkMuted;
   ctx.fillText(`$${fmtPx(minK)}`, padL, h - 8);
   ctx.fillText(`$${fmtPx((minK + maxK) / 2)}`, w / 2 - 24, h - 8);
@@ -679,7 +852,11 @@ export function renderCapModule(hdr: HTMLElement, body: HTMLElement, data: Recor
   ctx.fillStyle = tk.bgCanvas;
   ctx.fillRect(0, 0, w, h);
 
-  const midX = Math.floor(w * 0.52);
+  const labelW = Math.min(205, Math.floor(w * 0.34));
+  const plotLeft = labelW + 12;
+  const plotRight = w - 62;
+  const midX = Math.floor((plotLeft + plotRight) / 2);
+  const halfSpan = Math.max(40, Math.floor((plotRight - plotLeft) / 2) - 8);
   const maxAbs = Math.max(...sectors.map((s) => Math.abs(Number(s.avg_return_24h_pct || 0))), 1);
   const rowH = Math.min(34, (h - 20) / sectors.length);
   ctx.strokeStyle = tk.borderStrong;
@@ -690,13 +867,15 @@ export function renderCapModule(hdr: HTMLElement, body: HTMLElement, data: Recor
 
   sectors.forEach((s, i) => {
     const val = Number(s.avg_return_24h_pct || 0);
-    const barW = (Math.abs(val) / maxAbs) * (w * 0.36);
+    const barW = Math.max(2, (Math.abs(val) / maxAbs) * halfSpan);
     const y = 12 + i * rowH;
     ctx.fillStyle = val >= 0 ? tk.signalBuy : tk.signalSell;
     ctx.fillRect(val >= 0 ? midX : midX - barW, y, barW, rowH - 8);
     ctx.fillStyle = tk.inkPrimary;
     ctx.font = "11px monospace";
-    ctx.fillText(`${String(s.sector)} (${fmtUsdCompact(s.traded_volume_24h_usd)} vol)`, 10, y + rowH - 12);
+    const lbl = `${String(s.sector)} (${fmtUsdCompact(s.traded_volume_24h_usd)})`;
+    ctx.fillText(lbl, 10, y + rowH - 12, labelW - 14);
+    ctx.fillStyle = val >= 0 ? tk.signalBuy : tk.signalSell;
     ctx.fillText(fmtPct(val), val >= 0 ? midX + barW + 6 : midX + 6, y + rowH - 12);
   });
 }
@@ -718,17 +897,17 @@ export function renderWhaleModule(hdr: HTMLElement, body: HTMLElement, data: Rec
     <div class="term-grid-2">
       <div class="term-box">
         <div class="term-box-title">LIVE $1M+ AGGRESSIVE CEX SWEEPS (${fills.length})</div>
-        <table class="term-table"><thead><tr><th>SIDE</th><th class="num">PRICE</th><th class="num">SIZE</th><th class="num">NOTIONAL</th><th>EXCHANGE</th></tr></thead><tbody>
+        <table class="term-table term-table-compact"><thead><tr><th>SIDE</th><th class="num">PRICE</th><th class="num">SIZE</th><th class="num">NOTIONAL</th><th>EXCHANGE</th></tr></thead><tbody>
           ${fills.map((f) => `<tr><td class="${f.side === "BUY" ? "pos-txt" : "neg-txt"}">${escHtml(f.side)}</td><td class="num">$${fmtPx(f.price)}</td><td class="num">${Number(f.size ?? 0).toFixed(3)}</td><td class="num">${fmtUsdCompact(f.notional_usd)}</td><td>${escHtml(f.venue)}</td></tr>`).join("")}
         </tbody></table>
       </div>
       <div class="term-box">
         <div class="term-box-title">VERIFIED HYPERLIQUID WHALE WALLET POSITIONS (${escHtml(data.symbol)})</div>
-        <table class="term-table"><thead><tr><th>WALLET</th><th class="num">SIZE</th><th class="num">ENTRY PX</th><th class="num">LIQ PX</th><th class="num">UPNL</th><th class="num">EQUITY</th></tr></thead><tbody>
+        <table class="term-table term-table-compact"><thead><tr><th>WALLET</th><th class="num">SIZE</th><th class="num">ENTRY</th><th class="num">LIQ</th><th class="num">UPNL</th><th class="num">EQUITY</th></tr></thead><tbody>
           ${hlPos.map((p) => {
             const sz = Number(p.size ?? 0);
             const addr = String(p.address || "");
-            return `<tr><td title="${escHtml(addr)}">${escHtml(addr.slice(0, 6))}…${escHtml(addr.slice(-4))}</td><td class="num ${sz >= 0 ? "pos-txt" : "neg-txt"}">${sz.toFixed(2)} (${Number(p.leverage ?? 1)}x)</td><td class="num">$${fmtPx(p.entry_px)}</td><td class="num">$${fmtPx(p.liq_px)}</td><td class="num ${Number(p.upnl_usd ?? 0) >= 0 ? "pos-txt" : "neg-txt"}">${fmtUsdCompact(p.upnl_usd)}</td><td class="num">${fmtUsdCompact(p.equity_usd)}</td></tr>`;
+            return `<tr><td title="${escHtml(addr)}">${escHtml(addr.slice(0, 6))}…${escHtml(addr.slice(-3))}</td><td class="num ${sz >= 0 ? "pos-txt" : "neg-txt"}">${sz.toFixed(1)} (${Number(p.leverage ?? 1)}x)</td><td class="num">$${fmtPx(p.entry_px)}</td><td class="num">$${fmtPx(p.liq_px)}</td><td class="num ${Number(p.upnl_usd ?? 0) >= 0 ? "pos-txt" : "neg-txt"}">${fmtUsdCompact(p.upnl_usd)}</td><td class="num">${fmtUsdCompact(p.equity_usd)}</td></tr>`;
           }).join("") || `<tr><td colspan="6" class="term-muted">No open &gt;$250k whale positions on ${escHtml(data.symbol)}.</td></tr>`}
         </tbody></table>
       </div>
@@ -821,14 +1000,26 @@ export function renderRegimeModule(hdr: HTMLElement, body: HTMLElement, data: Re
   const segW = (w - 20) / timeline.length;
   timeline.forEach((pt, i) => {
     const reg = String(pt.regime);
-    ctx.fillStyle = reg === "TRENDING_UP" ? tk.signalBuy : reg === "TRENDING_DOWN" ? tk.signalSell : reg === "HIGH_VOLATILITY" ? tk.signalWarn : tk.emaSlow;
-    ctx.globalAlpha = 0.45;
-    ctx.fillRect(10 + i * segW, 16, Math.max(1, segW), h - 42);
+    ctx.fillStyle = reg === "TRENDING_UP" ? tk.signalBuy : reg === "TRENDING_DOWN" ? tk.signalSell : reg === "HIGH_VOLATILITY" ? tk.signalWarn : tk.accentBtc;
+    ctx.globalAlpha = 0.55;
+    ctx.fillRect(10 + i * segW, 14, Math.max(1, segW), h - 42);
     ctx.globalAlpha = 1;
   });
-  ctx.fillStyle = tk.inkPrimary;
+  const legItems: [string, string][] = [
+    ["TRENDING_UP", tk.signalBuy],
+    ["TRENDING_DOWN", tk.signalSell],
+    ["RANGE_BOUND", tk.accentBtc],
+    ["HIGH_VOLATILITY", tk.signalWarn],
+  ];
+  let lx = 12;
   ctx.font = "10px monospace";
-  ctx.fillText("GREEN=TRENDING_UP  |  RED=TRENDING_DOWN  |  BLUE=RANGE_BOUND  |  AMBER=HIGH_VOLATILITY", 12, h - 10);
+  legItems.forEach(([label, col]) => {
+    ctx.fillStyle = col;
+    ctx.fillRect(lx, h - 18, 9, 9);
+    ctx.fillStyle = tk.inkPrimary;
+    ctx.fillText(label, lx + 13, h - 10);
+    lx += label.length * 6.5 + 28;
+  });
 }
 
 // ---------------------------------------------------------------------------
