@@ -109,6 +109,30 @@
           <div id="ob-signup-status" class="panel-meta tabular" aria-live="polite"></div>
         </form>
 
+        <!-- ALREADY SIGNED IN: LINK WALLET PANEL -->
+        <div id="ob-link-wallet-panel" class="wizard-form" hidden>
+          <div class="field-group">
+            <span class="wizard-label">Authenticated Account</span>
+            <div id="ob-auth-email-pill" class="pill pill-live tabular">Signed In</div>
+          </div>
+          <div class="field-group">
+            <span class="wizard-label">Connect EVM Wallet (EIP-6963 — Zero Gas / Zero Custody)</span>
+            <div id="ob-link-wallet-list" class="wallet-provider-grid" role="group" aria-label="Detected EVM Wallets"></div>
+            <div class="status-pills" style="margin-top: 8px;">
+              <div id="ob-link-wallet-badge" class="pill pill-live tabular" hidden></div>
+            </div>
+            <p class="wallet-hint">
+              MetaMask, Rabby, Phantom (EVM), Coinbase, OKX &amp; Trust Wallet.
+            </p>
+          </div>
+          <button type="button" id="ob-link-wallet-submit" class="btn-mint" disabled>Sign Ownership Proof &amp; Link Wallet</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <a href="/app" class="btn-action" style="flex:1;text-align:center;text-decoration:none">Back to Terminal (/app)</a>
+            <button type="button" id="ob-signout-btn" class="btn-action">Sign Out</button>
+          </div>
+          <div id="ob-link-status" class="panel-meta tabular" aria-live="polite"></div>
+        </div>
+
         <!-- TAB 2: SIGN IN (RETURNING USERS) -->
         <form id="ob-signin-form" class="wizard-form" hidden>
           <div class="field-group">

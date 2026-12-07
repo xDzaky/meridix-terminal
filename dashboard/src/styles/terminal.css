@@ -79,6 +79,8 @@ body.term-body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  white-space: nowrap;
+  flex-shrink: 0;
   min-height: 24px;
   padding: 2px 8px;
   background: var(--bg-panel);

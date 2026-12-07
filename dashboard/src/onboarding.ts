@@ -31,19 +31,127 @@ import type { DiscoveredWallet } from "./wallet_connector.ts";
   const statusIn = document.getElementById("ob-signin-status");
   const googleBtn = document.getElementById("ob-google-btn");
 
+  const linkPanel = document.getElementById("ob-link-wallet-panel");
+  const authTabsEl = document.querySelector(".auth-mode-tabs") as HTMLElement | null;
+  const linkEmailPill = document.getElementById("ob-auth-email-pill");
+  const linkWalletList = document.getElementById("ob-link-wallet-list");
+  const linkWalletBadge = document.getElementById("ob-link-wallet-badge");
+  const linkSubmitBtn = document.getElementById("ob-link-wallet-submit") as HTMLButtonElement | null;
+  const linkStatus = document.getElementById("ob-link-status");
+  const signoutBtn = document.getElementById("ob-signout-btn");
+
   const params = new URLSearchParams(window.location.search);
   const nextRoute = params.has("plan") ? `/app/billing?plan=${encodeURIComponent(params.get("plan") || "pro")}` : "/app";
 
-  // Auto-redirect to /app if already authenticated AND wallet connected
+  let activeAuthToken = "";
+  let linkWalletProvider: DiscoveredWallet | null = null;
+  let linkWalletAddress = "";
+
+  const showLinkWalletMode = (emailText: string, token: string): void => {
+    activeAuthToken = token;
+    if (authTabsEl) authTabsEl.hidden = true;
+    if (formUp) formUp.hidden = true;
+    if (formIn) formIn.hidden = true;
+    if (linkPanel) linkPanel.hidden = false;
+    if (linkEmailPill) linkEmailPill.textContent = `Signed In: ${emailText || "MERIDIX Trader"}`;
+    if (linkWalletList) {
+      const renderLinkWallets = (wallets: DiscoveredWallet[]): void => {
+        if (!wallets.length) {
+          linkWalletList.innerHTML = `<div class="panel-meta">No browser EVM wallet detected. Install MetaMask, Rabby, or OKX Wallet, then reload.</div>`;
+          return;
+        }
+        linkWalletList.innerHTML = wallets
+          .map(
+            (w) =>
+              `<button type="button" class="btn-action" data-link-uuid="${w.uuid}">${w.name}</button>`
+          )
+          .join("");
+        linkWalletList.querySelectorAll<HTMLButtonElement>("[data-link-uuid]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const w = wallets.find((x) => x.uuid === btn.dataset.linkUuid);
+            if (!w) return;
+            void (async () => {
+              try {
+                if (linkStatus) linkStatus.textContent = `Connecting ${w.name}...`;
+                const addr = await requestWalletAccount(w.provider, false);
+                linkWalletProvider = w;
+                linkWalletAddress = addr;
+                if (linkWalletBadge) {
+                  linkWalletBadge.hidden = false;
+                  linkWalletBadge.textContent = `✓ ${addr.slice(0, 6)}...${addr.slice(-4)} (${w.name})`;
+                }
+                if (linkSubmitBtn) linkSubmitBtn.disabled = false;
+                if (linkStatus) linkStatus.textContent = "Wallet connected! Click 'Sign Ownership Proof & Link Wallet' below.";
+              } catch (err: unknown) {
+                if (linkStatus) linkStatus.textContent = String(err instanceof Error ? err.message : err);
+              }
+            })();
+          });
+        });
+      };
+      renderLinkWallets(initEip6963Discovery(renderLinkWallets));
+    }
+  };
+
+  if (linkSubmitBtn) {
+    linkSubmitBtn.addEventListener("click", () => {
+      if (!linkWalletProvider || !linkWalletAddress || !activeAuthToken) return;
+      void (async () => {
+        try {
+          if (linkStatus) linkStatus.textContent = "1/2 Requesting ownership nonce...";
+          const nRes = await fetch(`/api/v1/meridix/wallet/nonce?address=${encodeURIComponent(linkWalletAddress)}`, {
+            headers: { Authorization: `Bearer ${activeAuthToken}` },
+          });
+          if (!nRes.ok) throw new Error(`Nonce failed (HTTP ${nRes.status})`);
+          const nd = (await nRes.json()) as { nonce_id: string; nonce_message: string };
+          if (linkStatus) linkStatus.textContent = "2/2 Approve ownership signature (zero gas) in your wallet...";
+          const sig = await signOwnershipNonce(linkWalletProvider!.provider, linkWalletAddress, nd.nonce_message);
+          const cRes = await fetch("/api/v1/meridix/wallet/connect", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${activeAuthToken}` },
+            body: JSON.stringify({
+              user_main_address: linkWalletAddress,
+              network: "HYPERLIQUID_TESTNET",
+              nonce_id: nd.nonce_id,
+              nonce_message: nd.nonce_message,
+              signature: sig,
+            }),
+          });
+          if (!cRes.ok) throw new Error(`Wallet link failed (HTTP ${cRes.status})`);
+          if (linkStatus) linkStatus.textContent = "Wallet linked! Redirecting to terminal...";
+          window.location.href = nextRoute;
+        } catch (err: unknown) {
+          if (linkStatus) linkStatus.textContent = String(err instanceof Error ? err.message : err);
+        }
+      })();
+    });
+  }
+
+  if (signoutBtn) {
+    signoutBtn.addEventListener("click", () => {
+      try {
+        window.localStorage.removeItem("meridix_access_token");
+        window.localStorage.removeItem("meridix_refresh_token");
+        window.localStorage.removeItem("meridix_expires_at");
+      } catch {
+        /* ignore */
+      }
+      window.location.reload();
+    });
+  }
+
+  // If already authenticated: show Connect Wallet panel (or redirect if wallet already linked)
   void (async () => {
     const token = await ensureFreshAccessToken();
     if (!token) return;
     try {
       const meRes = await fetch("/api/v1/meridix/me", { headers: { Authorization: `Bearer ${token}` } });
       if (meRes.ok) {
-        const me = (await meRes.json()) as { wallet_connected?: boolean };
+        const me = (await meRes.json()) as { email?: string; wallet_connected?: boolean };
         if (me.wallet_connected) {
           window.location.replace(nextRoute);
+        } else {
+          showLinkWalletMode(me.email || "MERIDIX Trader", token);
         }
       }
     } catch {
