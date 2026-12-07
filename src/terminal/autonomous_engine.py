@@ -860,6 +860,9 @@ class AutonomousTerminalEngine:
 
             # 3. Evaluate BEP-Gated 6x Pyramid Autonomous OpenTrade across ALL 8 factors + 9 Agents
             ks = await asyncio.to_thread(self.store.get_kill_switch)
+            cb_state = await asyncio.to_thread(self.store.get_v23_circuit_breaker)
+            agents_snapshot = await asyncio.to_thread(self.store.list_agents)
+            paused_ids = {str(a["agent_id"]) for a in agents_snapshot if a.get("paused")}
             acct = await asyncio.to_thread(self.store.get_paper_account_summary, ctxs)
             ap_state = await asyncio.to_thread(self.store.get_autopilot_state)
             routing_mode = str((acct.get("routing") or {}).get("mode") or "PAPER_DEMO")
@@ -872,6 +875,10 @@ class AutonomousTerminalEngine:
 
             if ks.get("active"):
                 decision_msg = "HALTED: Kill-Switch active — new autonomous entries blocked."
+            elif cb_state.get("active"):
+                decision_msg = f"CIRCUIT_BREAKER: 2-SL 18h cooldown active until {cb_state.get('cooldown_until_utc')}."
+            elif "agent-09-orchestrator" in paused_ids or "agent-07-execution" in paused_ids:
+                decision_msg = "PAUSED: Core execution/orchestrator agent paused by operator in 9-AGENTS."
             elif len(open_orders) >= 6:
                 decision_msg = "MAX SLOTS (6/6) active — managing BEP & trailing stops."
             elif len(unbep_orders) >= 2:
@@ -928,7 +935,8 @@ class AutonomousTerminalEngine:
                         from src.risk.smart_capital_engine import compute_smart_capital_allocation
 
                         eq_now = max(15.0, float(acct["equity_usd"]))
-                        cur_dd = float(acct.get("max_drawdown_pct", 0.0))
+                        peak_now = max(eq_now, float(acct.get("peak_equity_usd") or eq_now))
+                        cur_dd = float(acct.get("current_drawdown_pct", max(0.0, ((peak_now - eq_now) / peak_now) * 100.0)))
                         conv_tier = str(brief.get("conviction_tier") or "CONFIRMED")
                         sl_dist_pct = abs(m_px - float(plan["stop_loss"])) / m_px
                         alloc = compute_smart_capital_allocation(

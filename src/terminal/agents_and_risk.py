@@ -645,6 +645,7 @@ class TerminalOperationsStore:
             peak_eq = max(float(eq_obj.get("peak_equity_usd", eq_obj.get("initial_usd", 10_000.0))), cur_total_eq)
             dd_now = ((peak_eq - cur_total_eq) / max(peak_eq, 1e-6)) * 100.0 if peak_eq > 0 else 0.0
             eq_obj["peak_equity_usd"] = round(peak_eq, 4)
+            eq_obj["current_drawdown_pct"] = round(max(0.0, dd_now), 2)
             eq_obj["max_drawdown_pct"] = round(max(float(eq_obj.get("max_drawdown_pct", 0.0)), dd_now), 2)
             conn.execute(
                 "INSERT OR REPLACE INTO terminal_controls (key, value_json, updated_at) VALUES ('paper_equity', ?, ?)",
@@ -703,6 +704,7 @@ class TerminalOperationsStore:
             "equity_usd": total_eq,
             "net_return_pct": net_ret_pct,
             "peak_equity_usd": round(peak_eq, 2),
+            "current_drawdown_pct": round(max(0.0, ((peak_eq - total_eq) / max(peak_eq, 1e-6)) * 100.0) if peak_eq > 0 else 0.0, 2),
             "max_drawdown_pct": max_dd,
             "closed_trades_count": len(closed_orders),
             "win_bep_count": len(win_bep),
@@ -817,7 +819,8 @@ class TerminalOperationsStore:
         # 8. Notional, Leverage & Risk-Per-Trade Caps (Profile-aware Hyperliquid Isolated Margin)
         risk_prof = str(acct.get("risk_profile", "FIXED")).upper()
         base_r_pct = float(acct.get("demo_risk_pct", 1.0))
-        if risk_prof in {"V23_DYNAMIC", "V23_GROWTH"} or base_r_pct >= 4.0:
+        is_smart_autopilot = strategy_id == "V23_8FACTOR_AUTOPILOT"
+        if is_smart_autopilot or risk_prof in {"V23_DYNAMIC", "V23_GROWTH"} or base_r_pct >= 4.0:
             single_lev_cap, gross_lev_cap = 5.0, 8.0
         elif base_r_pct >= 2.0:
             single_lev_cap, gross_lev_cap = 3.0, 6.0
@@ -831,7 +834,11 @@ class TerminalOperationsStore:
         qty = notional_usd / entry_price
         sl_dist = abs(entry_price - stop_loss)
         risk_usd = qty * sl_dist
-        max_risk_cap = max(0.05, min(0.165, float(acct.get("demo_risk_pct", 1.0)) / 100.0 + 0.005))
+        if is_smart_autopilot:
+            # Smart Capital Engine already enforces tier & conviction risk caps (up to 13.5% LAUNCHPAD ULTRA_HIGH + buffer)
+            max_risk_cap = 0.145
+        else:
+            max_risk_cap = max(0.05, min(0.165, base_r_pct / 100.0 + 0.005))
         if risk_usd > equity * max_risk_cap:
             return _reject("RISK_PER_TRADE_EXCEEDED", f"Stop-loss risk (${risk_usd:,.2f}) exceeds {max_risk_cap * 100:.1f}% equity limit (${equity * max_risk_cap:,.2f}).")
 
@@ -925,6 +932,23 @@ class TerminalOperationsStore:
             out.append(d)
         return out
 
+    def get_v23_circuit_breaker(self) -> dict[str, Any]:
+        """Return 2-SL 18h circuit breaker state with active boolean."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT value_json FROM terminal_controls WHERE key = 'v23_circuit_breaker'").fetchone()
+        if not row:
+            return {"active": False, "consec_sl": 0, "cooldown_until_utc": ""}
+        cb = json.loads(str(row["value_json"]))
+        until_s = str(cb.get("cooldown_until_utc") or "")
+        active = False
+        if until_s:
+            try:
+                until_dt = datetime.fromisoformat(until_s.replace("Z", "+00:00"))
+                active = datetime.now(UTC) < until_dt
+            except ValueError:
+                active = False
+        return {"active": active, "consec_sl": int(cb.get("consec_sl", 0)), "cooldown_until_utc": until_s}
+
     def set_agent_paused(self, agent_id: str, paused: bool) -> dict[str, Any]:
         now = utc_now_iso()
         with self._connect() as conn:
@@ -983,7 +1007,11 @@ class TerminalOperationsStore:
             ),
             "agent-06-risk": (
                 "Verified kill-switch & exposure limits",
-                f"Kill-Switch={self.get_kill_switch()['active']} | Live Routing=DISABLED | Mode=PAPER",
+                (
+                    f"Kill-Switch={self.get_kill_switch()['active']} | "
+                    f"Mode={self.get_execution_routing_mode()['mode']} | "
+                    f"Mainnet={'UNLOCKED' if self.get_execution_routing_mode()['mainnet_env_unlocked'] else 'HARD-LOCKED'}"
+                ),
                 0.98,
             ),
             "agent-07-execution": (
