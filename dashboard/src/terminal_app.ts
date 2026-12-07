@@ -1372,6 +1372,39 @@ async function refreshBackgroundStreams(): Promise<void> {
   }
 }
 
+async function hydrateAuthProfileBadge(): Promise<void> {
+  const btn = document.getElementById("gm-wallet-btn");
+  if (!btn) return;
+  try {
+    const token = window.localStorage.getItem("meridix_access_token") || "";
+    if (!token) {
+      btn.textContent = "Wallet / Auth";
+      btn.classList.remove("is-on");
+      return;
+    }
+    const resp = await fetch("/api/v1/meridix/me", {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!resp.ok) {
+      btn.textContent = "Wallet / Auth";
+      btn.classList.remove("is-on");
+      return;
+    }
+    const me = (await resp.json()) as Record<string, unknown>;
+    const userObj = (me.user || {}) as Record<string, unknown>;
+    const walletObj = (me.wallet || {}) as Record<string, unknown>;
+    const email = String(userObj.email || "").trim();
+    const wAddr = String(walletObj.user_main_address || "").trim();
+    const shortEmail = email.includes("@") ? `${email.split("@")[0].slice(0, 10)}@...` : "Signed In";
+    const shortWallet = wAddr.startsWith("0x") ? `${wAddr.slice(0, 6)}..${wAddr.slice(-4)}` : "No Wallet";
+    btn.textContent = `${shortEmail} • ${shortWallet}`;
+    btn.title = `Signed in as ${email || "MERIDIX User"} (${wAddr || "Wallet not linked yet"})`;
+    btn.classList.add("is-on");
+  } catch {
+    /* keep default label */
+  }
+}
+
 async function initTerminal(): Promise<void> {
   readInitialUrlState();
   const tfSel = document.getElementById("ctx-tf-select") as HTMLSelectElement | null;
@@ -1382,6 +1415,7 @@ async function initTerminal(): Promise<void> {
   bindEvents();
 
   void runBootConsole();
+  void hydrateAuthProfileBadge();
   await Promise.allSettled([refreshMarketOverview(), renderActiveModule(), refreshBackgroundStreams()]);
 
   void fetchJson("/api/v1/terminal/radar")
