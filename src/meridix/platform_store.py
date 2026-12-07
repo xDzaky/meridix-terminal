@@ -758,6 +758,8 @@ class MeridixPlatformStore:
         qty_initial: float,
         hl_symbol: str | None = None,
         cloid: str | None = None,
+        exchange_oid: str | None = None,
+        sl_oid: str | None = None,
         accumulated_funding_usd: float = 0.0,
         realized_pnl_usd: float = 0.0,
         builder_fee_paid_usd: float = 0.0,
@@ -768,15 +770,20 @@ class MeridixPlatformStore:
         now = datetime.now(UTC).isoformat()
         sym = hl_symbol or ("PAXG" if "XAU" in asset.upper() or "PAXG" in asset.upper() else "BTC")
         with self._connect() as conn:
+            cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(user_positions)").fetchall()}
+            if "exchange_oid" not in cols:
+                conn.execute("ALTER TABLE user_positions ADD COLUMN exchange_oid TEXT")
+            if "sl_oid" not in cols:
+                conn.execute("ALTER TABLE user_positions ADD COLUMN sl_oid TEXT")
             conn.execute(
                 """
                 INSERT INTO user_positions
-                (id, user_id, asset, hl_symbol, cloid, side, state, entry_price, current_sl, qty_initial, qty_remaining,
+                (id, user_id, asset, hl_symbol, cloid, exchange_oid, sl_oid, side, state, entry_price, current_sl, qty_initial, qty_remaining,
                  accumulated_funding_usd, realized_pnl_usd, builder_fee_paid_usd, exit_reason, opened_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
-                    pid, user_id, asset, sym, cloid, side, state, entry_price, current_sl, qty_initial, qty_initial,
+                    pid, user_id, asset, sym, cloid, exchange_oid, sl_oid, side, state, entry_price, current_sl, qty_initial, qty_initial,
                     accumulated_funding_usd, realized_pnl_usd, builder_fee_paid_usd, exit_reason, now,
                 ),
             )
@@ -787,7 +794,17 @@ class MeridixPlatformStore:
                 amount_usd=builder_fee_paid_usd,
                 tx_hash_or_invoice=cloid or pid,
             )
-        return {"id": pid, "user_id": user_id, "asset": asset, "hl_symbol": sym, "cloid": cloid, "side": side, "state": state}
+        return {
+            "id": pid,
+            "user_id": user_id,
+            "asset": asset,
+            "hl_symbol": sym,
+            "cloid": cloid,
+            "exchange_oid": exchange_oid,
+            "sl_oid": sl_oid,
+            "side": side,
+            "state": state,
+        }
 
     def claim_webhook_event(self, *, event_id: str, provider: str) -> bool:
         """Atomically claim a webhook event_id; returns False if already processed (idempotent)."""

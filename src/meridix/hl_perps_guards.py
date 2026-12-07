@@ -25,16 +25,34 @@ DEFAULT_SZ_DECIMALS: dict[str, int] = {
     "BTC": 5,
     "PAXG": 3,
     "ETH": 4,
+    "LINK": 1,
+    "DOGE": 0,
+    "SOL": 2,
+    "HYPE": 2,
+    "BNB": 3,
+    "XRP": 0,
+    "SUI": 1,
+    "AVAX": 2,
 }
 
 MAX_EFFECTIVE_LEVERAGE: dict[str, int] = {
     "BTC": 5,
     "PAXG": 10,
     "ETH": 5,
+    "LINK": 5,
+    "DOGE": 5,
+    "SOL": 5,
+    "HYPE": 5,
+    "BNB": 5,
+    "XRP": 5,
+    "SUI": 5,
+    "AVAX": 5,
 }
 
-# SEC-06: Hard anti-drain / anti-wash-trading asset whitelist & daily order cap
-ALLOWED_TRADING_ASSETS: frozenset[str] = frozenset({"BTC", "PAXG"})
+# SEC-06: Verified 11-asset whitelist (4 Core Tier-1 + 7 Dynamic Super-Trend); blocks unverified/micro coins
+CORE_TRADING_ASSETS: frozenset[str] = frozenset({"BTC", "PAXG", "LINK", "DOGE"})
+DYNAMIC_SUPER_TREND_ASSETS: frozenset[str] = frozenset({"ETH", "SOL", "HYPE", "BNB", "XRP", "SUI", "AVAX"})
+ALLOWED_TRADING_ASSETS: frozenset[str] = CORE_TRADING_ASSETS | DYNAMIC_SUPER_TREND_ASSETS
 MAX_ORDERS_PER_USER_PER_DAY: int = 12
 
 
@@ -47,11 +65,11 @@ def resolve_hl_symbol(asset: str) -> str:
         return "BTC"
     if "ETH" in up:
         return "ETH"
-    return up.split("/")[0].split("-")[0]
+    return up.split("/")[0].split("-")[0].replace("USDT", "").replace("USDC", "").replace("USD", "")
 
 
 def enforce_asset_whitelist(asset: str) -> tuple[bool, str, str]:
-    """SEC-06: Strictly allow ONLY BTC and PAXG execution; block illiquid altcoins/memecoins."""
+    """SEC-06: Allow only verified 11 liquid perpetuals; block unverified/illiquid micro-coins."""
     hl_sym = resolve_hl_symbol(asset)
     if hl_sym not in ALLOWED_TRADING_ASSETS:
         return False, "BLOCKED_ASSET_WHITELIST", hl_sym

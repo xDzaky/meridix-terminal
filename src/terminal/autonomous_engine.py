@@ -678,7 +678,24 @@ async def mirror_to_supabase_if_configured(signal_row: dict[str, Any]) -> bool:
         return False
 
 
-async def _bridge_to_hyperliquid_testnet_if_enabled(
+def _fetch_hl_user_margin_state(wallet_address: str, *, testnet: bool) -> tuple[float, float]:
+    """Query live Hyperliquid clearinghouseState to get real-time (account_equity_usd, free_margin_usd)."""
+    url = "https://api.hyperliquid-testnet.xyz/info" if testnet else "https://api.hyperliquid.xyz/info"
+    try:
+        with httpx.Client(timeout=6.0) as client:
+            resp = client.post(url, json={"type": "clearinghouseState", "user": wallet_address})
+            resp.raise_for_status()
+            data = resp.json() or {}
+            ms = data.get("marginSummary") or {}
+            eq = float(ms.get("accountValue") or 0.0)
+            used = float(ms.get("totalMarginUsed") or 0.0)
+            free = max(0.0, float(data.get("withdrawable") or (eq - used)))
+            return eq, free
+    except Exception:
+        return 0.0, 0.0
+
+
+async def _bridge_to_hyperliquid_if_enabled(
     *,
     routing_mode: str,
     symbol: str,
@@ -686,24 +703,55 @@ async def _bridge_to_hyperliquid_testnet_if_enabled(
     entry_price: float,
     stop_loss: float,
     take_profit: float,
+    conviction_tier: str = "HIGH",
 ) -> str:
-    """Safely bridge approved signals to Hyperliquid Testnet fanout when routing_mode == HYPERLIQUID_TESTNET."""
-    if routing_mode != "HYPERLIQUID_TESTNET":
+    """100% Parity Bridge: Mirror approved Demo entries to Hyperliquid Testnet or Mainnet fan-out."""
+    mode = routing_mode.strip().upper()
+    if mode == "PAPER_DEMO":
         return "PAPER_DEMO_ONLY"
-    try:
-        from src.meridix.fanout_executor import dispatch_signal_fanout_async
+    if mode == "HYPERLIQUID_MAINNET" and os.getenv("MERIDIX_ENABLE_MAINNET_LIVE", "").strip() != "1":
+        return "MAINNET_HARD_LOCKED"
+    if mode not in {"HYPERLIQUID_TESTNET", "HYPERLIQUID_MAINNET"}:
+        return f"UNKNOWN_MODE({mode})"
 
-        res = await dispatch_signal_fanout_async(
-            asset="PAXG-PERP" if symbol == "PAXG" else f"{symbol}-PERP",
-            side="LONG" if side == "BUY" else "SHORT",
-            entry_price=entry_price,
-            stop_loss=stop_loss,
-            take_profit_1=take_profit,
-            signal_id=f"term-testnet-{int(time.time())}",
-        )
-        return f"TESTNET_DISPATCHED(ok={res.get('dispatched', 0)})"
+    testnet = mode == "HYPERLIQUID_TESTNET"
+    try:
+        from src.meridix.fanout_executor import dispatch_signal_fanout
+        from src.meridix.platform_store import MeridixPlatformStore
+
+        def _run_fanout() -> str:
+            store = MeridixPlatformStore()
+            canon_asset = "PAXG-PERP" if symbol == "PAXG" else f"{symbol}-PERP"
+            subs = store.get_active_pro_subscribers(canon_asset)
+            wallet_by_uid = {str(s["user_id"]): str(s.get("wallet_address") or "") for s in subs}
+            margin_cache: dict[str, tuple[float, float]] = {}
+
+            def _get_margin(uid: str) -> tuple[float, float]:
+                if uid not in margin_cache:
+                    w = wallet_by_uid.get(uid, "")
+                    margin_cache[uid] = _fetch_hl_user_margin_state(w, testnet=testnet) if w.startswith("0x") else (0.0, 0.0)
+                return margin_cache[uid]
+
+            res = dispatch_signal_fanout(
+                store,
+                asset=canon_asset,
+                side="LONG" if side == "BUY" else "SHORT",
+                entry_price=entry_price,
+                stop_loss=stop_loss,
+                signal_id=f"term-{'testnet' if testnet else 'mainnet'}-{symbol.lower()}-{int(time.time()) // 60}",
+                conviction_tier=conviction_tier,
+                equity_lookup=lambda uid: _get_margin(uid)[0],
+                free_margin_lookup=lambda uid: _get_margin(uid)[1],
+                live_broadcast=True,
+                testnet=testnet,
+            )
+            ok_cnt = sum(1 for r in res if r.status == "EXECUTED")
+            net_lbl = "TESTNET" if testnet else "MAINNET"
+            return f"{net_lbl}_DISPATCHED(ok={ok_cnt}/{len(res)})"
+
+        return await asyncio.to_thread(_run_fanout)
     except Exception as exc:
-        return f"TESTNET_SKIPPED({type(exc).__name__})"
+        return f"{'TESTNET' if testnet else 'MAINNET'}_SKIPPED({type(exc).__name__})"
 
 
 class AutonomousTerminalEngine:
@@ -915,13 +963,14 @@ class AutonomousTerminalEngine:
                         )
                         if order_res.get("approved"):
                             auto_filled += 1
-                            bridge_note = await _bridge_to_hyperliquid_testnet_if_enabled(
+                            bridge_note = await _bridge_to_hyperliquid_if_enabled(
                                 routing_mode=routing_mode,
                                 symbol=c_spec.symbol,
                                 side=plan["side"],
                                 entry_price=m_px,
                                 stop_loss=float(plan["stop_loss"]),
                                 take_profit=float(plan["take_profit_225r"]),
+                                conviction_tier=conv_tier,
                             )
                             decision_msg = f"OPENED [{bridge_note}] {plan['side']} {c_spec.symbol} (${notional:,.2f} @ ${order_res['fill_price']:,.4f}, SL ${plan['stop_loss']:,.4f}, TP ${plan['take_profit_225r']:,.4f})"
                             await asyncio.to_thread(

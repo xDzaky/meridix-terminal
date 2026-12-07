@@ -22,6 +22,16 @@ from typing import Any
 
 from src.meridix.billing_guard import check_execution_entitlement
 from src.meridix.crypto_vault import decrypt_agent_key
+from src.meridix.hl_exchange_client import (
+    DEFAULT_BUILDER_ADDRESS,
+    TransportPostFn,
+    assert_mainnet_authorized,
+    extract_oid_from_exchange_response,
+    place_marketable_entry_with_builder,
+    place_trigger_sl_order,
+    resolve_asset_index,
+    set_isolated_leverage,
+)
 from src.meridix.hl_perps_guards import (
     HyperliquidMetaCache,
     build_idempotent_cloid,
@@ -95,6 +105,8 @@ class FanOutResult:
     effective_leverage: int = 1
     is_cross: bool = False
     builder_param: dict[str, Any] | None = None
+    exchange_oid: str | None = None
+    sl_oid: str | None = None
     error: str | None = None
 
 
@@ -106,12 +118,16 @@ def dispatch_signal_fanout(
     entry_price: float,
     stop_loss: float,
     signal_id: str | None = None,
+    conviction_tier: str | None = None,
     paxg_live_price: float | None = None,
     l2_spread_pct: float = 0.0,
     now_utc: datetime | None = None,
     equity_lookup: Callable[[str], float] | None = None,
     free_margin_lookup: Callable[[str], float] | None = None,
     meta_cache: HyperliquidMetaCache | None = None,
+    live_broadcast: bool = False,
+    testnet: bool = True,
+    transport_post: TransportPostFn | None = None,
 ) -> list[FanOutResult]:
     """Fan out a single master signal to all active entitled users in strict isolation."""
     wl_ok, wl_reason, hl_symbol = enforce_asset_whitelist(asset)
@@ -125,7 +141,7 @@ def dispatch_signal_fanout(
                 qty=0.0,
                 builder_fee_usd=0.0,
                 hl_symbol=hl_symbol,
-                error=f"{wl_reason}: {asset} is not in {{BTC, PAXG}}",
+                error=f"{wl_reason}: {asset} is not in verified MERIDIX asset whitelist",
             )
         ]
 
@@ -255,7 +271,7 @@ def dispatch_signal_fanout(
             from src.risk.smart_capital_engine import compute_smart_capital_allocation
 
             sl_dist_pct = risk_dist / max(fmt_entry, 1e-6)
-            sub_conv = str(sub.get("conviction_tier") or "HIGH")
+            sub_conv = str(conviction_tier or sub.get("conviction_tier") or "HIGH")
             sub_dd = float(sub.get("current_dd_pct") or 0.0)
             alloc = compute_smart_capital_allocation(
                 equity_usd=user_equity,
@@ -274,11 +290,53 @@ def dispatch_signal_fanout(
             builder_param = entitlement.builder_param
             builder_fee_usd = round(notional * (int(builder_param["f"]) / 100_000.0), 4)
 
+            exchange_oid: str | None = None
+            sl_oid: str | None = None
+            if live_broadcast:
+                assert_mainnet_authorized(testnet=testnet)
+                asset_idx = resolve_asset_index(hl_symbol, testnet=testnet, allow_network=(transport_post is None))
+                is_buy = side.upper() in {"BUY", "LONG"}
+                set_isolated_leverage(
+                    _agent_key,
+                    asset_idx,
+                    margin_guard.effective_leverage,
+                    is_cross=False,
+                    testnet=testnet,
+                    transport_post=transport_post,
+                )
+                entry_resp = place_marketable_entry_with_builder(
+                    _agent_key,
+                    asset_idx,
+                    is_buy,
+                    qty,
+                    fmt_entry,
+                    cloid,
+                    builder_address=str(builder_param.get("b") or DEFAULT_BUILDER_ADDRESS),
+                    builder_fee_tenths_bps=int(builder_param.get("f", 100)),
+                    testnet=testnet,
+                    transport_post=transport_post,
+                )
+                exchange_oid = extract_oid_from_exchange_response(entry_resp)
+                sl_cloid = build_idempotent_cloid(sig_key, uid, leg="hard_sl")
+                sl_resp = place_trigger_sl_order(
+                    _agent_key,
+                    asset_idx,
+                    not is_buy,
+                    qty,
+                    fmt_sl,
+                    sl_cloid,
+                    testnet=testnet,
+                    transport_post=transport_post,
+                )
+                sl_oid = extract_oid_from_exchange_response(sl_resp)
+
             store.record_position(
                 user_id=uid,
                 asset=asset,
                 hl_symbol=hl_symbol,
                 cloid=cloid,
+                exchange_oid=exchange_oid,
+                sl_oid=sl_oid,
                 side=side,
                 entry_price=fmt_entry,
                 current_sl=fmt_sl,
@@ -301,6 +359,8 @@ def dispatch_signal_fanout(
                     effective_leverage=margin_guard.effective_leverage,
                     is_cross=margin_guard.is_cross,
                     builder_param=builder_param,
+                    exchange_oid=exchange_oid,
+                    sl_oid=sl_oid,
                 )
             )
         except Exception as exc:

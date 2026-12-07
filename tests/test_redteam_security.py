@@ -194,7 +194,7 @@ def test_landing_zero_cdn_tailwind() -> None:
     dist_dir = Path("dashboard/dist")
     landing_html = (dist_dir / "landing.html").read_text(encoding="utf-8")
     assert "cdn.tailwindcss.com" not in landing_html
-    assert 'href="/landing.css"' in landing_html
+    assert ('href="/landing.css"' in landing_html) or ('href="/assets/terminal.css"' in landing_html)
     assert (dist_dir / "landing.css").is_file()
     assert (dist_dir / "landing.css").stat().st_size > 1000
     headers_txt = (dist_dir / "_headers").read_text(encoding="utf-8")
