@@ -431,8 +431,8 @@ class TerminalOperationsStore:
                     closed_count += 1
                     continue
 
-                # V23 Smart Early-BEP (+0.35R -> lock SL to True BEP + 12 bps fee buffer)
-                if pos["status"] == "FILLED_OPEN" and r_mult >= 0.35:
+                # V22/V23 Smart Early-BEP (+0.28R -> lock SL to True BEP + 12 bps fee buffer)
+                if pos["status"] == "FILLED_OPEN" and r_mult >= 0.28:
                     bep_px = round(fill_px * (1.0012 if side == "BUY" else 0.9988), 6)
                     conn.execute(
                         "UPDATE terminal_paper_orders SET status = 'OPEN_BEP_SECURED', stop_loss = ?, updated_at = ? WHERE order_id = ?",

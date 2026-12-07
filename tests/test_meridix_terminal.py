@@ -402,7 +402,7 @@ def test_keyless_ai_synthesis_and_autonomous_bep_lifecycle(tmp_path: Path) -> No
     # Verify all 8 orthogonal factors are scored in factor_matrix
     assert len(brief["factor_matrix"]) == 8
     factor_names = {f["factor"] for f in brief["factor_matrix"]}
-    assert "Causal SMC & EMA" in factor_names
+    assert "Causal SMC & V22 Alpha" in factor_names
     assert "PIT Historical Memory" in factor_names
     assert "L2 Bookmap & CVD" in factor_names
 

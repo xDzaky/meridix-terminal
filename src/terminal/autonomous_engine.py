@@ -49,6 +49,134 @@ from src.terminal.registry_and_contracts import resolve_instrument, utc_now_iso
 _CACHED_RADAR: tuple[float, dict[str, Any]] = (0.0, {"total_clusters": 0, "quarantined_prompt_injections": 0, "items": []})
 
 
+def _evaluate_v22_cycle_alpha_live(bars: list[dict[str, Any]], symbol: str) -> dict[str, Any]:
+    """Run causal V22 Cycle-Alpha 1H multi-pillar signals & 5 shields on any liquid market."""
+    default = {
+        "ready": False,
+        "bias": "NEUTRAL",
+        "score_delta": 0.0,
+        "triggers": [],
+        "moss": 0.0,
+        "zigzag": 0.0,
+        "manip_blocked": False,
+        "above_weekly_vwap": None,
+        "supertrend_dir": 0,
+        "summary": "V22 Cycle-Alpha standby (<80 1H bars)",
+    }
+    if not bars or len(bars) < 80:
+        return default
+    try:
+        import numpy as np
+        import pandas as pd
+
+        from src.quant.cycle_alpha_v22 import (
+            compute_causal_zigzag_structure,
+            compute_moss_five_pillar_signal,
+            detect_perp_manipulation_spike,
+        )
+        from src.quant.indicators import atr
+        from src.quant.indicators_v14 import compute_v14_indicator_signals
+        from src.quant.indicators_v15 import evaluate_v15_series
+        from src.quant.indicators_v16 import evaluate_v16_series
+        from src.quant.indicators_v18 import evaluate_v18_series
+        from src.quant.regime_v10 import compute_regime_v10_arrays
+
+        df = pd.DataFrame(
+            {
+                "timestamp_utc": pd.to_datetime([int(b["time"]) for b in bars], unit="s", utc=True),
+                "open": [float(b["open"]) for b in bars],
+                "high": [float(b["high"]) for b in bars],
+                "low": [float(b["low"]) for b in bars],
+                "close": [float(b["close"]) for b in bars],
+                "volume": [float(b.get("volume", 1.0)) for b in bars],
+            }
+        )
+        opens = df["open"].to_numpy(dtype=np.float64)
+        highs = df["high"].to_numpy(dtype=np.float64)
+        lows = df["low"].to_numpy(dtype=np.float64)
+        closes = df["close"].to_numpy(dtype=np.float64)
+        volumes = df["volume"].to_numpy(dtype=np.float64)
+
+        atr_14 = atr(highs, lows, closes, 14)
+        v14 = compute_v14_indicator_signals(df)
+        reg = compute_regime_v10_arrays(df)
+        v15 = evaluate_v15_series(opens, highs, lows, closes, volumes, atr_14)[-1]
+        v16 = evaluate_v16_series(opens, highs, lows, closes, volumes, atr_14)[-1]
+        v18 = evaluate_v18_series(opens, highs, lows, closes, atr_14)[-1]
+
+        zz = compute_causal_zigzag_structure(highs, lows, closes, atr_14, min_move_pct=0.7 if symbol == "PAXG" else 1.4)
+        moss_arr = compute_moss_five_pillar_signal(opens, highs, lows, closes, volumes, atr_14)
+        manip_arr = detect_perp_manipulation_spike(opens, highs, lows, closes, volumes, atr_14)
+
+        cur_moss = float(moss_arr[-1])
+        cur_zz = float(zz["structure_bias"][-1])
+        cur_manip = bool(manip_arr[-1])
+        st_dir = int(v14["st_dir"][-1])
+        w_vwap = float(reg["weekly_vwap"][-1])
+        above_vwap = bool(closes[-1] >= w_vwap)
+
+        dm = {"LONG": 1, "SHORT": -1, "NEUTRAL": 0}
+        raw_triggers = [
+            ("RSI_ENGULF", int(v14["rsi_mom_sig"][-1])),
+            ("MMXM_IFVG", int(v14["mmxm_ifvg_sig"][-1])),
+            ("SUP_BREAK", dm.get(v15.support_break_retest, 0)),
+            ("WEDGE_SD", dm.get(v18.wedge_supply_demand, 0)),
+            ("OB_FVG_BOS", dm.get(v16.ob_fvg_bos_retrace, 0)),
+            ("MA100_VP", dm.get(v16.ma100_vp_confluence, 0)),
+            ("DBL_RETEST", dm.get(v16.double_top_bottom_retest, 0)),
+            ("REV_FLAG", dm.get(v15.strong_reversal, 0)),
+            ("MFI_EMA20", int(v14["mfi_ema_sig"][-1])),
+            ("CCI20", dm.get(v15.cci_20_signal, 0)),
+        ]
+        bull_tr = [nm for nm, v in raw_triggers if v == 1]
+        bear_tr = [nm for nm, v in raw_triggers if v == -1]
+
+        score = 0.0
+        if len(bull_tr) > len(bear_tr):
+            score += min(12.0, 5.0 * len(bull_tr))
+        elif len(bear_tr) > len(bull_tr):
+            score -= min(12.0, 5.0 * len(bear_tr))
+
+        # Moss 5-Pillar + Causal ZigZag + SuperTrend/Weekly-VWAP alignment
+        if cur_moss >= 0.20:
+            score += 6.0
+        elif cur_moss <= -0.20:
+            score -= 6.0
+        if cur_zz >= 0.5:
+            score += 4.0
+        elif cur_zz <= -0.5:
+            score -= 4.0
+        if st_dir > 0 and above_vwap:
+            score += 5.0
+        elif st_dir < 0 and not above_vwap:
+            score -= 5.0
+        if cur_manip:
+            score *= 0.25
+
+        active_tr = bull_tr if score >= 0 else bear_tr
+        bias = "BULL" if score > 2.0 else ("BEAR" if score < -2.0 else "NEUTRAL")
+        tr_txt = "+".join(active_tr[:3]) if active_tr else "WAIT"
+        summary = (
+            f"V22 {tr_txt} | Moss={cur_moss:+.2f}, ZZ={cur_zz:+.1f}, "
+            f"ST={'UP' if st_dir > 0 else 'DN'}, VWAP={'ABOVE' if above_vwap else 'BELOW'}"
+            f"{' | MANIP_SHIELD' if cur_manip else ''}"
+        )
+        return {
+            "ready": True,
+            "bias": bias,
+            "score_delta": round(score, 2),
+            "triggers": active_tr,
+            "moss": round(cur_moss, 3),
+            "zigzag": round(cur_zz, 2),
+            "manip_blocked": cur_manip,
+            "above_weekly_vwap": above_vwap,
+            "supertrend_dir": st_dir,
+            "summary": summary,
+        }
+    except Exception:
+        return default
+
+
 def _compute_causal_smc_and_ema(bars: list[dict[str, Any]]) -> dict[str, Any]:
     """Strictly causal 3-bar confirmed pivot BOS/CHoCH + EMA 20/50 alignment (zero look-ahead)."""
     if len(bars) < 55:
@@ -180,27 +308,30 @@ def synthesize_keyless_ai_brief(
         elif delta < -0.5:
             bear_pts.append(evidence)
 
-    # 1. Technical Causal SMC/ICT + EMA 20/50 + 1H Donchian 48H Breakout (AGT-04)
+    # 1. Technical Causal SMC/ICT + EMA 20/50 + 1H Donchian 48H + V22 Cycle-Alpha Multi-Pillar (AGT-04)
     smc = _compute_causal_smc_and_ema(bars or [])
+    v22 = _evaluate_v22_cycle_alpha_live(bars or [], symbol)
     smc_delta = 0.0
     if smc["structure"] == "BULL" and smc["ema_aligned"] == "BULL":
-        smc_delta = 16.0
+        smc_delta = 14.0
     elif smc["structure"] == "BEAR" and smc["ema_aligned"] == "BEAR":
-        smc_delta = -16.0
+        smc_delta = -14.0
     elif smc["structure"] == "BULL" or smc["ema_aligned"] == "BULL":
-        smc_delta = 8.0
+        smc_delta = 7.0
     elif smc["structure"] == "BEAR" or smc["ema_aligned"] == "BEAR":
-        smc_delta = -8.0
+        smc_delta = -7.0
     dc_sig = str(smc.get("donchian_48h") or "INSIDE_48H")
     if dc_sig == "BULL_BREAKOUT":
-        smc_delta += 6.0
+        smc_delta += 5.0
     elif dc_sig == "BEAR_BREAKOUT":
-        smc_delta -= 6.0
+        smc_delta -= 5.0
+    if v22["ready"]:
+        smc_delta += max(-16.0, min(16.0, float(v22["score_delta"])))
     _add_factor(
-        "Causal SMC & EMA",
+        "Causal SMC & V22 Alpha",
         "AGT-04",
         smc_delta,
-        f"1H SMC={smc['last_event']} ({smc['structure']}), EMA20/50={smc['ema_aligned']}, DC48={dc_sig}",
+        f"1H SMC={smc['last_event']} ({smc['structure']}), DC48={dc_sig} | {v22['summary']}",
     )
 
     # 2. V23 Causal Regime, Adaptive Shield & Flash-Shock Guard (AGT-04 / AGT-08)
@@ -346,18 +477,18 @@ def synthesize_keyless_ai_brief(
     tp_pct = sl_pct * 3.0
 
     sl_px = round(mark_price * (1.0 - sl_pct if direction == "BUY" else 1.0 + sl_pct), 5) if mark_price > 0 else 0.0
-    bep_trig_px = round(mark_price * (1.0 + sl_pct * 0.35 if direction == "BUY" else 1.0 - sl_pct * 0.35), 5) if mark_price > 0 else 0.0
+    bep_trig_px = round(mark_price * (1.0 + sl_pct * 0.28 if direction == "BUY" else 1.0 - sl_pct * 0.28), 5) if mark_price > 0 else 0.0
     tp_px = round(mark_price * (1.0 + tp_pct if direction == "BUY" else 1.0 - tp_pct), 5) if mark_price > 0 else 0.0
 
     if kill_switch_active:
         verdict = "RISK_HALTED_KILL_SWITCH"
         risk_ruling = "BLOCKED: Emergency Kill-Switch is ON."
-    elif reg == "HIGH_VOLATILITY" or v23_vol_shock or oracle_info.get("status") == "ABSTAIN":
+    elif reg == "HIGH_VOLATILITY" or v23_vol_shock or bool(v22.get("manip_blocked")) or oracle_info.get("status") == "ABSTAIN":
         verdict = "RISK_GATED_VOLATILITY"
-        risk_ruling = "GATED: V23 VOL_SHOCK / OOD volatility active; standing aside."
+        risk_ruling = "GATED: V22/V23 Manipulation Spike or VOL_SHOCK active; standing aside."
     elif abs(net_score) >= 22.0 and conviction >= 60:
         verdict = f"ACTIONABLE_{'LONG' if direction == 'BUY' else 'SHORT'}"
-        risk_ruling = f"APPROVED: 1H ATR SL ${sl_px:,.4f} | V23 Early-BEP @ ${bep_trig_px:,.4f} (+0.35R) | Chandelier Runner TP ${tp_px:,.4f} (3.0R)."
+        risk_ruling = f"APPROVED: 1H ATR SL ${sl_px:,.4f} | V22 Early-BEP @ ${bep_trig_px:,.4f} (+0.28R) | Chandelier Runner TP ${tp_px:,.4f} (3.0R)."
     else:
         verdict = "WAIT_CONFLUENCE_BELOW_THRESHOLD"
         risk_ruling = f"STANDBY: Net 8-factor score ({net_score:+.1f}, idx {conviction}/100) below 60 threshold."
@@ -538,11 +669,12 @@ class AutonomousTerminalEngine:
             elif len(unbep_orders) >= 2:
                 decision_msg = f"V23 BEP-GATE HOLD: {len(unbep_orders)} positions not yet BEP-secured; awaiting +0.35R lock."
             elif ap_state.get("enabled", True) or trigger == "manual_force":
+                all_liq_syms = {"BTC", "ETH", "SOL", "HYPE", "PAXG", "BNB", "XRP", "DOGE", "SUI", "AVAX", "LINK"}
                 scan_syms = [
                     c["symbol"]
                     for c in alpha.get("candidates", [])
-                    if c["symbol"] in {"BTC", "ETH", "SOL", "HYPE", "PAXG", "BNB", "XRP"} and c["symbol"] not in unbep_syms
-                ][:3]
+                    if c["symbol"] in all_liq_syms and c["symbol"] not in unbep_syms
+                ][:4]
                 for cand_sym in scan_syms:
                     c_spec = resolve_instrument(cand_sym)
                     hl_coin = c_spec.venue_symbols.get("hyperliquid", c_spec.symbol)
