@@ -47,6 +47,29 @@ import type { DiscoveredWallet } from "./wallet_connector.ts";
   let linkWalletProvider: DiscoveredWallet | null = null;
   let linkWalletAddress = "";
 
+  const buildWalletIconHtml = (w: DiscoveredWallet): string => {
+    if (w.icon && (w.icon.startsWith("data:image/") || w.icon.startsWith("https://"))) {
+      return `<img src="${w.icon}" alt="" width="20" height="20" style="width:20px;height:20px;border-radius:4px;object-fit:contain;flex-shrink:0" />`;
+    }
+    const nm = w.name.toLowerCase();
+    const badge = nm.includes("metamask")
+      ? "🦊"
+      : nm.includes("rabby")
+        ? "🐰"
+        : nm.includes("phantom")
+          ? "👻"
+          : nm.includes("coinbase")
+            ? "🔵"
+            : nm.includes("okx")
+              ? "⚫"
+              : nm.includes("trust")
+                ? "🛡️"
+                : nm.includes("brave")
+                  ? "🦁"
+                  : "◈";
+    return `<span aria-hidden="true" style="font-size:15px;line-height:1;flex-shrink:0">${badge}</span>`;
+  };
+
   const showLinkWalletMode = (emailText: string, token: string): void => {
     activeAuthToken = token;
     if (authTabsEl) authTabsEl.hidden = true;
@@ -63,12 +86,12 @@ import type { DiscoveredWallet } from "./wallet_connector.ts";
         linkWalletList.innerHTML = wallets
           .map(
             (w) =>
-              `<button type="button" class="btn-action" data-link-uuid="${w.uuid}">${w.name}</button>`
+              `<button type="button" class="btn-action" data-link-id="${w.id}" style="display:inline-flex;align-items:center;justify-content:center;gap:8px">${buildWalletIconHtml(w)}<span>${w.name}</span></button>`
           )
           .join("");
-        linkWalletList.querySelectorAll<HTMLButtonElement>("[data-link-uuid]").forEach((btn) => {
+        linkWalletList.querySelectorAll<HTMLButtonElement>("[data-link-id]").forEach((btn) => {
           btn.addEventListener("click", () => {
-            const w = wallets.find((x) => x.uuid === btn.dataset.linkUuid);
+            const w = wallets.find((x) => x.id === btn.dataset.linkId);
             if (!w) return;
             void (async () => {
               try {

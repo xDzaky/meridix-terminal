@@ -23,9 +23,13 @@ export interface SplitSignature {
 }
 
 const _discoveredWallets = new Map<string, DiscoveredWallet>();
+const _discoveryListeners: Array<(wallets: DiscoveredWallet[]) => void> = [];
 let _discoveryInitialized = false;
 
 export function initEip6963Discovery(onUpdate?: (wallets: DiscoveredWallet[]) => void): DiscoveredWallet[] {
+  if (onUpdate && !_discoveryListeners.includes(onUpdate)) {
+    _discoveryListeners.push(onUpdate);
+  }
   if (!_discoveryInitialized && typeof window !== "undefined") {
     _discoveryInitialized = true;
     window.addEventListener("eip6963:announceProvider", (ev: Event) => {
@@ -42,8 +46,13 @@ export function initEip6963Discovery(onUpdate?: (wallets: DiscoveredWallet[]) =>
         rdns: detail.info.rdns || "",
         provider: detail.provider,
       });
-      if (onUpdate) onUpdate(getDiscoveredWallets());
+      const list = getDiscoveredWallets();
+      for (const cb of _discoveryListeners) {
+        cb(list);
+      }
     });
+    window.dispatchEvent(new Event("eip6963:requestProvider"));
+  } else if (typeof window !== "undefined") {
     window.dispatchEvent(new Event("eip6963:requestProvider"));
   }
   // Fallback to injected window.ethereum if no EIP-6963 providers announced yet
