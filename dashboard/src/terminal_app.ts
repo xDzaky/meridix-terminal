@@ -1393,8 +1393,8 @@ async function hydrateAuthProfileBadge(): Promise<void> {
     const me = (await resp.json()) as Record<string, unknown>;
     const userObj = (me.user || {}) as Record<string, unknown>;
     const walletObj = (me.wallet || {}) as Record<string, unknown>;
-    const email = String(userObj.email || "").trim();
-    const wAddr = String(walletObj.user_main_address || "").trim();
+    const email = String(me.email || userObj.email || "").trim();
+    const wAddr = String(me.wallet_address || walletObj.user_main_address || "").trim();
     const shortEmail = email.includes("@") ? `${email.split("@")[0].slice(0, 10)}@...` : "Signed In";
     const shortWallet = wAddr.startsWith("0x") ? `${wAddr.slice(0, 6)}..${wAddr.slice(-4)}` : "No Wallet";
     btn.textContent = `${shortEmail} • ${shortWallet}`;
