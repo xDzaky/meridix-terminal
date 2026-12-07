@@ -31,11 +31,22 @@ test("index.html connects every form input/select to an explicit label and inclu
   }
 });
 
-test("production build artifacts exist and contain no hardcoded hex colors in main.css", () => {
+test("production build artifacts exist and contain no hardcoded hex colors in main.css or terminal.css", () => {
   const mainCss = readFileSync(join(root, "src/styles/main.css"), "utf-8");
+  const termCss = readFileSync(join(root, "src/styles/terminal.css"), "utf-8");
   assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(mainCss), false);
+  assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(termCss), false);
+
+  const termHtml = readFileSync(join(root, "src/terminal.html"), "utf-8");
+  assert.match(termHtml, /role="tablist"/);
+  assert.match(termHtml, /aria-live="polite"/);
+  assert.match(termHtml, /MERIDIX/);
+
   if (existsSync(join(root, "dist/index.html"))) {
     const builtJs = readFileSync(join(root, "dist/assets/app.js"), "utf-8");
     assert.match(builtJs, /renderCandlestickChart/);
+    const builtTermJs = readFileSync(join(root, "dist/assets/terminal.js"), "utf-8");
+    assert.match(builtTermJs, /initTerminal/);
+    assert.match(builtTermJs, /renderOracleModule/);
   }
 });

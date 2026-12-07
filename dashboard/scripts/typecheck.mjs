@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const files = ["src/types.ts", "src/chart.ts", "src/app.ts"];
+const files = ["src/types.ts", "src/chart.ts", "src/app.ts", "src/terminal_views.ts", "src/terminal_app.ts"];
 
 for (const rel of files) {
   const full = join(root, rel);
@@ -16,6 +16,7 @@ for (const rel of files) {
   const stripped = stripTypeScriptTypes(src, { mode: "strip" });
   // Validate ESM syntax compilation via vm.SourceTextModule / Script check
   const scriptFriendly = stripped
+    .replace(/^import \{[\s\S]*?\} from [^;]+;$/gm, "")
     .replace(/^import .*$/gm, "")
     .replace(/^export /gm, "");
   new vm.Script(scriptFriendly, { filename: rel });

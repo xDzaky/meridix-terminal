@@ -4,9 +4,9 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-const tsFiles = ["src/types.ts", "src/chart.ts", "src/app.ts"];
-const cssFiles = ["src/styles/main.css"];
-const htmlFile = join(root, "src/index.html");
+const tsFiles = ["src/types.ts", "src/chart.ts", "src/app.ts", "src/terminal_views.ts", "src/terminal_app.ts"];
+const cssFiles = ["src/styles/main.css", "src/styles/terminal.css"];
+const htmlFiles = ["src/index.html", "src/terminal.html"];
 
 const errors = [];
 
@@ -36,9 +36,11 @@ for (const rel of cssFiles) {
   }
 }
 
-const html = readFileSync(htmlFile, "utf-8");
-if (/lorem ipsum/i.test(html)) {
-  errors.push("src/index.html: placeholder lorem ipsum prohibited");
+for (const rel of htmlFiles) {
+  const html = readFileSync(join(root, rel), "utf-8");
+  if (/lorem ipsum/i.test(html)) {
+    errors.push(`${rel}: placeholder lorem ipsum prohibited`);
+  }
 }
 
 if (errors.length > 0) {

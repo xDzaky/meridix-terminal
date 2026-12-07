@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MERIDIX // Institutional Crypto &amp; Macro Intelligence Terminal</title>
+    <meta
+      name="description"
+      content="MERIDIX institutional multi-crypto and gold order-flow, derivatives, options, on-chain, quantitative research, and autonomous paper-trading terminal."
+    />
+    <link rel="stylesheet" href="/assets/terminal.css" />
+  </head>
+  <body class="term-body">
+    <!-- REAL SYSTEM INITIALIZATION BOOT CONSOLE -->
+    <div id="boot-console-overlay" class="boot-overlay" role="dialog" aria-modal="true" aria-labelledby="boot-title">
+      <div class="boot-card">
+        <div class="boot-header">
+          <div>
+            <div class="boot-kicker">PROPRIETARY QUANTITATIVE INFRASTRUCTURE</div>
+            <h1 id="boot-title" class="boot-title">MERIDIX TERMINAL // INITIALIZING</h1>
+          </div>
+          <span id="boot-overall-badge" class="term-badge badge-warn">CHECKING</span>
+        </div>
+        <ul id="boot-checks-list" class="boot-checks-list" aria-live="polite"></ul>
+        <div class="boot-footer">
+          <span id="boot-asof" class="term-muted">Verifying live market adapters, PIT archive, 9-agent network &amp; risk firewall...</span>
+          <button type="button" id="boot-enter-btn" class="term-btn term-btn-primary">ENTER TERMINAL [PAPER MODE]</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- COMMAND PALETTE MODAL (⌘K / /) -->
+    <div id="cmd-palette-modal" class="cmd-backdrop" role="dialog" aria-modal="true" aria-labelledby="cmd-title" hidden>
+      <div class="cmd-card">
+        <div class="cmd-header">
+          <label for="cmd-search-input" id="cmd-title" class="term-sr-only">Terminal Command Search</label>
+          <span class="cmd-prefix">MERIDIX&gt;</span>
+          <input
+            type="search"
+            id="cmd-search-input"
+            class="cmd-input"
+            placeholder="Type module code (MKT, CHART, LIQ, FLOW, DERIV, OPT, MEM, ORACLE, ALPHA, AGENT, RISK) or symbol (BTC, ETH, SOL, HYPE, PAXG)..."
+            autocomplete="off"
+          />
+          <button type="button" id="cmd-close-btn" class="term-btn" aria-label="Close command palette">ESC</button>
+        </div>
+        <ul id="cmd-results-list" class="cmd-results"></ul>
+      </div>
+    </div>
+
+    <!-- TOP BLOOMBERG-STYLE WORLD CLOCK STRIP -->
+    <header class="term-top-shell">
+      <div class="world-clock-bar" aria-label="Global Financial Center Clocks">
+        <div class="brand-cluster">
+          <a href="/" class="brand-mark" title="MERIDIX Home">MERIDIX</a>
+          <span class="brand-sub">TERMINAL v2.3</span>
+        </div>
+        <div class="clock-strip" id="world-clock-strip">
+          <div class="clock-cell"><span class="clock-city">NEW YORK</span><span class="clock-time" data-tz="America/New_York">--:--:--</span></div>
+          <div class="clock-cell"><span class="clock-city">LONDON</span><span class="clock-time" data-tz="Europe/London">--:--:--</span></div>
+          <div class="clock-cell"><span class="clock-city">FRANKFURT</span><span class="clock-time" data-tz="Europe/Berlin">--:--:--</span></div>
+          <div class="clock-cell"><span class="clock-city">SINGAPORE</span><span class="clock-time" data-tz="Asia/Singapore">--:--:--</span></div>
+          <div class="clock-cell"><span class="clock-city">TOKYO</span><span class="clock-time" data-tz="Asia/Tokyo">--:--:--</span></div>
+          <div class="clock-cell clock-utc"><span class="clock-city">UTC</span><span class="clock-time" data-tz="UTC">--:--:--</span></div>
+        </div>
+        <div class="top-actions">
+          <button type="button" id="open-cmd-btn" class="term-btn" title="Open Command Palette (Ctrl+K or /)">⌘K COMMAND</button>
+          <button type="button" id="toggle-left-btn" class="term-btn" title="Toggle Left Watchlist">[Watchlist]</button>
+          <button type="button" id="toggle-right-btn" class="term-btn" title="Toggle Right Radar">[Radar]</button>
+          <button type="button" id="toggle-bottom-btn" class="term-btn" title="Toggle Bottom Blotter">[Blotter]</button>
+          <a href="/onboarding" class="term-btn">Wallet / Auth</a>
+        </div>
+      </div>
+
+      <!-- GLOBAL MARKET TELEMETRY BAR -->
+      <div class="global-market-bar" id="global-market-bar" aria-live="polite">
+        <div class="gm-tickers" id="gm-major-tickers"></div>
+        <div class="gm-metrics">
+          <span>MCAP <strong id="gm-mcap">—</strong></span>
+          <span>BTC.D <strong id="gm-btcd">—</strong></span>
+          <span>24H VOL <strong id="gm-vol">—</strong></span>
+          <span>OPEN INT <strong id="gm-oi">—</strong></span>
+          <span>FUND(8H) <strong id="gm-fund">—</strong></span>
+          <span>F&amp;G <strong id="gm-fng">—</strong></span>
+          <span>FEED <strong id="gm-feed" class="term-badge">—</strong></span>
+          <button type="button" id="gm-autopilot-btn" class="term-btn is-on" title="Toggle 24/7 Keyless Autonomous Paper Auto-Pilot">AUTO-PILOT: ON</button>
+          <button type="button" id="gm-killswitch-btn" class="term-btn term-btn-danger" title="Toggle Emergency Kill-Switch">KILL-SWITCH: OFF</button>
+        </div>
+      </div>
+
+      <!-- MODULE NAVIGATION TAB BAR -->
+      <nav class="module-nav-bar" role="tablist" aria-label="Terminal Intelligence Modules">
+        <button type="button" role="tab" class="mod-tab is-active" data-mod="CHART" aria-selected="true">CHART</button>
+        <button type="button" role="tab" class="mod-tab" data-mod="MKT" aria-selected="false">MKT</button>
+        <button type="button" role="tab" class="mod-tab" data-mod="LIQ" aria-selected="false">LIQ · BOOKMAP</button>
+        <button type="button" role="tab" class="mod-tab" data-mod="FLOW" aria-selected="false">FLOW · FOOTPRINT</button>
+        <button type="button" role="tab" class="mod-tab" data-mod="DERIV" aria-selected="false">DERIV</button>
+        <button type="button" role="tab" class="mod-tab" data-mod="OPT" aria-selected="false">OPT · VOL</button>
+        <button type="button" role="tab" class="mod-tab" data-mod="XVEN" aria-selected="false">XVEN</button>
+        <button type="button" role="tab" class="mod-tab" data-mod="CAP" aria-selected="false">CAP · FLOWS</button>
+        <button type="button" role="tab" class="mod-tab" data-mod="WHALE" aria-selected="false">WHALE</button>
+        <button type="button" role="tab" class="mod-tab" data-mod="RADAR" aria-selected="false">RADAR</button>
+        <button type="button" role="tab" class="mod-tab" data-mod="MEM" aria-selected="false">MEM · PIT</button>
+        <button type="button" role="tab" class="mod-tab" data-mod="REGIME" aria-selected="false">REGIME</button>
+        <button type="button" role="tab" class="mod-tab" data-mod="FUND" aria-selected="false">FUND · CAL</button>
+        <button type="button" role="tab" class="mod-tab" data-mod="LAB" aria-selected="false">LAB</button>
+        <button type="button" role="tab" class="mod-tab" data-mod="ORACLE" aria-selected="false">ORACLE</button>
+        <button type="button" role="tab" class="mod-tab" data-mod="ALPHA" aria-selected="false">ALPHA</button>
+        <button type="button" role="tab" class="mod-tab" data-mod="AGENT" aria-selected="false">9-AGENTS</button>
+        <button type="button" role="tab" class="mod-tab" data-mod="RISK" aria-selected="false">EXEC · RISK</button>
+      </nav>
+    </header>
+
+    <!-- MAIN 4-ZONE INSTITUTIONAL WORKSPACE -->
+    <div id="term-workspace" class="term-workspace">
+      <!-- LEFT WATCHLIST & SCANNER -->
+      <aside id="pane-left" class="term-pane pane-left" aria-label="Market Watchlist">
+        <div class="pane-hdr">
+          <span class="pane-title">WATCHLIST // PERP &amp; RWA</span>
+          <label for="wl-filter-input" class="term-sr-only">Filter watchlist</label>
+          <input type="search" id="wl-filter-input" class="term-input term-input-xs" placeholder="Filter..." />
+        </div>
+        <div class="wl-table-wrap">
+          <table class="term-table wl-table">
+            <thead>
+              <tr>
+                <th data-wl-sort="symbol">SYM</th>
+                <th data-wl-sort="price" class="num">LAST</th>
+                <th data-wl-sort="change" class="num">24H%</th>
+                <th data-wl-sort="vol" class="num">VOL</th>
+              </tr>
+            </thead>
+            <tbody id="watchlist-tbody"></tbody>
+          </table>
+        </div>
+      </aside>
+
+      <!-- CENTER PRIMARY STAGE -->
+      <main id="pane-center" class="term-pane pane-center">
+        <!-- Context & Chart Control Header -->
+        <div class="context-bar">
+          <div class="ctx-left">
+            <strong id="ctx-symbol" class="ctx-sym">BTC</strong>
+            <span id="ctx-inst-meta" class="term-muted">CRYPTO:BTC-PERP • Hyperliquid Perp • USDC</span>
+            <span id="ctx-price" class="ctx-px">—</span>
+            <span id="ctx-chg" class="term-badge">—</span>
+          </div>
+          <div class="ctx-controls">
+            <label for="ctx-tf-select" class="term-sr-only">Timeframe</label>
+            <select id="ctx-tf-select" class="term-select" title="Timeframe (Sub-minute aggregated from real trades)">
+              <option value="5s">5s (Trades)</option>
+              <option value="15s">15s (Trades)</option>
+              <option value="30s">30s (Trades)</option>
+              <option value="1m">1m</option>
+              <option value="5m">5m</option>
+              <option value="15m">15m</option>
+              <option value="30m">30m</option>
+              <option value="1H" selected>1H</option>
+              <option value="4H">4H</option>
+              <option value="1D">1D</option>
+              <option value="1W">1W</option>
+            </select>
+            <label for="ctx-chart-type" class="term-sr-only">Chart Type</label>
+            <select id="ctx-chart-type" class="term-select" title="Chart Type">
+              <option value="candle" selected>Candles</option>
+              <option value="heikin">Heikin-Ashi</option>
+              <option value="ohlc">OHLC Bars</option>
+              <option value="line">Line</option>
+              <option value="area">Area</option>
+            </select>
+            <label for="ctx-scale-select" class="term-sr-only">Price Scale Mode</label>
+            <select id="ctx-scale-select" class="term-select" title="Price Scale">
+              <option value="linear" selected>Linear</option>
+              <option value="log">Log</option>
+            </select>
+            <label for="ctx-draw-tool" class="term-sr-only">Drawing Tool</label>
+            <select id="ctx-draw-tool" class="term-select" title="Drawing &amp; Gann/Fib Tools (Saved per Symbol/TF)">
+              <option value="cursor" selected>Cursor</option>
+              <option value="hline">H-Line</option>
+              <option value="trendline">Trendline</option>
+              <option value="channel">Channel</option>
+              <option value="fib">Fib Retrace</option>
+              <option value="gann">Gann Fan (1/8..1/1)</option>
+              <option value="box">S/R Zone Box</option>
+              <option value="rr">R:R Long/Short</option>
+            </select>
+            <button type="button" id="ctx-undo-draw-btn" class="term-btn" title="Undo last drawing">Undo</button>
+            <button type="button" id="ctx-clear-draw-btn" class="term-btn" title="Clear drawings">Clear</button>
+            <button type="button" id="ctx-smc-btn" class="term-btn is-on" title="Toggle Causal SMC/ICT Auto-Draw">SMC: ON</button>
+            <button type="button" id="ctx-fullscreen-btn" class="term-btn" title="Fullscreen Stage (F)">⛶ Full</button>
+          </div>
+        </div>
+
+        <!-- VIEW 1: CHART WORKSPACE (Main Chart + RSI/MACD/CVD Sub-pane) -->
+        <section id="mod-view-CHART" class="mod-stage">
+          <div id="chart-fullscreen-box" class="chart-split-wrap">
+            <div class="ohlc-legend" id="ohlc-hover-legend">O — H — L — C — V —</div>
+            <div id="lwc-main-container" class="lwc-main-box"></div>
+            <div class="subpane-header">
+              <span>OSCILLATOR SUB-PANE // RSI(14) &amp; MACD(12,26,9) HISTOGRAM</span>
+              <span id="subpane-readout" class="term-muted">RSI: — | MACD: —</span>
+            </div>
+            <canvas id="oscillator-canvas" class="oscillator-canvas"></canvas>
+          </div>
+        </section>
+
+        <!-- VIEW 2..18: DYNAMIC INSTITUTIONAL MODULE RENDER STAGE -->
+        <section id="mod-view-DYNAMIC" class="mod-stage mod-dynamic-stage" hidden>
+          <div id="dynamic-module-header" class="dyn-hdr"></div>
+          <div id="dynamic-module-body" class="dyn-body"></div>
+        </section>
+      </main>
+
+      <!-- RIGHT LIVE INTELLIGENCE STREAM -->
+      <aside id="pane-right" class="term-pane pane-right" aria-label="Live Market Intelligence Stream">
+        <div class="pane-hdr">
+          <span class="pane-title">INTELLIGENCE STREAM</span>
+          <span id="stream-badge" class="term-badge badge-buy">KEYLESS AI • LIVE</span>
+        </div>
+        <div class="stream-section" style="flex:0 0 auto">
+          <div class="stream-subhdr" style="display:flex;justify-content:space-between;align-items:center">
+            <span>KEYLESS QUANT-AI BRIEF (0 API KEYS)</span>
+            <button type="button" id="run-auto-cycle-btn" class="term-btn" style="min-height:18px;padding:1px 6px;font-size:9px">Run Auto</button>
+          </div>
+          <div id="right-ai-brief" style="padding:6px 8px;font-family:var(--font-mono);font-size:10.5px"></div>
+        </div>
+        <div class="stream-section">
+          <div class="stream-subhdr">ALPHA RANKED QUEUE (INDEX 0–100)</div>
+          <ul id="right-alpha-list" class="compact-feed-list"></ul>
+        </div>
+        <div class="stream-section">
+          <div class="stream-subhdr">SANITARY NEWS &amp; CATALYSTS (RADAR)</div>
+          <ul id="right-radar-list" class="compact-feed-list"></ul>
+        </div>
+      </aside>
+    </div>
+
+    <!-- BOTTOM OPERATIONS & EXECUTION BLOTTER -->
+    <footer id="pane-bottom" class="term-pane pane-bottom" aria-label="Trading Operations and Agent Blotter">
+      <div class="blotter-tabs">
+        <button type="button" class="blot-tab is-active" data-blot="positions">OPEN PAPER POSITIONS &amp; ORDERS</button>
+        <button type="button" class="blot-tab" data-blot="ticket">QUICK PAPER ORDER TICKET (PRE-TRADE RISK GATE)</button>
+        <button type="button" class="blot-tab" data-blot="agents">9-AGENT LIVE TELEMETRY</button>
+        <button type="button" class="blot-tab" data-blot="memory">INSTITUTIONAL EVENT MEMORY</button>
+        <span id="blotter-summary-pill" class="blotter-right-meta">PAPER EQUITY: $10,000.00 • EXPOSURE: $0.00</span>
+      </div>
+      <div id="blotter-content" class="blotter-body"></div>
+    </footer>
+
+    <script src="/assets/lightweight-charts.js"></script>
+    <script type="module" src="/assets/terminal.js"></script>
+  </body>
+</html>

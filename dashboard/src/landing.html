@@ -1,1305 +1,563 @@
 <!DOCTYPE html>
-<html lang="en" class="scroll-smooth">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Meridix — Autonomous Non-Custodial Trading Engine for BTC &amp; Gold</title>
+  <title>MERIDIX // Institutional Crypto &amp; Macro Intelligence Terminal</title>
+  <meta name="description" content="MERIDIX Institutional Terminal v2.3 — 15 live market intelligence modules, 9 specialized agents, 8-factor keyless autonomous OpenTrade, and 3-tier non-custodial Hyperliquid execution." />
   <link rel="icon" type="image/avif" href="/assets/logo.avif" />
-  <link rel="stylesheet" href="/landing.css" />
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/assets/terminal.css" />
   <style>
-    body {
-      background-color: #050507;
-      color: #F3F4F6;
-      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    html, body.lp-body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: var(--bg-canvas);
+      color: var(--ink-primary);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.55;
       overflow-x: hidden;
+      overflow-y: auto;
     }
-    .tabular-nums { font-variant-numeric: tabular-nums; }
-    .neon-grid-bg {
-      background-image:
-        linear-gradient(to right, rgba(255,255,255,0.03) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(255,255,255,0.03) 1px, transparent 1px);
-      background-size: 48px 48px;
+    .lp-wrap {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 0 20px;
     }
-    .neon-tag {
-      background: rgba(0, 229, 153, 0.14);
-      color: #00E599;
-      border-left: 2px solid #00E599;
+    .lp-topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--bg-canvas);
+      border-bottom: 1px solid var(--border-subtle);
     }
-    .mint-highlight {
-      background: #A3F7D6;
-      color: #050507;
-      padding: 0 6px;
-      border-radius: 3px;
-      box-decoration-break: clone;
-      -webkit-box-decoration-break: clone;
+    .lp-ticker-strip {
+      border-bottom: 1px solid var(--border-subtle);
+      background: var(--bg-panel);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 6px 0;
     }
-    .section-num {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 3.25rem;
-      line-height: 1;
-      font-weight: 500;
-      color: rgba(255, 255, 255, 0.14);
-      letter-spacing: -0.04em;
+    .lp-ticker-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
     }
-    .glow-mint {
-      box-shadow: 0 0 40px -10px rgba(0, 229, 153, 0.35);
+    .lp-nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 12px 0;
+      flex-wrap: wrap;
     }
-    .arch-node.active {
-      border-color: #00B87A;
-      background-color: #E2F8EF;
-      box-shadow: 0 8px 24px -8px rgba(0, 184, 122, 0.25);
+    .lp-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--ink-primary);
+      font-family: var(--font-mono);
+      font-weight: 700;
+      letter-spacing: 0.06em;
     }
-
-    /* Crisp architectural light sections (no blurry fog edges) */
-    .soft-light-section {
-      position: relative;
-      background: linear-gradient(180deg, #F4F7F6 0%, #EEF3F1 100%);
-      border: 1px solid rgba(0, 229, 153, 0.22);
-      box-shadow: 0 24px 80px -24px rgba(0, 229, 153, 0.14);
-      transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1),
-                  box-shadow 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+    .lp-brand-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--signal-buy);
     }
-    .soft-light-section.in-view {
-      transform: translateY(0);
+    .lp-nav-links {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      flex-wrap: wrap;
     }
-    .soft-mint-section {
-      position: relative;
-      background: linear-gradient(180deg, #EDF6F2 0%, #E5F1EC 100%);
-      border: 1px solid rgba(0, 229, 153, 0.25);
-      box-shadow: 0 24px 80px -24px rgba(0, 229, 153, 0.16);
-      transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1),
-                  box-shadow 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+    .lp-nav-links a {
+      color: var(--ink-secondary);
+      text-decoration: none;
+      font-size: 12px;
+      font-family: var(--font-mono);
     }
-    .soft-mint-section.in-view {
-      transform: translateY(0);
+    .lp-nav-links a:hover {
+      color: var(--ink-primary);
     }
-    .light-ambient-glow {
-      background: radial-gradient(circle at 82% 18%, rgba(0, 229, 153, 0.14), transparent 48%),
-                  radial-gradient(circle at 12% 85%, rgba(16, 185, 129, 0.09), transparent 45%);
-      animation: subtleDrift 12s ease-in-out infinite alternate;
+    .lp-cta-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
     }
-    @keyframes subtleDrift {
-      0% { opacity: 0.65; transform: scale(1); }
-      100% { opacity: 1; transform: scale(1.04); }
+    .lp-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 9px 16px;
+      border-radius: 4px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-panel);
+      color: var(--ink-primary);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .lp-btn:hover {
+      border-color: var(--signal-buy);
+    }
+    .lp-btn-primary {
+      background: var(--signal-buy-bg);
+      color: var(--signal-buy);
+      border-color: var(--signal-buy);
+    }
+    .lp-hero {
+      padding: 46px 0 36px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .lp-hero-grid {
+      display: grid;
+      grid-template-columns: 1.25fr 1fr;
+      gap: 24px;
+      align-items: stretch;
+    }
+    .lp-eyebrow {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: var(--signal-buy);
+      margin-bottom: 10px;
+    }
+    .lp-h1 {
+      margin: 0 0 14px;
+      font-size: clamp(28px, 4vw, 44px);
+      line-height: 1.12;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--ink-primary);
+    }
+    .lp-lead {
+      margin: 0 0 22px;
+      color: var(--ink-secondary);
+      font-size: 15px;
+      max-width: 60ch;
+    }
+    .lp-card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: 6px;
+      padding: 18px;
+    }
+    .lp-card-title {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ink-secondary);
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .lp-kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .lp-kpi-box {
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-subtle);
+      border-radius: 4px;
+      padding: 12px;
+    }
+    .lp-kpi-label {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--ink-muted);
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+    .lp-kpi-val {
+      font-family: var(--font-mono);
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--ink-primary);
+      font-variant-numeric: tabular-nums;
+    }
+    .lp-section {
+      padding: 40px 0;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .lp-sec-head {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 20px;
+    }
+    .lp-sec-title {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .lp-sec-sub {
+      margin: 4px 0 0;
+      color: var(--ink-secondary);
+      font-size: 13px;
+    }
+    .lp-grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+    }
+    .lp-grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .lp-scanner-row {
+      display: grid;
+      grid-template-columns: 74px 1fr 92px;
+      gap: 12px;
+      align-items: center;
+      padding: 12px 0;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .lp-scanner-row:last-child {
+      border-bottom: 0;
+    }
+    .lp-bar-track {
+      height: 6px;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-subtle);
+      border-radius: 2px;
+      overflow: hidden;
+      margin-top: 6px;
+    }
+    .lp-bar-fill {
+      height: 100%;
+      background: var(--signal-buy);
+    }
+    .lp-bar-fill.is-bear {
+      background: var(--signal-sell);
+    }
+    .lp-step {
+      display: grid;
+      grid-template-columns: 44px 1fr;
+      gap: 14px;
+      align-items: center;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: 4px;
+      padding: 12px 14px;
+      margin-bottom: 10px;
+    }
+    .lp-step-num {
+      font-family: var(--font-mono);
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--signal-buy);
+    }
+    .lp-mod-card {
+      display: block;
+      text-decoration: none;
+      color: inherit;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: 4px;
+      padding: 14px;
+    }
+    .lp-mod-card:hover {
+      border-color: var(--signal-buy);
+      background: var(--bg-elevated);
+    }
+    .lp-mod-code {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--accent-gold);
+      margin-bottom: 4px;
+    }
+    .lp-footer {
+      padding: 28px 0 42px;
+      color: var(--ink-muted);
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+    @media (max-width: 960px) {
+      .lp-hero-grid, .lp-grid-2, .lp-grid-3 {
+        grid-template-columns: 1fr;
+      }
     }
   </style>
 </head>
-<body class="antialiased selection:bg-mint selection:text-obsidian">
-
-  <!-- STICKY NAVBAR -->
-  <header class="sticky top-0 z-50 border-b border-white/10 bg-obsidian/85 backdrop-blur-md">
-    <div class="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-6 lg:px-8">
-      <a href="/" class="flex items-center gap-2.5 group">
-        <img src="/assets/logo.avif" alt="MERIDIX Logo" width="32" height="32" decoding="async" class="h-8 w-8 rounded-lg object-cover border border-mint/30 shadow-sm transition group-hover:scale-105" />
-        <span class="text-base font-bold tracking-wider text-white">MERIDIX</span>
-      </a>
-
-      <nav class="hidden md:flex items-center gap-7 text-sm font-medium text-zinc-400">
-        <a href="#engine" class="transition hover:text-white">Platform</a>
-        <a href="#execution" class="transition hover:text-white">Execution</a>
-        <a href="#scale" class="transition hover:text-white">Global Scale</a>
-        <a href="#architecture" class="transition hover:text-white">Security</a>
-        <a href="#performance" class="transition hover:text-white">Audit</a>
-        <a href="#pricing" class="transition hover:text-white">Pricing</a>
-      </nav>
-
-      <div class="hidden md:flex items-center gap-3">
-        <a href="/onboarding?mode=paper" class="rounded-full px-4 py-1.5 text-sm font-medium text-zinc-300 transition hover:text-white">
-          Paper Demo
-        </a>
-        <a href="/onboarding" class="rounded-full bg-mint px-4 py-1.5 text-sm font-semibold text-obsidian transition hover:bg-[#33EEAE] glow-mint">
-          Launch App
-        </a>
+<body class="lp-body">
+  <header class="lp-topbar">
+    <div class="lp-ticker-strip">
+      <div class="lp-wrap lp-ticker-inner">
+        <div id="lp-live-tape">Loading live multi-venue market tape (Hyperliquid · ByKaranteli · CoinGecko · CoinMarketCap)...</div>
+        <div id="lp-live-status" class="pos-txt">24/7 KEYLESS AUTO-PILOT: SYNCING...</div>
       </div>
-
-      <button id="mobileMenuBtn" type="button" aria-label="Toggle Menu" class="md:hidden rounded-lg border border-white/10 p-2 text-zinc-300 hover:text-white">
-        <i data-lucide="menu" class="h-5 w-5"></i>
-      </button>
     </div>
-
-    <!-- Mobile Nav Drawer -->
-    <div id="mobileMenu" class="hidden border-t border-white/10 bg-obsidian px-4 py-4 md:hidden">
-      <div class="flex flex-col gap-3 text-sm font-medium text-zinc-300">
-        <a href="#engine" class="mobile-nav-link py-1 hover:text-mint">Platform</a>
-        <a href="#execution" class="mobile-nav-link py-1 hover:text-mint">Execution</a>
-        <a href="#scale" class="mobile-nav-link py-1 hover:text-mint">Global Scale</a>
-        <a href="#architecture" class="mobile-nav-link py-1 hover:text-mint">Security</a>
-        <a href="#performance" class="mobile-nav-link py-1 hover:text-mint">Audit</a>
-        <a href="#pricing" class="mobile-nav-link py-1 hover:text-mint">Pricing</a>
-        <div class="mt-2 flex gap-2 pt-2 border-t border-white/10">
-          <a href="/onboarding?mode=paper" class="flex-1 rounded-full border border-white/15 py-2 text-center text-white">Paper Demo</a>
-          <a href="/onboarding" class="flex-1 rounded-full bg-mint py-2 text-center font-semibold text-obsidian">Launch App</a>
-        </div>
+    <div class="lp-wrap lp-nav">
+      <a href="/" class="lp-brand">
+        <span class="lp-brand-dot" aria-hidden="true"></span>
+        <span>MERIDIX</span>
+        <span class="term-badge">TERMINAL v2.3</span>
+      </a>
+      <nav class="lp-nav-links" aria-label="Primary">
+        <a href="#scanner">Opportunity Scanner</a>
+        <a href="#pipeline">8-Factor Engine</a>
+        <a href="#modules">15 Modules</a>
+        <a href="#safety">3-Tier Execution</a>
+      </nav>
+      <div class="lp-cta-row">
+        <a href="/onboarding" class="lp-btn">Connect Wallet</a>
+        <a href="/app" class="lp-btn lp-btn-primary">Launch Live Terminal &rarr;</a>
       </div>
     </div>
   </header>
 
-  <!-- HERO SECTION -->
-  <section id="top" class="relative flex min-h-[calc(100dvh-61px)] items-center overflow-hidden bg-obsidian py-14 sm:py-20">
-    <div class="pointer-events-none absolute inset-0 z-0">
-      <img
-        src="/assets/hero-bg.jpg"
-        alt="Meridix luminous quantitative spectrum background"
-        class="h-full w-full object-cover object-top opacity-70"
-      />
-      <div class="absolute inset-0 bg-gradient-to-b from-obsidian/30 via-obsidian/65 to-obsidian"></div>
-      <div class="absolute inset-0 bg-gradient-to-r from-obsidian/90 via-obsidian/40 to-transparent"></div>
-    </div>
-
-    <div class="relative z-10 mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
-      <div class="max-w-3xl">
-        <h1 class="text-4xl font-bold tracking-tight text-white sm:text-6xl sm:leading-[1.06]">
-          The autonomous engine for BTC &amp; Gold, built on Hyperliquid.
-        </h1>
-
-        <p class="mt-6 max-w-2xl text-base leading-relaxed text-zinc-300 sm:text-lg">
-          Connect your own wallet. Never deposit funds to a third party. Meridix pairs proprietary quantitative intelligence with disciplined 24/7 execution, automated risk controls, and isolated margin protection.
-        </p>
-
-        <div class="mt-8 flex flex-wrap items-center gap-3.5">
-          <a href="/onboarding?plan=pro" class="rounded-full bg-white px-6 py-3 text-sm font-semibold text-obsidian transition hover:bg-zinc-200">
-            Connect Wallet
-          </a>
-          <a href="/onboarding?mode=paper" class="rounded-full border border-white/20 bg-white/5 px-6 py-3 text-sm font-semibold text-white backdrop-blur transition hover:border-mint/60 hover:bg-mint/10">
-            Try Free Paper Mode
-          </a>
-          <span class="font-mono text-xs text-zinc-400">0% custody &middot; 0.05% on-chain builder fee</span>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- SECTION 01: PROPRIETARY PLATFORM CAPABILITIES BENTO (ZERO STRATEGY LEAK) -->
-  <section id="engine" class="border-t border-white/10 bg-obsidian py-20 sm:py-28">
-    <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-      <div class="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start">
-        <div class="lg:col-span-3">
-          <span class="section-num">01</span>
-          <p class="mt-3 font-mono text-xs uppercase tracking-widest text-mint">Proprietary Core</p>
-        </div>
-        <div class="lg:col-span-9">
-          <h2 class="text-2xl font-semibold tracking-tight text-white sm:text-4xl sm:leading-tight">
-            Institutional-grade automation.
-            <span class="text-zinc-400">A proprietary quantitative engine built to adapt across shifting volatility regimes while protecting capital first.</span>
-          </h2>
-        </div>
-      </div>
-
-      <!-- Supabase-Inspired Asymmetric Dark Technical Bento Grid -->
-      <div class="mt-14 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-12">
-        <!-- Row 1, Card 1 (Wide 6-col): Autonomous Quant Engine -->
-        <div class="group relative overflow-hidden rounded-2xl border border-white/10 bg-[#0B0C0F] p-6 transition hover:border-mint/45 lg:col-span-6">
-          <div class="grid h-full grid-cols-1 gap-6 sm:grid-cols-12">
-            <div class="flex flex-col justify-between sm:col-span-7">
-              <div>
-                <div class="flex items-center gap-2 text-sm font-semibold text-white">
-                  <i data-lucide="cpu" class="h-4 w-4 text-mint"></i>
-                  <span>Autonomous Quant Engine</span>
-                </div>
-                <p class="mt-2.5 text-sm leading-relaxed text-zinc-400">
-                  Every signal passes a <strong class="font-medium text-zinc-200">multi-regime confluence filter</strong> before committing isolated margin on BTC &amp; Gold.
-                </p>
-              </div>
-              <ul class="mt-6 space-y-2 text-xs text-zinc-300">
-                <li class="flex items-center gap-2"><span class="text-mint">&#10003;</span> 100% non-custodial execution</li>
-                <li class="flex items-center gap-2"><span class="text-mint">&#10003;</span> Built-in Macro Blackout &amp; Funding Guard</li>
-                <li class="flex items-center gap-2"><span class="text-mint">&#10003;</span> Exchange-side Hard SL + Auto-BEP</li>
-              </ul>
-            </div>
-            <div class="relative flex items-center justify-center rounded-xl border border-white/5 bg-obsidian/80 p-4 sm:col-span-5">
-              <svg viewBox="0 0 180 160" class="h-36 w-full text-zinc-700 transition group-hover:text-mint/70" fill="none" aria-hidden="true">
-                <rect x="14" y="14" width="152" height="132" rx="10" stroke="currentColor" stroke-opacity="0.35" stroke-dasharray="3 3" />
-                <path d="M26 116 L54 92 L78 102 L108 58 L134 68 L156 36" stroke="#00E599" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
-                <circle cx="108" cy="58" r="4" fill="#00E599" />
-                <circle cx="156" cy="36" r="4.5" fill="#00E599" />
-                <rect x="26" y="28" width="64" height="18" rx="4" fill="#111318" stroke="currentColor" stroke-opacity="0.4" />
-                <text x="34" y="40" fill="#A3F7D6" font-family="monospace" font-size="8">REGIME: TREND</text>
-                <rect x="96" y="114" width="58" height="18" rx="4" fill="#111318" stroke="#00E599" stroke-opacity="0.45" />
-                <text x="103" y="126" fill="#00E599" font-family="monospace" font-size="8">PF 1.79+</text>
-              </svg>
-            </div>
-          </div>
-        </div>
-
-        <!-- Row 1, Card 2 (3-col): Non-Custodial Auth & HKDF Vault -->
-        <div class="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-white/10 bg-[#0B0C0F] p-6 transition hover:border-mint/45 lg:col-span-3">
-          <div>
-            <div class="flex items-center gap-2 text-sm font-semibold text-white">
-              <i data-lucide="shield-check" class="h-4 w-4 text-mint"></i>
-              <span>Auth &amp; Key Vault</span>
-            </div>
-            <p class="mt-2.5 text-xs leading-relaxed text-zinc-400">
-              <strong class="font-medium text-zinc-200">Per-user HKDF AES-256-GCM</strong> trade-only agent keys with Supabase JWT &amp; Row-Level Security.
-            </p>
-          </div>
-          <div class="mt-6 space-y-2 font-mono text-[10px] text-zinc-400">
-            <div class="flex items-center justify-between rounded-lg border border-white/5 bg-obsidian px-2.5 py-2">
-              <span class="truncate text-zinc-300">trader@meridix.io</span>
-              <span class="rounded bg-mint/10 px-1.5 py-0.5 text-mint">JWT</span>
-            </div>
-            <div class="flex items-center justify-between rounded-lg border border-white/5 bg-obsidian px-2.5 py-2">
-              <span class="truncate text-zinc-500">v2:hkdf_8f9a...e31c</span>
-              <span class="text-zinc-400">TRADE-ONLY</span>
-            </div>
-            <div class="flex items-center justify-between rounded-lg border border-white/5 bg-obsidian px-2.5 py-2">
-              <span class="truncate text-zinc-500">Withdrawals</span>
-              <span class="text-coral">BLOCKED</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Row 1, Card 3 (3-col): Edge Fan-Out Execution -->
-        <div class="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-white/10 bg-[#0B0C0F] p-6 transition hover:border-mint/45 lg:col-span-3">
-          <div>
-            <div class="flex items-center gap-2 text-sm font-semibold text-white">
-              <i data-lucide="zap" class="h-4 w-4 text-mint"></i>
-              <span>Isolated Fan-Out</span>
-            </div>
-            <p class="mt-2.5 text-xs leading-relaxed text-zinc-400">
-              Async Redis Streams dispatch with <strong class="font-medium text-zinc-200">idempotent CLOIDs</strong> and strict per-user fault isolation.
-            </p>
-          </div>
-          <div class="relative mt-6 flex flex-col items-center justify-center rounded-xl border border-white/5 bg-obsidian p-4">
-            <div class="rounded-full border border-mint/30 bg-mint/10 px-3 py-1 font-mono text-[10px] text-mint">
-              $ meridix dispatch --isolated
-            </div>
-            <svg viewBox="0 0 180 64" class="mt-3 h-14 w-full text-zinc-700" fill="none" aria-hidden="true">
-              <circle cx="90" cy="64" r="52" stroke="currentColor" stroke-dasharray="3 3" />
-              <circle cx="90" cy="64" r="32" stroke="#00E599" stroke-opacity="0.45" />
-              <circle cx="52" cy="40" r="3" fill="#00E599" />
-              <circle cx="126" cy="36" r="3" fill="#00E599" />
-              <circle cx="90" cy="32" r="3.5" fill="#A3F7D6" />
-            </svg>
-          </div>
-        </div>
-
-        <!-- Row 2, Card 4 (3-col): EIP-6963 Multi-Wallet -->
-        <div class="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-white/10 bg-[#0B0C0F] p-6 transition hover:border-mint/45 lg:col-span-3">
-          <div>
-            <div class="flex items-center gap-2 text-sm font-semibold text-white">
-              <i data-lucide="wallet" class="h-4 w-4 text-mint"></i>
-              <span>Multi-Wallet EIP-6963</span>
-            </div>
-            <p class="mt-2.5 text-xs leading-relaxed text-zinc-400">
-              Connect MetaMask, Rabby, Phantom (EVM), Coinbase, OKX, or Trust with <strong class="font-medium text-zinc-200">zero-gas EIP-712</strong> approval.
-            </p>
-          </div>
-          <div class="mt-6 grid grid-cols-3 gap-2 font-mono text-[10px] text-zinc-400">
-            <div class="flex h-11 items-center justify-center rounded-lg border border-white/5 bg-obsidian transition group-hover:border-mint/30">MetaMask</div>
-            <div class="flex h-11 items-center justify-center rounded-lg border border-white/5 bg-obsidian transition group-hover:border-mint/30">Rabby</div>
-            <div class="flex h-11 items-center justify-center rounded-lg border border-white/5 bg-obsidian transition group-hover:border-mint/30">Phantom</div>
-            <div class="flex h-11 items-center justify-center rounded-lg border border-white/5 bg-obsidian transition group-hover:border-mint/30">Coinbase</div>
-            <div class="flex h-11 items-center justify-center rounded-lg border border-white/5 bg-obsidian transition group-hover:border-mint/30">OKX</div>
-            <div class="flex h-11 items-center justify-center rounded-lg border border-white/5 bg-obsidian transition group-hover:border-mint/30">Trust</div>
-          </div>
-        </div>
-
-        <!-- Row 2, Card 5 (3-col): Realtime WebSocket Telemetry -->
-        <div class="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-white/10 bg-[#0B0C0F] p-6 transition hover:border-mint/45 lg:col-span-3">
-          <div>
-            <div class="flex items-center gap-2 text-sm font-semibold text-white">
-              <i data-lucide="radio" class="h-4 w-4 text-mint"></i>
-              <span>Realtime Signals</span>
-            </div>
-            <p class="mt-2.5 text-xs leading-relaxed text-zinc-400">
-              Sub-second <strong class="font-medium text-zinc-200">WebSocket streaming</strong> with SMC/ICT auto-draw overlays and live candle sync.
-            </p>
-          </div>
-          <div class="neon-grid-bg mt-6 flex h-24 flex-col items-center justify-center rounded-xl border border-white/5 bg-obsidian p-3 font-mono text-[10px]">
-            <div class="flex items-center gap-2 rounded-full border border-mint/40 bg-card px-3 py-1 text-mint shadow">
-              <span class="h-2 w-2 rounded-full bg-mint animate-pulse"></span>
-              <span>BTC/USDT · 1H LIVE</span>
-            </div>
-            <span class="mt-2 text-zinc-500">WS Heartbeat · 0ms drift</span>
-          </div>
-        </div>
-
-        <!-- Row 2, Card 6 (3-col): Risk & Profit Locking -->
-        <div class="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-white/10 bg-[#0B0C0F] p-6 transition hover:border-mint/45 lg:col-span-3">
-          <div>
-            <div class="flex items-center gap-2 text-sm font-semibold text-white">
-              <i data-lucide="layers" class="h-4 w-4 text-mint"></i>
-              <span>Risk &amp; Profit Shield</span>
-            </div>
-            <p class="mt-2.5 text-xs leading-relaxed text-zinc-400">
-              Hard <strong class="font-medium text-zinc-200">0.25%–2.0% risk clamp</strong>, isolated leverage caps, and funding-adjusted Auto-BEP.
-            </p>
-          </div>
-          <div class="mt-6 space-y-1.5 rounded-xl border border-white/5 bg-obsidian p-3 font-mono text-[10px] tabular-nums">
-            <div class="flex justify-between"><span class="text-zinc-500">Risk Cap</span><span class="text-white">0.25% – 2.0%</span></div>
-            <div class="flex justify-between"><span class="text-zinc-500">Margin Mode</span><span class="text-mint">Isolated Only</span></div>
-            <div class="flex justify-between"><span class="text-zinc-500">Whitelist</span><span class="text-mint">BTC · PAXG</span></div>
-          </div>
-        </div>
-
-        <!-- Row 2, Card 7 (3-col): Instant On-Chain Audit APIs -->
-        <div class="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-white/10 bg-[#0B0C0F] p-6 transition hover:border-mint/45 lg:col-span-3">
-          <div>
-            <div class="flex items-center gap-2 text-sm font-semibold text-white">
-              <i data-lucide="terminal" class="h-4 w-4 text-mint"></i>
-              <span>Verifiable Audit APIs</span>
-            </div>
-            <p class="mt-2.5 text-xs leading-relaxed text-zinc-400">
-              Direct on-chain verification against <strong class="font-medium text-zinc-200">Hyperliquid /info</strong> &amp; anonymous 30-day track record.
-            </p>
-          </div>
-          <div class="mt-6 space-y-1.5 font-mono text-[10px]">
-            <div class="flex items-center gap-2 rounded-lg border border-white/5 bg-obsidian px-2.5 py-1.5">
-              <span class="rounded bg-mint/15 px-1.5 py-0.5 text-mint">GET</span>
-              <span class="truncate text-zinc-300">/api/v1/public/track-record</span>
-            </div>
-            <div class="flex items-center gap-2 rounded-lg border border-white/5 bg-obsidian px-2.5 py-1.5">
-              <span class="rounded bg-mint/15 px-1.5 py-0.5 text-mint">POST</span>
-              <span class="truncate text-zinc-300">/wallet/verify-onchain</span>
-            </div>
-            <div class="flex items-center gap-2 rounded-lg border border-white/5 bg-obsidian px-2.5 py-1.5">
-              <span class="rounded bg-zinc-800 px-1.5 py-0.5 text-zinc-300">WSS</span>
-              <span class="truncate text-zinc-300">/ws/signals</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- SECTION 02: TRANSPARENT EXECUTION TELEMETRY (BALANCED CARDS, ZERO STRATEGY SECRETS) -->
-  <section id="execution" class="border-t border-white/10 bg-obsidian py-20 sm:py-28">
-    <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-      <div class="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start">
-        <div class="lg:col-span-3">
-          <span class="section-num">02</span>
-          <p class="mt-3 font-mono text-xs uppercase tracking-widest text-mint">Execution Audit</p>
-        </div>
-        <div class="lg:col-span-9">
-          <h2 class="text-2xl font-semibold tracking-tight text-white sm:text-4xl sm:leading-tight">
-            Built for 24/7 autonomous execution.
-            <span class="text-zinc-400">Every order is logged with verifiable execution telemetry, isolated risk bounds, and real-time liquidity health.</span>
-          </h2>
-        </div>
-      </div>
-
-      <!-- Balanced 2-Column Equal-Height Grid -->
-      <div class="mt-12 grid grid-cols-1 items-stretch gap-6 lg:grid-cols-12">
-        <!-- Left Card: Live Liquidity & Execution Readiness (Uniform Height for BTC & PAXG) -->
-        <div class="flex flex-col justify-between rounded-2xl border border-borderDark bg-card p-6 lg:col-span-7">
-          <div>
-            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
-              <div class="flex items-center gap-2">
-                <button type="button" id="tabBtc" class="asset-tab rounded-lg bg-mint px-3.5 py-1.5 font-mono text-xs font-semibold text-obsidian transition">
-                  BTC-PERP
-                </button>
-                <button type="button" id="tabPaxg" class="asset-tab rounded-lg border border-white/10 bg-white/5 px-3.5 py-1.5 font-mono text-xs font-medium text-zinc-300 transition hover:text-white">
-                  PAXG-PERP (Gold)
-                </button>
-              </div>
-              <div class="font-mono text-xs text-zinc-400">
-                Mark Price: <span id="refPriceLabel" class="font-semibold text-white tabular-nums">$61,210.50</span>
-              </div>
-            </div>
-
-            <div class="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3 font-mono text-xs tabular-nums">
-              <div class="rounded-xl border border-white/5 bg-obsidian p-3.5">
-                <div class="text-[11px] text-zinc-500">Venue Settlement</div>
-                <div id="venueLabel" class="mt-1 text-sm font-semibold text-mint">Hyperliquid Perps</div>
-              </div>
-              <div class="rounded-xl border border-white/5 bg-obsidian p-3.5">
-                <div class="text-[11px] text-zinc-500">Margin Isolation</div>
-                <div id="marginLabel" class="mt-1 text-sm font-semibold text-white">Isolated · Capped</div>
-              </div>
-              <div class="rounded-xl border border-white/5 bg-obsidian p-3.5">
-                <div class="text-[11px] text-zinc-500">Execution Status</div>
-                <div id="statusLabel" class="mt-1 text-sm font-semibold text-mint">24/7 Active</div>
-              </div>
-            </div>
-
-            <!-- Symmetric 5-Row Liquidity Depth Bars -->
-            <div class="mt-6">
-              <div class="mb-2.5 flex justify-between font-mono text-[11px] uppercase text-zinc-500">
-                <span>Live Venue Liquidity Zones (Sample Telemetry)</span>
-                <span>Depth Strength</span>
-              </div>
-              <div id="wallBarsContainer" class="space-y-2.5 font-mono text-xs tabular-nums"></div>
-            </div>
-          </div>
-
-          <div class="mt-5 flex items-center justify-between rounded-xl border border-white/5 bg-obsidian px-4 py-2.5 font-mono text-[11px] text-zinc-400">
-            <span>Execution Protection: <strong class="text-zinc-200">Idempotent Order ID + Hard SL</strong></span>
-            <span class="text-mint">SYNCED</span>
-          </div>
-        </div>
-
-        <!-- Right Card: Clean Execution Audit Receipt (NO Strategy Formulas Exposed!) -->
-        <div class="flex flex-col justify-between rounded-2xl border border-borderDark bg-[#090B0E] p-6 lg:col-span-5">
-          <div>
-            <div class="flex items-center justify-between border-b border-white/10 pb-3.5">
-              <div class="flex items-center gap-2">
-                <span class="h-2.5 w-2.5 rounded-full bg-mint"></span>
-                <span class="font-mono text-xs text-zinc-300">execution_audit_receipt.json</span>
-              </div>
-              <button type="button" id="copyDossierBtn" class="rounded border border-white/15 px-2.5 py-1 font-mono text-[11px] text-zinc-300 transition hover:border-mint hover:text-mint">
-                Copy JSON
-              </button>
-            </div>
-            <pre id="dossierCode" class="mt-4 overflow-x-auto font-mono text-[11.5px] leading-relaxed text-zinc-300"></pre>
-          </div>
-          <div class="mt-5 rounded-xl border border-mint/20 bg-mint/5 px-3.5 py-2.5 text-xs text-zinc-300">
-            <span class="font-semibold text-mint">Full Account Transparency:</span> Every trade logs exact fill price, risk cap, exchange SL order ID, and on-chain fee receipt directly in your private dashboard.
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- SECTION 03: GLOBAL SCALE & 3D MERIDIAN GLOBE -->
-  <section id="scale" class="border-t border-white/10 bg-obsidian py-20 sm:py-28">
-    <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-      <div class="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start">
-        <div class="lg:col-span-3">
-          <span class="section-num">03</span>
-          <p class="mt-3 font-mono text-xs uppercase tracking-widest text-mint">Global Meridian</p>
-        </div>
-        <div class="lg:col-span-9">
-          <h2 class="text-2xl font-semibold tracking-tight text-white sm:text-4xl sm:leading-tight">
-            From solo starter wallets to institutional desks.
-            <span class="text-zinc-400">One centralized engine fans out isolated executions across Asia, London, and New York sessions.</span>
-          </h2>
-        </div>
-      </div>
-
-      <div class="mt-16 grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-center">
-        <div class="lg:col-span-5">
-          <span class="neon-tag inline-block px-3 py-1 font-mono text-xs font-semibold uppercase tracking-wider">
-            Where Global Traders Automate
-          </span>
-          <p class="mt-4 text-sm leading-relaxed text-zinc-400">
-            Built from day one for strict multi-user isolation. Each trader controls their own leverage cap, risk percentage, and daily drawdown stop while our infrastructure handles 24/7 execution reliability.
-          </p>
-          <div class="mt-6 grid grid-cols-2 gap-4 tabular-nums">
-            <div class="rounded-xl border border-borderDark bg-card p-4">
-              <div class="text-3xl font-bold text-white">100%</div>
-              <div class="mt-1 font-mono text-xs text-zinc-400">Self-Custody on Hyperliquid</div>
-            </div>
-            <div class="rounded-xl border border-borderDark bg-card p-4">
-              <div class="text-3xl font-bold text-mint">24/7</div>
-              <div class="mt-1 font-mono text-xs text-zinc-400">Automated Reconciliation</div>
-            </div>
-          </div>
-        </div>
-
-        <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:col-span-7">
-          <div class="rounded-xl border border-borderDark bg-card p-4">
-            <div class="font-mono text-xs text-mint">BTC-PERP</div>
-            <div class="mt-1 text-sm font-semibold text-white">24/7 Perpetual</div>
-            <div class="mt-1 text-xs text-zinc-500">Continuous global liquidity</div>
-          </div>
-          <div class="rounded-xl border border-borderDark bg-card p-4">
-            <div class="font-mono text-xs text-mint">PAXG-PERP</div>
-            <div class="mt-1 text-sm font-semibold text-white">1:1 Physical Gold</div>
-            <div class="mt-1 text-xs text-zinc-500">On-chain gold exposure</div>
-          </div>
-          <div class="rounded-xl border border-borderDark bg-card p-4">
-            <div class="font-mono text-xs text-mint">ISOLATED</div>
-            <div class="mt-1 text-sm font-semibold text-white">Zero Cross-Risk</div>
-            <div class="mt-1 text-xs text-zinc-500">Per-position margin cap</div>
-          </div>
-          <div class="rounded-xl border border-borderDark bg-card p-4">
-            <div class="font-mono text-xs text-mint">IDEMPOTENT</div>
-            <div class="mt-1 text-sm font-semibold text-white">Zero Double-Fills</div>
-            <div class="mt-1 text-xs text-zinc-500">Protected retry handling</div>
-          </div>
-          <div class="rounded-xl border border-borderDark bg-card p-4">
-            <div class="font-mono text-xs text-mint">WATCHDOG</div>
-            <div class="mt-1 text-sm font-semibold text-white">60s State Sync</div>
-            <div class="mt-1 text-xs text-zinc-500">Crash-proof exchange SL</div>
-          </div>
-          <div class="rounded-xl border border-borderDark bg-card p-4">
-            <div class="font-mono text-xs text-mint">ALERTS</div>
-            <div class="mt-1 text-sm font-semibold text-white">Instant Telegram</div>
-            <div class="mt-1 text-xs text-zinc-500">Real-time fills &amp; kill-switch</div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 3D MERIDIAN GLOBE SHOWCASE -->
-      <div class="mt-24">
-        <span class="neon-tag inline-block px-3 py-1 font-mono text-xs font-semibold uppercase tracking-wider">
-          Global 24/7 Meridian Liquidity
-        </span>
-        <div class="relative mt-6 overflow-hidden rounded-3xl border border-borderDark bg-obsidian">
-          <img
-            src="/assets/meridian-globe.jpg"
-            alt="Meridix 3D Obsidian Meridian Globe"
-            class="h-[340px] w-full object-cover object-center sm:h-[460px]"
-          />
-          <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-obsidian via-obsidian/20 to-transparent"></div>
-          <div class="absolute bottom-5 left-5 right-5 sm:bottom-8 sm:left-8 sm:right-auto sm:max-w-md rounded-2xl border border-white/15 bg-obsidian/85 p-5 backdrop-blur-md">
-            <div class="flex items-baseline gap-3 tabular-nums">
-              <span class="text-4xl font-bold text-white sm:text-5xl">24/7</span>
-              <span class="font-mono text-xs text-mint">ASIA &middot; LONDON &middot; NEW YORK</span>
-            </div>
-            <p class="mt-2 text-xs leading-relaxed text-zinc-300 sm:text-sm">
-              Built to operate seamlessly across every major global trading session with automated risk protection and zero manual chart-watching.
-            </p>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- SECTION 04: FULL-WIDTH LIGHT SECTION (SECURITY & NON-CUSTODIAL ARCHITECTURE) -->
-  <section id="architecture" class="soft-light-section w-full overflow-hidden border-y border-emerald-500/20 py-20 text-obsidian sm:py-28">
-    <div class="light-ambient-glow pointer-events-none absolute inset-0"></div>
-    <div class="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-      <div class="max-w-4xl">
-        <p class="font-mono text-xs font-semibold uppercase tracking-widest text-emerald-800">
-          Security &amp; Non-Custodial Architecture
-        </p>
-        <h2 class="mt-4 text-3xl font-bold tracking-tight text-zinc-900 sm:text-5xl sm:leading-[1.12]">
-          Markets shift every quarter, but the fundamentals remain the same:
-          <span class="mint-highlight">self-custody wallets</span>,
-          <span class="mint-highlight">isolated margin</span>, and
-          <span class="mint-highlight">disciplined execution</span>.
-        </h2>
-      </div>
-
-      <!-- Interactive Architecture Nodes -->
-      <div class="mt-14 rounded-3xl border border-zinc-300/70 bg-white/85 p-6 shadow-sm backdrop-blur-sm sm:p-10">
-        <div class="mb-6 flex flex-wrap items-center justify-between gap-2">
-          <span class="font-mono text-xs font-semibold uppercase tracking-wider text-zinc-500">
-            Click any layer to inspect security boundaries
-          </span>
-          <span class="rounded-full bg-emerald-100 px-3 py-1 font-mono text-xs font-medium text-emerald-800">
-            Row-Level Security (RLS) Active
-          </span>
-        </div>
-
-        <div class="grid grid-cols-1 gap-4 md:grid-cols-4">
-          <button type="button" data-arch="wallet" class="arch-node active rounded-2xl border-2 border-zinc-200 bg-white p-5 text-left transition hover:border-emerald-500">
-            <div class="font-mono text-[11px] font-semibold text-emerald-700">STEP 01</div>
-            <div class="mt-1 text-base font-bold text-zinc-900">Your Main Wallet</div>
-            <p class="mt-1 text-xs text-zinc-600">MetaMask / Rabby holds 100% custody of your USDC.</p>
-          </button>
-
-          <button type="button" data-arch="agent" class="arch-node rounded-2xl border-2 border-zinc-200 bg-white p-5 text-left transition hover:border-emerald-500">
-            <div class="font-mono text-[11px] font-semibold text-emerald-700">STEP 02</div>
-            <div class="mt-1 text-base font-bold text-zinc-900">Trade-Only Agent</div>
-            <p class="mt-1 text-xs text-zinc-600">Encrypted AES-256-GCM key with zero withdrawal rights.</p>
-          </button>
-
-          <button type="button" data-arch="engine" class="arch-node rounded-2xl border-2 border-zinc-200 bg-white p-5 text-left transition hover:border-emerald-500">
-            <div class="font-mono text-[11px] font-semibold text-emerald-700">STEP 03</div>
-            <div class="mt-1 text-base font-bold text-zinc-900">Meridix Isolated Queue</div>
-            <p class="mt-1 text-xs text-zinc-600">Per-user risk sizing, drawdown caps, and independent execution.</p>
-          </button>
-
-          <button type="button" data-arch="hyperliquid" class="arch-node rounded-2xl border-2 border-zinc-200 bg-white p-5 text-left transition hover:border-emerald-500">
-            <div class="font-mono text-[11px] font-semibold text-emerald-700">STEP 04</div>
-            <div class="mt-1 text-base font-bold text-zinc-900">Hyperliquid Perps</div>
-            <p class="mt-1 text-xs text-zinc-600">On-chain fill + exchange-side Hard SL + 0.05% Builder Fee.</p>
-          </button>
-        </div>
-
-        <div id="archDetailBox" class="mt-6 rounded-2xl border border-emerald-200/80 bg-[#E6F2EC] p-5 text-sm text-zinc-800">
-          <div id="archDetailTitle" class="font-bold text-zinc-900">Your Main Wallet — Zero Deposit Custody Risk</div>
-          <p id="archDetailDesc" class="mt-1.5 leading-relaxed text-zinc-700">
-            You never send trading capital to Meridix. Your USDC stays inside your personal Hyperliquid account controlled strictly by your MetaMask or Rabby private key. Revoke bot permissions in one click at any time.
-          </p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- SECTION 05: DARK AUDITED PERFORMANCE VERIFICATION -->
-  <section id="performance" class="bg-[#0B0D10] py-20 sm:py-28">
-    <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-      <div class="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
-        <div class="max-w-2xl">
-          <span class="font-mono text-xs uppercase tracking-widest text-mint">Audited Historical Replay</span>
-          <h2 class="mt-3 text-3xl font-bold tracking-tight text-white sm:text-4xl">
-            Verified on real market friction, not synthetic curves.
-          </h2>
-          <p class="mt-3 text-sm leading-relaxed text-zinc-400">
-            Audited on pure historical exchange data (May–Dec 2026) with conservative fill assumptions and full spread, commission, and funding deductions.
-          </p>
-        </div>
-        <div class="flex items-center gap-2">
-          <button type="button" id="perfModeStandard" class="rounded-lg bg-mint px-3.5 py-2 font-mono text-xs font-semibold text-obsidian transition">
-            Baseline Audit (+34.75%)
-          </button>
-          <button type="button" id="perfModeStress" class="rounded-lg border border-white/15 bg-white/5 px-3.5 py-2 font-mono text-xs font-medium text-zinc-300 transition hover:text-white">
-            High-Friction Stress (+26.69%)
-          </button>
-        </div>
-      </div>
-
-      <div class="mt-10 rounded-2xl border border-borderDark bg-card p-6">
-        <div class="relative h-72 w-full">
-          <canvas id="perfChart"></canvas>
-        </div>
-      </div>
-
-      <div class="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-4 tabular-nums">
-        <div class="rounded-2xl border border-borderDark bg-card p-5">
-          <div class="font-mono text-xs text-zinc-500">7-Mo Net Return</div>
-          <div id="kpiReturn" class="mt-1 text-2xl font-bold text-mint sm:text-3xl">+34.75%</div>
-        </div>
-        <div class="rounded-2xl border border-borderDark bg-card p-5">
-          <div class="font-mono text-xs text-zinc-500">Profit Factor</div>
-          <div id="kpiPf" class="mt-1 text-2xl font-bold text-white sm:text-3xl">1.79</div>
-        </div>
-        <div class="rounded-2xl border border-borderDark bg-card p-5">
-          <div class="font-mono text-xs text-zinc-500">Sharpe Ratio</div>
-          <div id="kpiSharpe" class="mt-1 text-2xl font-bold text-white sm:text-3xl">2.90</div>
-        </div>
-        <div class="rounded-2xl border border-borderDark bg-card p-5">
-          <div class="font-mono text-xs text-zinc-500">Max Drawdown</div>
-          <div id="kpiDd" class="mt-1 text-2xl font-bold text-white sm:text-3xl">14.10%</div>
-        </div>
-      </div>
-      <p class="mt-4 font-mono text-[11px] text-zinc-500">
-        *Audited historical simulation with full trading costs applied. Past performance does not guarantee future live results.
-      </p>
-    </div>
-  </section>
-
-  <!-- SECTION 06: FULL-WIDTH LIGHT MINT PRICING SECTION -->
-  <section id="pricing" class="soft-mint-section w-full overflow-hidden border-y border-emerald-500/20 py-20 text-obsidian sm:py-28">
-    <div class="light-ambient-glow pointer-events-none absolute inset-0"></div>
-    <div class="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-      <div class="flex flex-col justify-between gap-6 sm:flex-row sm:items-end">
-        <div class="max-w-2xl">
-          <p class="font-mono text-xs font-semibold uppercase tracking-widest text-emerald-800">
-            Transparent Hybrid Pricing
-          </p>
-          <h2 class="mt-3 text-3xl font-bold tracking-tight text-zinc-900 sm:text-5xl">
-            Predictable platform fee, aligned on-chain execution.
-          </h2>
-          <p class="mt-3 text-sm text-zinc-600 sm:text-base">
-            Start free in Paper/Testnet mode. Upgrade for 24/7 non-custodial Hyperliquid execution with transparent on-chain Builder Fees.
-          </p>
-        </div>
-
-        <div class="inline-flex items-center rounded-full border border-emerald-900/15 bg-white/90 p-1 shadow-sm">
-          <button type="button" id="billMonthly" class="rounded-full bg-obsidian px-4 py-1.5 text-xs font-semibold text-white transition">
-            Monthly
-          </button>
-          <button type="button" id="billAnnual" class="rounded-full px-4 py-1.5 text-xs font-semibold text-zinc-600 transition hover:text-obsidian">
-            Annual (-20%)
-          </button>
-        </div>
-      </div>
-
-      <div class="mt-12 grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-4">
-        <!-- Plan 1 -->
-        <div class="flex flex-col justify-between rounded-2xl border border-emerald-900/10 bg-white/85 p-6 backdrop-blur-sm">
-          <div>
-            <div class="font-mono text-xs font-semibold uppercase text-zinc-500">Starter / Demo</div>
-            <div class="mt-3 flex items-baseline gap-1 tabular-nums">
-              <span class="text-4xl font-bold text-zinc-900">$0</span>
-              <span class="text-xs text-zinc-500">/ month</span>
-            </div>
-            <p class="mt-2 text-xs text-zinc-600">Explore live telemetry and test execution in Paper/Testnet mode.</p>
-            <ul class="mt-6 space-y-2.5 text-xs text-zinc-700">
-              <li>&#10003; Full Meridix Dark Dashboard</li>
-              <li>&#10003; Paper / Demo Balance Simulator</li>
-              <li>&#10003; Historical Replay Explorer</li>
-              <li>&#10003; Hyperliquid Testnet Sandbox</li>
-            </ul>
-          </div>
-          <a href="/onboarding?mode=paper" class="mt-8 w-full rounded-full border border-zinc-300 bg-white py-2.5 text-xs font-semibold text-zinc-900 transition hover:border-obsidian">
-            Start Free Demo
-          </a>
-        </div>
-
-        <!-- Plan 2 -->
-        <div class="flex flex-col justify-between rounded-2xl border-2 border-emerald-600 bg-white p-6 shadow-lg">
-          <div>
-            <div class="flex items-center justify-between">
-              <span class="font-mono text-xs font-semibold uppercase text-emerald-700">Trader Pro</span>
-              <span class="rounded-full bg-mint px-2.5 py-0.5 font-mono text-[10px] font-bold text-obsidian">POPULAR</span>
-            </div>
-            <div class="mt-3 flex items-baseline gap-1 tabular-nums">
-              <span id="proPrice" class="text-4xl font-bold text-zinc-900">$19</span>
-              <span class="text-xs text-zinc-500">/ month</span>
-            </div>
-            <p class="mt-1 font-mono text-[11px] font-semibold text-emerald-700">+ 0.05% Hyperliquid Builder Fee</p>
-            <ul class="mt-5 space-y-2.5 text-xs text-zinc-700">
-              <li>&#10003; 24/7 Non-Custodial Auto-Trade</li>
-              <li>&#10003; BTC-PERP &amp; PAXG-PERP (Gold)</li>
-              <li>&#10003; Automated Risk &amp; Profit Locking</li>
-              <li>&#10003; Isolated Margin Protection</li>
-              <li>&#10003; Full Audit Receipts &amp; Telegram Alerts</li>
-            </ul>
-          </div>
-          <a href="/onboarding?plan=pro" class="mt-8 w-full rounded-full bg-obsidian py-2.5 text-xs font-semibold text-white transition hover:bg-emerald-700">
-            Activate Pro Bot
-          </a>
-        </div>
-
-        <!-- Plan 3 -->
-        <div class="flex flex-col justify-between rounded-2xl border border-emerald-900/10 bg-white/85 p-6 backdrop-blur-sm">
-          <div>
-            <div class="font-mono text-xs font-semibold uppercase text-zinc-500">Desk / Whale</div>
-            <div class="mt-3 flex items-baseline gap-1 tabular-nums">
-              <span id="deskPrice" class="text-4xl font-bold text-zinc-900">$49</span>
-              <span class="text-xs text-zinc-500">/ month</span>
-            </div>
-            <p class="mt-1 font-mono text-[11px] font-semibold text-emerald-700">+ 0.03% Reduced Builder Fee</p>
-            <ul class="mt-5 space-y-2.5 text-xs text-zinc-700">
-              <li>&#10003; Everything in Trader Pro</li>
-              <li>&#10003; Priority Fan-Out Execution Queue</li>
-              <li>&#10003; Multi-Wallet Agent Management</li>
-              <li>&#10003; Custom Risk &amp; Leverage Profiles</li>
-              <li>&#10003; Dedicated Static IP Routing</li>
-            </ul>
-          </div>
-          <a href="/onboarding?plan=desk" class="mt-8 w-full rounded-full border border-zinc-300 bg-white py-2.5 text-xs font-semibold text-zinc-900 transition hover:border-obsidian">
-            Connect Desk Wallet
-          </a>
-        </div>
-
-        <!-- Plan 4 -->
-        <div class="flex flex-col justify-between rounded-2xl border border-emerald-900/10 bg-white/85 p-6 backdrop-blur-sm">
-          <div>
-            <div class="font-mono text-xs font-semibold uppercase text-zinc-500">Institutional</div>
-            <div class="mt-3 flex items-baseline gap-1">
-              <span class="text-4xl font-bold text-zinc-900">Custom</span>
-            </div>
-            <p class="mt-2 text-xs text-zinc-600">Dedicated execution node &amp; bespoke infrastructure integration.</p>
-            <ul class="mt-6 space-y-2.5 text-xs text-zinc-700">
-              <li>&#10003; Isolated Private Cloud Cluster</li>
-              <li>&#10003; Custom Webhook &amp; Telemetry API</li>
-              <li>&#10003; Dedicated SLA &amp; Uptime Guarantee</li>
-              <li>&#10003; Direct Engineering Support</li>
-            </ul>
-          </div>
-          <a href="/app/wallet?plan=institutional" class="mt-8 w-full rounded-full border border-zinc-300 bg-white py-2.5 text-xs font-semibold text-zinc-900 transition hover:border-obsidian">
-            Request Access
-          </a>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- SECTION 07: FINAL DARK CTA & FOOTER -->
-  <section class="neon-grid-bg bg-obsidian py-20 sm:py-28">
-    <div class="mx-auto max-w-4xl px-4 text-center sm:px-6 lg:px-8">
-      <h2 class="text-3xl font-bold tracking-tight text-white sm:text-5xl">
-        The world's most disciplined non-custodial trading engine.
-      </h2>
-      <p class="mx-auto mt-4 max-w-xl text-sm text-zinc-400 sm:text-base">
-        Test free on Hyperliquid Testnet today. Zero custody risk, full execution transparency, built for global traders.
-      </p>
-      <div class="mt-8 flex flex-wrap items-center justify-center gap-3.5">
-        <a href="/onboarding?plan=pro" class="rounded-full bg-mint px-7 py-3 text-sm font-semibold text-obsidian transition hover:bg-[#33EEAE] glow-mint">
-          Launch Meridix App
-        </a>
-        <a href="/onboarding?mode=paper" class="rounded-full bg-white px-7 py-3 text-sm font-semibold text-obsidian transition hover:bg-zinc-200">
-          Try Paper Mode
-        </a>
-      </div>
-    </div>
-  </section>
-
-  <footer class="border-t border-white/10 bg-obsidian py-12 text-xs text-zinc-500">
-    <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-      <div class="grid grid-cols-2 gap-8 md:grid-cols-5">
-        <div class="col-span-2">
-          <div class="flex items-center gap-2.5 text-white font-bold tracking-wider">
-            <img src="/assets/logo.avif" alt="MERIDIX Logo" width="24" height="24" loading="lazy" decoding="async" class="h-6 w-6 rounded-md object-cover border border-mint/30" />
-            MERIDIX
-          </div>
-          <p class="mt-3 max-w-xs leading-relaxed text-zinc-400">
-            Global non-custodial quantitative intelligence and 24/7 Hyperliquid execution engine for Bitcoin and Gold (PAXG).
-          </p>
-        </div>
+  <main>
+    <section class="lp-hero">
+      <div class="lp-wrap lp-hero-grid">
         <div>
-          <div class="font-semibold text-zinc-300">Platform</div>
-          <ul class="mt-3 space-y-2">
-            <li><a href="#engine" class="hover:text-mint">Proprietary Core</a></li>
-            <li><a href="#execution" class="hover:text-mint">Execution Audit</a></li>
-            <li><a href="#performance" class="hover:text-mint">Historical Audit</a></li>
-            <li><a href="#pricing" class="hover:text-mint">Hybrid Pricing</a></li>
-          </ul>
+          <div class="lp-eyebrow">INSTITUTIONAL CRYPTO &amp; MACRO INTELLIGENCE TERMINAL</div>
+          <h1 class="lp-h1">Deterministic 8-Factor Market Intelligence &amp; 24/7 Autonomous Paper/Testnet Execution.</h1>
+          <p class="lp-lead">
+            MERIDIX unifies 15 institutional analytics modules, 9 specialized agents, 13-venue liquidation &amp; whale telemetry, and calibrated quantile forecasting — running 24/7 with zero paid AI API keys and strict non-custodial Hyperliquid EIP-712 risk gates.
+          </p>
+          <div class="lp-cta-row" style="margin-bottom:18px">
+            <a href="/app" class="lp-btn lp-btn-primary">Open Institutional Terminal (/app) &rarr;</a>
+            <a href="/app?mod=RISK" class="lp-btn">30-Day Demo Ledger ($250 / Custom)</a>
+            <a href="/onboarding" class="lp-btn">Wallet Onboarding (/onboarding)</a>
+          </div>
+          <div class="term-muted">
+            Zero fabricated quotes • Strictly causal zero look-ahead indicators • Mainnet hard-locked OFF until explicit 30-day forward-test sign-off.
+          </div>
         </div>
-        <div>
-          <div class="font-semibold text-zinc-300">Security</div>
-          <ul class="mt-3 space-y-2">
-            <li><a href="#architecture" class="hover:text-mint">Non-Custodial Model</a></li>
-            <li><a href="#architecture" class="hover:text-mint">Trade-Only Agents</a></li>
-            <li><a href="#scale" class="hover:text-mint">Isolated Margin</a></li>
-            <li><a href="#scale" class="hover:text-mint">60s State Sync</a></li>
-          </ul>
-        </div>
-        <div>
-          <div class="font-semibold text-zinc-300">Access</div>
-          <ul class="mt-3 space-y-2">
-            <li><a href="/onboarding?plan=pro" class="hover:text-mint">Launch Testnet</a></li>
-            <li><a href="/onboarding?mode=paper" class="hover:text-mint">Paper Simulator</a></li>
-          </ul>
-        </div>
-      </div>
 
-      <div class="mt-10 border-t border-white/10 pt-6 text-[11px] leading-relaxed text-zinc-500">
-        <strong class="text-zinc-400">Risk Disclosure:</strong> Trading perpetual futures (BTC-PERP, PAXG-PERP) involves substantial risk of loss and is not suitable for every investor. Meridix is non-custodial software tooling and does not provide financial advice or guarantee profits. Historical audit metrics do not guarantee future performance.
+        <aside class="lp-card" aria-label="Live 24/7 Demo Engine Telemetry">
+          <div class="lp-card-title">
+            <span>LIVE 24/7 DEMO ENGINE TELEMETRY</span>
+            <span id="lp-mode-badge" class="term-badge badge-buy">PAPER_DEMO</span>
+          </div>
+          <div class="lp-kpi-grid">
+            <div class="lp-kpi-box">
+              <div class="lp-kpi-label">DEMO EQUITY</div>
+              <div id="lp-eq-val" class="lp-kpi-val">$—</div>
+            </div>
+            <div class="lp-kpi-box">
+              <div class="lp-kpi-label">30D NET RETURN</div>
+              <div id="lp-ret-val" class="lp-kpi-val">—%</div>
+            </div>
+            <div class="lp-kpi-box">
+              <div class="lp-kpi-label">OPEN SLOTS / CYCLES</div>
+              <div id="lp-slots-val" class="lp-kpi-val">— / 6</div>
+            </div>
+            <div class="lp-kpi-box">
+              <div class="lp-kpi-label">BTC 8-FACTOR VERDICT</div>
+              <div id="lp-verdict-val" class="lp-kpi-val" style="font-size:15px">SCANNING</div>
+            </div>
+          </div>
+          <div id="lp-last-decision" class="term-muted" style="line-height:1.45">
+            Connecting to live MERIDIX 24/7 backend...
+          </div>
+        </aside>
       </div>
+    </section>
+
+    <section id="scanner" class="lp-section">
+      <div class="lp-wrap lp-grid-2">
+        <div class="lp-card">
+          <div class="lp-card-title">
+            <span>LIVE OPPORTUNITY SCANNER (INDEX 0–100, NOT WIN PROBABILITY)</span>
+            <a href="/app?mod=ALPHA" class="term-muted" style="color:var(--accent-gold)">Open ALPHA &rarr;</a>
+          </div>
+          <div id="lp-alpha-rows">
+            <div class="term-muted">Loading live ranked instruments from Hyperliquid universe...</div>
+          </div>
+        </div>
+
+        <div id="pipeline" class="lp-card">
+          <div class="lp-card-title">
+            <span>AUTONOMOUS QUANTITATIVE RESEARCH &amp; OPENTRADE PIPELINE</span>
+            <a href="/app?mod=LAB" class="term-muted" style="color:var(--accent-gold)">Open LAB &rarr;</a>
+          </div>
+          <div class="lp-step">
+            <div class="lp-step-num">01</div>
+            <div><strong>Multi-Venue Live Ingestion</strong><div class="term-muted">Hyperliquid L2/trades, ByKaranteli 13-CEX liquidations &amp; 5-venue options, CoinGecko/CMC global metrics, DeFiLlama TVL, live RSS radar.</div></div>
+          </div>
+          <div class="lp-step">
+            <div class="lp-step-num">02</div>
+            <div><strong>8-Factor + 9-Agent Confluence Scoring</strong><div class="term-muted">Causal SMC/EMA, V23 Regime, Oracle Quantile Fan, PIT Historical Memory, Bookmap/CVD, Whales/Liqs, Options Gamma, Macro/Funding.</div></div>
+          </div>
+          <div class="lp-step">
+            <div class="lp-step-num">03</div>
+            <div><strong>Independent Pre-Trade Risk Firewall</strong><div class="term-muted">Deterministic spread/staleness checks, mandatory stop-loss, idempotent CLOID, daily drawdown breaker, and V23 +0.35R Early-BEP pyramid gate.</div></div>
+          </div>
+          <div class="lp-step">
+            <div class="lp-step-num">04</div>
+            <div><strong>24/7 Live-Market Paper Demo (30-Day Forward-Test)</strong><div class="term-muted">Configurable capital ($250 / $1,000 / $10,000), live MTM uPnL, Win/BEP rate tracking, Max Drawdown audit, and CSV ledger export.</div></div>
+          </div>
+          <div class="lp-step" style="margin-bottom:0">
+            <div class="lp-step-num">05</div>
+            <div><strong>Non-Custodial Wallet Bridge (EIP-712 ApproveAgent)</strong><div class="term-muted">Zero withdrawal rights. Route approved signals to Hyperliquid Testnet first; Mainnet stays hard-locked until explicitly enabled.</div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="modules" class="lp-section">
+      <div class="lp-wrap">
+        <div class="lp-sec-head">
+          <div>
+            <h2 class="lp-sec-title">15 Institutional Intelligence Modules + 9-Agent Command Center</h2>
+            <p class="lp-sec-sub">Click any module below to jump straight into the live terminal workspace.</p>
+          </div>
+          <a href="/app" class="lp-btn lp-btn-primary">Open Full Terminal &rarr;</a>
+        </div>
+        <div class="lp-grid-3">
+          <a class="lp-mod-card" href="/app?mod=CHART"><div class="lp-mod-code">01 // CHART</div><strong>Pro Candles &amp; Causal SMC</strong><div class="term-muted">Multi-TF OHLCV, confirmed 3-bar BOS/CHoCH, RSI/MACD sub-pane, persistent drawings.</div></a>
+          <a class="lp-mod-card" href="/app?mod=LIQ"><div class="lp-mod-code">02 // LIQ · BOOKMAP</div><strong>L2 Depth &amp; 13-CEX Liquidations</strong><div class="term-muted">Live Hyperliquid orderbook walls + recorded forced liquidations &amp; LiqMap clusters.</div></a>
+          <a class="lp-mod-card" href="/app?mod=FLOW"><div class="lp-mod-code">03 // FLOW · FOOTPRINT</div><strong>ATAS-Style Cluster &amp; CVD</strong><div class="term-muted">Executed aggressor bid/ask footprint buckets paired with cumulative volume delta.</div></a>
+          <a class="lp-mod-card" href="/app?mod=OPT"><div class="lp-mod-code">04 // OPT · VOL</div><strong>5-Venue Options &amp; Gamma Walls</strong><div class="term-muted">Deribit, Bybit, Binance, OKX, Delta IV smile, Zero-Gamma level, Call/Put walls.</div></a>
+          <a class="lp-mod-card" href="/app?mod=ORACLE"><div class="lp-mod-code">05 // ORACLE</div><strong>Calibrated Quantile Forecast Fan</strong><div class="term-muted">Empirical Q10–Q90 distribution with holdout Brier score vs naive baseline.</div></a>
+          <a class="lp-mod-card" href="/app?mod=RISK"><div class="lp-mod-code">06 // EXEC · RISK</div><strong>3-Tier Router &amp; 8-Factor Scorecard</strong><div class="term-muted">30-day Demo capital config, 8-factor live OpenTrade audit, and emergency Kill-Switch.</div></a>
+        </div>
+      </div>
+    </section>
+
+    <section id="safety" class="lp-section">
+      <div class="lp-wrap">
+        <div class="lp-sec-head">
+          <div>
+            <h2 class="lp-sec-title">3-Tier Safe Execution Architecture</h2>
+            <p class="lp-sec-sub">Prove edge on live market feeds before risking a single dollar of real capital.</p>
+          </div>
+        </div>
+        <div class="lp-grid-3">
+          <div class="lp-card">
+            <div class="lp-card-title"><span>TIER 1 // ACTIVE DEFAULT</span><span class="term-badge badge-buy">PAPER_DEMO</span></div>
+            <p class="term-muted">24/7 live forward-test with configurable capital ($250, $1,000, $10,000), realistic taker fees + slippage, automatic V23 Early-BEP (+0.35R), and full CSV audit export.</p>
+          </div>
+          <div class="lp-card">
+            <div class="lp-card-title"><span>TIER 2 // WALLET STAGING</span><span class="term-badge badge-warn">HYPERLIQUID_TESTNET</span></div>
+            <p class="term-muted">Connect MetaMask/Rabby via EIP-712 ApproveAgent (trade-only, zero withdrawal authority) and verify real order routing on Hyperliquid Testnet.</p>
+          </div>
+          <div class="lp-card">
+            <div class="lp-card-title"><span>TIER 3 // SERVER POLICY LOCK</span><span class="term-badge badge-sell">MAINNET HARD-LOCKED</span></div>
+            <p class="term-muted">Real capital execution is hard-locked OFF at the server layer and cannot be toggled from the UI unless explicitly authorized in server environment policy.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="lp-footer">
+    <div class="lp-wrap" style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap">
+      <span>MERIDIX INSTITUTIONAL TERMINAL v2.3 // ZERO PAID AI KEYS • NON-CUSTODIAL ARCHITECTURE</span>
+      <span>Market intelligence &amp; simulation platform — not financial advice.</span>
     </div>
   </footer>
 
-  <!-- INTERACTIVE NON-CUSTODIAL ONBOARDING / DEMO MODAL -->
-  <div id="onboardingModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-    <div class="w-full max-w-lg rounded-2xl border border-borderDark bg-card p-6 shadow-2xl">
-      <div class="flex items-center justify-between border-b border-white/10 pb-4">
-        <div class="flex items-center gap-2">
-          <span class="h-2.5 w-2.5 rounded-full bg-mint"></span>
-          <h3 id="modalTitle" class="text-base font-bold text-white">Connect Non-Custodial Wallet</h3>
-        </div>
-        <button id="closeModalBtn" type="button" aria-label="Close modal" class="rounded-lg p-1 text-zinc-400 hover:bg-white/5 hover:text-white">
-          <i data-lucide="x" class="h-5 w-5"></i>
-        </button>
-      </div>
-
-      <div id="modalBody" class="mt-5 space-y-4">
-        <p id="modalSubtitle" class="text-xs leading-relaxed text-zinc-400">
-          Simulate the 3-step Meridix Hyperliquid Testnet onboarding flow. Your main wallet retains 100% custody at all times.
-        </p>
-
-        <div class="space-y-2.5 font-mono text-xs">
-          <div id="wizStep1" class="flex items-center justify-between rounded-xl border border-mint/40 bg-mint/10 p-3.5">
-            <div>
-              <div class="font-semibold text-white">1. Connect MetaMask / Rabby</div>
-              <div class="text-[11px] text-zinc-400">Network: Arbitrum / Hyperliquid Testnet</div>
-            </div>
-            <span id="wizBadge1" class="rounded bg-mint px-2 py-0.5 text-[10px] font-bold text-obsidian">READY</span>
-          </div>
-
-          <div id="wizStep2" class="flex items-center justify-between rounded-xl border border-white/10 bg-obsidian p-3.5">
-            <div>
-              <div class="font-semibold text-zinc-300">2. Sign ApproveAgent (Trade-Only)</div>
-              <div class="text-[11px] text-zinc-500">Zero withdrawal permission &middot; AES-256-GCM</div>
-            </div>
-            <span id="wizBadge2" class="rounded bg-white/10 px-2 py-0.5 text-[10px] text-zinc-400">PENDING</span>
-          </div>
-
-          <div id="wizStep3" class="flex items-center justify-between rounded-xl border border-white/10 bg-obsidian p-3.5">
-            <div>
-              <div class="font-semibold text-zinc-300">3. Sign ApproveBuilderFee (0.05%)</div>
-              <div class="text-[11px] text-zinc-500">Transparent on-chain protocol fee</div>
-            </div>
-            <span id="wizBadge3" class="rounded bg-white/10 px-2 py-0.5 text-[10px] text-zinc-400">PENDING</span>
-          </div>
-        </div>
-
-        <div id="modalStatusMsg" class="hidden rounded-xl border border-mint/30 bg-mint/10 p-3 font-mono text-xs text-mint"></div>
-
-        <div class="flex gap-3 pt-2">
-          <button id="advanceWizardBtn" type="button" class="flex-1 rounded-full bg-mint py-2.5 text-sm font-semibold text-obsidian transition hover:bg-[#33EEAE]">
-            Simulate Step 1: Connect Wallet
-          </button>
-          <button id="resetWizardBtn" type="button" class="rounded-full border border-white/15 px-4 py-2.5 text-xs font-medium text-zinc-300 hover:text-white">
-            Reset
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Toast Notification -->
-  <div id="toast" class="pointer-events-none fixed bottom-5 right-5 z-50 hidden rounded-xl border border-mint/40 bg-card px-4 py-2.5 font-mono text-xs text-mint shadow-xl"></div>
-
   <script>
-    if (window.lucide) {
-      window.lucide.createIcons();
-    }
-
-    // Subtle scroll-reveal for light sections (prevents harsh sudden glare)
-    const lightSections = document.querySelectorAll('.soft-light-section, .soft-mint-section');
-    if ('IntersectionObserver' in window) {
-      const obs = new IntersectionObserver((entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            entry.target.classList.add('in-view');
-          }
-        });
-      }, { threshold: 0.08 });
-      lightSections.forEach((sec) => obs.observe(sec));
-    } else {
-      lightSections.forEach((sec) => sec.classList.add('in-view'));
-    }
-
-    // Mobile Menu
-    const mobileMenuBtn = document.getElementById('mobileMenuBtn');
-    const mobileMenu = document.getElementById('mobileMenu');
-    mobileMenuBtn.addEventListener('click', () => {
-      mobileMenu.classList.toggle('hidden');
-    });
-    document.querySelectorAll('.mobile-nav-link').forEach((link) => {
-      link.addEventListener('click', () => mobileMenu.classList.add('hidden'));
-    });
-
-    // Toast Helper
-    let toastTimer = null;
-    function showToast(msg) {
-      const toast = document.getElementById('toast');
-      toast.textContent = msg;
-      toast.classList.remove('hidden');
-      if (toastTimer) clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => toast.classList.add('hidden'), 2600);
-    }
-
-    // Section 02: Balanced Execution Telemetry (Zero Strategy Secrets!)
-    const assetData = {
-      BTC: {
-        price: '$61,210.50',
-        venue: 'Hyperliquid Perps',
-        margin: 'Isolated · Capped',
-        status: '24/7 Active',
-        walls: [
-          { side: 'ASK', price: '$65,800', zone: 'Upper Resistance Cluster', size: 'High Depth', pct: 90, tag: 'LIQUID' },
-          { side: 'ASK', price: '$63,400', zone: 'Near Supply Zone', size: 'Med Depth', pct: 52, tag: 'ACTIVE' },
-          { side: 'BID', price: '$60,900', zone: 'Near Demand Zone', size: 'Med Depth', pct: 48, tag: 'ACTIVE' },
-          { side: 'BID', price: '$59,800', zone: 'Primary Support Cluster', size: 'High Depth', pct: 76, tag: 'STRONG' },
-          { side: 'BID', price: '$58,200', zone: 'Deep Liquidity Floor', size: 'Very High', pct: 88, tag: 'ANCHOR' },
-        ],
-        dossier: {
-          receipt_id: 'mdx_btc_94821a',
-          venue: 'Hyperliquid Perpetuals',
-          instrument: 'BTC-PERP',
-          custody: 'SELF_CUSTODY_AGENT',
-          margin_mode: 'ISOLATED',
-          execution_state: 'POSITION_PROTECTED',
-          protections: {
-            exchange_hard_sl: 'ACTIVE (reduceOnly)',
-            staged_profit_lock: 'ARMED',
-            idempotent_order_id: 'VERIFIED',
-            daily_drawdown_guard: 'PASS'
-          },
-          on_chain_fee: {
-            builder_fee_rate: '0.05%',
-            settlement: 'ON_CHAIN_AUTOMATIC'
+    (async function hydrateLanding() {
+      const fmtPx = (v) => {
+        const n = Number(v || 0);
+        if (!Number.isFinite(n) || n === 0) return "—";
+        if (n >= 1000) return n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        return n.toFixed(n >= 1 ? 2 : 4);
+      };
+      try {
+        const [mktRes, paperRes, alphaRes, briefRes] = await Promise.all([
+          fetch("/api/v1/terminal/market-overview"),
+          fetch("/api/v1/terminal/paper/summary"),
+          fetch("/api/v1/terminal/alpha"),
+          fetch("/api/v1/terminal/ai-brief?symbol=BTC")
+        ]);
+        if (mktRes.ok) {
+          const m = await mktRes.json();
+          const wl = Array.isArray(m.watchlist) ? m.watchlist : [];
+          const pick = ["BTC", "ETH", "SOL", "PAXG"].map((s) => wl.find((x) => x.symbol === s)).filter(Boolean);
+          const tape = document.getElementById("lp-live-tape");
+          if (tape && pick.length) {
+            tape.innerHTML = pick.map((w) => {
+              const ch = Number(w.change_24h_pct || 0);
+              return `<span style="margin-right:14px"><strong>${w.symbol}</strong> $${fmtPx(w.price)} <span class="${ch >= 0 ? "pos-txt" : "neg-txt"}">${ch >= 0 ? "+" : ""}${ch.toFixed(2)}%</span></span>`;
+            }).join("");
           }
         }
-      },
-      PAXG: {
-        price: '$3,604.20',
-        venue: 'Hyperliquid Perps',
-        margin: 'Isolated · Capped',
-        status: 'Session Synced',
-        walls: [
-          { side: 'ASK', price: '$3,680.0', zone: 'Upper Resistance Cluster', size: 'High Depth', pct: 86, tag: 'LIQUID' },
-          { side: 'ASK', price: '$3,645.0', zone: 'Near Supply Zone', size: 'Med Depth', pct: 48, tag: 'ACTIVE' },
-          { side: 'BID', price: '$3,596.0', zone: 'Near Demand Zone', size: 'Med Depth', pct: 44, tag: 'ACTIVE' },
-          { side: 'BID', price: '$3,580.0', zone: 'Primary Support Cluster', size: 'High Depth', pct: 72, tag: 'STRONG' },
-          { side: 'BID', price: '$3,550.0', zone: 'Deep Liquidity Floor', size: 'Very High', pct: 88, tag: 'ANCHOR' },
-        ],
-        dossier: {
-          receipt_id: 'mdx_paxg_73104c',
-          venue: 'Hyperliquid Perpetuals',
-          instrument: 'PAXG-PERP (1:1 Gold)',
-          custody: 'SELF_CUSTODY_AGENT',
-          margin_mode: 'ISOLATED',
-          execution_state: 'POSITION_PROTECTED',
-          protections: {
-            exchange_hard_sl: 'ACTIVE (reduceOnly)',
-            staged_profit_lock: 'ARMED',
-            weekend_liquidity_guard: 'PASS',
-            daily_drawdown_guard: 'PASS'
-          },
-          on_chain_fee: {
-            builder_fee_rate: '0.05%',
-            settlement: 'ON_CHAIN_AUTOMATIC'
+        if (paperRes.ok) {
+          const p = await paperRes.json();
+          const ap = p.autopilot || {};
+          const rt = p.routing || {};
+          const eq = Number(p.equity_usd || 0);
+          const ret = Number(p.net_return_pct || 0);
+          const st = document.getElementById("lp-live-status");
+          if (st) st.textContent = `24/7 KEYLESS AUTO-PILOT: ${ap.enabled ? "ACTIVE (ON)" : "PAUSED"} • CYCLES: ${Number(ap.cycles_completed || 0)}`;
+          const mb = document.getElementById("lp-mode-badge");
+          if (mb) mb.textContent = String(rt.mode || "PAPER_DEMO");
+          const eqEl = document.getElementById("lp-eq-val");
+          if (eqEl) eqEl.textContent = `$${eq.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+          const retEl = document.getElementById("lp-ret-val");
+          if (retEl) {
+            retEl.textContent = `${ret >= 0 ? "+" : ""}${ret.toFixed(2)}%`;
+            retEl.className = `lp-kpi-val ${ret >= 0 ? "pos-txt" : "neg-txt"}`;
+          }
+          const slEl = document.getElementById("lp-slots-val");
+          if (slEl) slEl.textContent = `${Number(p.open_positions_count || 0)} / 6 • #${Number(ap.cycles_completed || 0)}`;
+          const ldEl = document.getElementById("lp-last-decision");
+          if (ldEl) ldEl.textContent = `Last Decision: ${ap.last_decision || "Scanning live feeds..."}`;
+        }
+        if (briefRes.ok) {
+          const b = await briefRes.json();
+          const vEl = document.getElementById("lp-verdict-val");
+          if (vEl) {
+            const v = String(b.verdict || "SCANNING");
+            vEl.textContent = `${v} (${Number(b.conviction_index || 0)}/100)`;
+            vEl.className = `lp-kpi-val ${v.includes("LONG") ? "pos-txt" : v.includes("SHORT") ? "neg-txt" : ""}`;
           }
         }
-      }
-    };
-
-    function renderAssetTerminal(key) {
-      const d = assetData[key];
-      document.getElementById('refPriceLabel').textContent = d.price;
-      document.getElementById('venueLabel').textContent = d.venue;
-      document.getElementById('marginLabel').textContent = d.margin;
-      document.getElementById('statusLabel').textContent = d.status;
-      document.getElementById('dossierCode').textContent = JSON.stringify(d.dossier, null, 2);
-
-      const container = document.getElementById('wallBarsContainer');
-      container.innerHTML = d.walls.map((w) => {
-        const isBid = w.side === 'BID';
-        const barColor = isBid ? 'bg-mint/20 border-mint/40' : 'bg-coral/20 border-coral/40';
-        const textColor = isBid ? 'text-mint' : 'text-coral';
-        return `
-          <div class="relative overflow-hidden rounded-lg border border-white/5 bg-obsidian px-3.5 py-2.5">
-            <div class="absolute inset-y-0 left-0 border-r ${barColor}" style="width: ${w.pct}%"></div>
-            <div class="relative flex items-center justify-between gap-2">
-              <div class="flex items-center gap-3">
-                <span class="w-8 font-bold ${textColor}">${w.side}</span>
-                <span class="font-semibold text-white">${w.price}</span>
-                <span class="hidden sm:inline text-zinc-400">${w.zone}</span>
-              </div>
-              <div class="flex items-center gap-3">
-                <span class="font-semibold text-zinc-200">${w.size}</span>
-                <span class="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-zinc-400">${w.tag}</span>
-              </div>
-            </div>
-          </div>
-        `;
-      }).join('');
-
-      const tabBtc = document.getElementById('tabBtc');
-      const tabPaxg = document.getElementById('tabPaxg');
-      if (key === 'BTC') {
-        tabBtc.className = 'asset-tab rounded-lg bg-mint px-3.5 py-1.5 font-mono text-xs font-semibold text-obsidian transition';
-        tabPaxg.className = 'asset-tab rounded-lg border border-white/10 bg-white/5 px-3.5 py-1.5 font-mono text-xs font-medium text-zinc-300 transition hover:text-white';
-      } else {
-        tabPaxg.className = 'asset-tab rounded-lg bg-mint px-3.5 py-1.5 font-mono text-xs font-semibold text-obsidian transition';
-        tabBtc.className = 'asset-tab rounded-lg border border-white/10 bg-white/5 px-3.5 py-1.5 font-mono text-xs font-medium text-zinc-300 transition hover:text-white';
-      }
-    }
-
-    document.getElementById('tabBtc').addEventListener('click', () => renderAssetTerminal('BTC'));
-    document.getElementById('tabPaxg').addEventListener('click', () => renderAssetTerminal('PAXG'));
-    renderAssetTerminal('BTC');
-
-    // Copy JSON Button
-    document.getElementById('copyDossierBtn').addEventListener('click', () => {
-      const txt = document.getElementById('dossierCode').textContent;
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(txt).then(() => showToast('Execution Audit JSON copied!'));
-      } else {
-        const ta = document.createElement('textarea');
-        ta.value = txt;
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
-        showToast('Execution Audit JSON copied!');
-      }
-    });
-
-    // Section 04: Interactive Architecture Nodes
-    const archDetails = {
-      wallet: {
-        title: 'Your Main Wallet — Zero Deposit Custody Risk',
-        desc: 'You never send trading capital to Meridix. Your USDC stays inside your personal Hyperliquid account controlled strictly by your MetaMask or Rabby private key. Revoke bot permissions in one click at any time.'
-      },
-      agent: {
-        title: 'Trade-Only Agent Key — Cryptographically Locked',
-        desc: 'When you sign ApproveAgent, Hyperliquid registers a dedicated trading key that can open and manage orders on your behalf but is blocked at the protocol layer from initiating withdrawals or transfers. Stored encrypted with AES-256-GCM.'
-      },
-      engine: {
-        title: 'Meridix Isolated Multi-User Queue',
-        desc: 'Each trader runs on an isolated execution queue respecting their personal risk %, leverage cap, daily drawdown stop, and margin bounds—so one user’s account state never affects another.'
-      },
-      hyperliquid: {
-        title: 'Hyperliquid On-Chain Execution & Builder Fee',
-        desc: 'Orders settle natively on Hyperliquid Perpetuals (BTC & PAXG) with exchange-side reduceOnly Hard Stop-Losses, idempotent order protection, and transparent 0.05% on-chain Builder Fees.'
-      }
-    };
-
-    document.querySelectorAll('.arch-node').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.arch-node').forEach((b) => b.classList.remove('active'));
-        btn.classList.add('active');
-        const info = archDetails[btn.dataset.arch];
-        document.getElementById('archDetailTitle').textContent = info.title;
-        document.getElementById('archDetailDesc').textContent = info.desc;
-      });
-    });
-
-    // Section 05: Performance Chart
-    const perfDatasets = {
-      standard: {
-        label: 'Baseline Audited Equity Index (Start = 100)',
-        data: [100.0, 104.2, 129.2, 126.8, 127.5, 128.8, 129.6, 134.75],
-        kpi: { ret: '+34.75%', pf: '1.79', sharpe: '2.90', dd: '14.10%' }
-      },
-      stress: {
-        label: 'High-Friction Stress Equity Index (Start = 100)',
-        data: [100.0, 103.1, 124.0, 121.2, 121.8, 122.4, 123.1, 126.69],
-        kpi: { ret: '+26.69%', pf: '1.58', sharpe: '2.34', dd: '15.80%' }
-      }
-    };
-
-    const ctx = document.getElementById('perfChart').getContext('2d');
-    const grad = ctx.createLinearGradient(0, 0, 0, 280);
-    grad.addColorStop(0, 'rgba(0, 229, 153, 0.30)');
-    grad.addColorStop(1, 'rgba(0, 229, 153, 0.0)');
-
-    const perfChart = new Chart(ctx, {
-      type: 'line',
-      data: {
-        labels: ['Start', 'May 26', 'Jun 26', 'Jul 26', 'Aug 26', 'Sep 26', 'Oct 26', 'Nov–Dec 26'],
-        datasets: [{
-          label: perfDatasets.standard.label,
-          data: perfDatasets.standard.data,
-          borderColor: '#00E599',
-          backgroundColor: grad,
-          borderWidth: 2.5,
-          fill: true,
-          tension: 0.32,
-          pointBackgroundColor: '#FFFFFF',
-          pointBorderColor: '#00E599',
-          pointRadius: 4,
-          pointHoverRadius: 6
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { labels: { color: '#D4D4D8', font: { family: 'JetBrains Mono', size: 11 } } },
-          tooltip: {
-            backgroundColor: '#111318',
-            titleColor: '#FFFFFF',
-            bodyColor: '#00E599',
-            borderColor: '#1E222B',
-            borderWidth: 1,
-            callbacks: {
-              label: (c) => ` Index ${c.parsed.y.toFixed(2)}`
-            }
-          }
-        },
-        scales: {
-          x: {
-            grid: { color: 'rgba(255,255,255,0.04)' },
-            ticks: { color: '#71717A', font: { family: 'JetBrains Mono', size: 11 } }
-          },
-          y: {
-            grid: { color: 'rgba(255,255,255,0.05)' },
-            ticks: {
-              color: '#71717A',
-              font: { family: 'JetBrains Mono', size: 11 },
-              callback: (v) => `${v}`
-            }
+        if (alphaRes.ok) {
+          const a = await alphaRes.json();
+          const cands = (Array.isArray(a.candidates) ? a.candidates : []).slice(0, 5);
+          const box = document.getElementById("lp-alpha-rows");
+          if (box && cands.length) {
+            box.innerHTML = cands.map((c) => {
+              const idx = Math.max(0, Math.min(100, Number(c.ranking_index || 0)));
+              const isBear = c.directional_thesis === "BEARISH";
+              return `<div class="lp-scanner-row">
+                <strong style="font-family:var(--font-mono);font-size:15px">${c.symbol}</strong>
+                <div>
+                  <div style="font-size:12px;color:var(--ink-secondary)">${(c.supporting_evidence || []).slice(0, 2).join(" • ") || "Live Hyperliquid liquidity scan"}</div>
+                  <div class="lp-bar-track"><div class="lp-bar-fill ${isBear ? "is-bear" : ""}" style="width:${idx}%"></div></div>
+                </div>
+                <div style="text-align:right;font-family:var(--font-mono)">
+                  <div style="font-weight:700;font-size:15px">${idx}/100</div>
+                  <div class="${isBear ? "neg-txt" : "pos-txt"}" style="font-size:11px">${c.directional_thesis}</div>
+                </div>
+              </div>`;
+            }).join("");
           }
         }
+      } catch (_err) {
+        /* graceful standby */
       }
-    });
-
-    function setPerfMode(mode) {
-      const ds = perfDatasets[mode];
-      perfChart.data.datasets[0].label = ds.label;
-      perfChart.data.datasets[0].data = ds.data;
-      perfChart.update();
-      document.getElementById('kpiReturn').textContent = ds.kpi.ret;
-      document.getElementById('kpiPf').textContent = ds.kpi.pf;
-      document.getElementById('kpiSharpe').textContent = ds.kpi.sharpe;
-      document.getElementById('kpiDd').textContent = ds.kpi.dd;
-
-      const btnStd = document.getElementById('perfModeStandard');
-      const btnStr = document.getElementById('perfModeStress');
-      if (mode === 'standard') {
-        btnStd.className = 'rounded-lg bg-mint px-3.5 py-2 font-mono text-xs font-semibold text-obsidian transition';
-        btnStr.className = 'rounded-lg border border-white/15 bg-white/5 px-3.5 py-2 font-mono text-xs font-medium text-zinc-300 transition hover:text-white';
-      } else {
-        btnStr.className = 'rounded-lg bg-mint px-3.5 py-2 font-mono text-xs font-semibold text-obsidian transition';
-        btnStd.className = 'rounded-lg border border-white/15 bg-white/5 px-3.5 py-2 font-mono text-xs font-medium text-zinc-300 transition hover:text-white';
-      }
-    }
-    document.getElementById('perfModeStandard').addEventListener('click', () => setPerfMode('standard'));
-    document.getElementById('perfModeStress').addEventListener('click', () => setPerfMode('stress'));
-
-    // Section 06: Billing Toggle
-    const billMonthly = document.getElementById('billMonthly');
-    const billAnnual = document.getElementById('billAnnual');
-    billMonthly.addEventListener('click', () => {
-      document.getElementById('proPrice').textContent = '$19';
-      document.getElementById('deskPrice').textContent = '$49';
-      billMonthly.className = 'rounded-full bg-obsidian px-4 py-1.5 text-xs font-semibold text-white transition';
-      billAnnual.className = 'rounded-full px-4 py-1.5 text-xs font-semibold text-zinc-600 transition hover:text-obsidian';
-    });
-    billAnnual.addEventListener('click', () => {
-      document.getElementById('proPrice').textContent = '$15';
-      document.getElementById('deskPrice').textContent = '$39';
-      billAnnual.className = 'rounded-full bg-obsidian px-4 py-1.5 text-xs font-semibold text-white transition';
-      billMonthly.className = 'rounded-full px-4 py-1.5 text-xs font-semibold text-zinc-600 transition hover:text-obsidian';
-    });
-
-    // Modal & Interactive 3-Step Non-Custodial Onboarding Simulation
-    const modal = document.getElementById('onboardingModal');
-    let wizardStep = 0;
-
-    function updateWizardUI() {
-      const b1 = document.getElementById('wizBadge1');
-      const b2 = document.getElementById('wizBadge2');
-      const b3 = document.getElementById('wizBadge3');
-      const s1 = document.getElementById('wizStep1');
-      const s2 = document.getElementById('wizStep2');
-      const s3 = document.getElementById('wizStep3');
-      const btn = document.getElementById('advanceWizardBtn');
-      const msg = document.getElementById('modalStatusMsg');
-
-      const doneCls = 'flex items-center justify-between rounded-xl border border-mint/50 bg-mint/15 p-3.5';
-      const activeCls = 'flex items-center justify-between rounded-xl border border-mint/40 bg-mint/10 p-3.5';
-      const idleCls = 'flex items-center justify-between rounded-xl border border-white/10 bg-obsidian p-3.5';
-
-      s1.className = wizardStep >= 1 ? doneCls : activeCls;
-      s2.className = wizardStep >= 2 ? doneCls : (wizardStep === 1 ? activeCls : idleCls);
-      s3.className = wizardStep >= 3 ? doneCls : (wizardStep === 2 ? activeCls : idleCls);
-
-      b1.textContent = wizardStep >= 1 ? 'CONNECTED' : 'READY';
-      b2.textContent = wizardStep >= 2 ? 'SIGNED' : (wizardStep === 1 ? 'READY' : 'PENDING');
-      b3.textContent = wizardStep >= 3 ? 'APPROVED' : (wizardStep === 2 ? 'READY' : 'PENDING');
-
-      if (wizardStep === 0) {
-        btn.textContent = 'Simulate Step 1: Connect Wallet';
-        msg.classList.add('hidden');
-      } else if (wizardStep === 1) {
-        btn.textContent = 'Simulate Step 2: Sign ApproveAgent';
-        msg.textContent = 'Connected: 0x71C...9A42 (Hyperliquid Testnet)';
-        msg.classList.remove('hidden');
-      } else if (wizardStep === 2) {
-        btn.textContent = 'Simulate Step 3: Sign ApproveBuilderFee';
-        msg.textContent = 'Trade-Only Agent Key registered & encrypted (AES-256-GCM).';
-        msg.classList.remove('hidden');
-      } else {
-        btn.textContent = 'Ready — Enter Meridix Dashboard';
-        msg.textContent = 'All 3 steps complete! Non-custodial agent & builder fee ready.';
-        msg.classList.remove('hidden');
-      }
-    }
-
-    document.querySelectorAll('[data-open-modal]').forEach((el) => {
-      el.addEventListener('click', () => {
-        const type = el.dataset.openModal;
-        document.getElementById('modalTitle').textContent =
-          type === 'demo' ? 'Launch Free Paper / Testnet Mode' : 'Connect Non-Custodial Wallet';
-        wizardStep = 0;
-        updateWizardUI();
-        modal.classList.remove('hidden');
-        modal.classList.add('flex');
-      });
-    });
-
-    document.getElementById('closeModalBtn').addEventListener('click', () => {
-      modal.classList.add('hidden');
-      modal.classList.remove('flex');
-    });
-    modal.addEventListener('click', (e) => {
-      if (e.target === modal) {
-        modal.classList.add('hidden');
-        modal.classList.remove('flex');
-      }
-    });
-
-    document.getElementById('advanceWizardBtn').addEventListener('click', () => {
-      if (wizardStep < 3) {
-        wizardStep += 1;
-        updateWizardUI();
-      } else {
-        modal.classList.add('hidden');
-        modal.classList.remove('flex');
-        showToast('Meridix Testnet Bot Preview Ready!');
-      }
-    });
-    document.getElementById('resetWizardBtn').addEventListener('click', () => {
-      wizardStep = 0;
-      updateWizardUI();
-    });
+    })();
   </script>
 </body>
 </html>

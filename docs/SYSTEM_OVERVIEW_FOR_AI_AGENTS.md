@@ -12,8 +12,10 @@
 - **Monetization Model (HYBRID):** Fixed Monthly Subscription (`TRADER_PRO`) + On-Chain Hyperliquid Builder Fee (`0.05%`), enforced by `src/meridix/billing_guard.py`.
 - **Database:** Local SQLite WAL (`data/meridix_platform.sqlite3`) + **Supabase PostgreSQL 17 + RLS** (`supabase/migrations/`, Free-Plan rate-limited adapter in `src/meridix/supabase_store.py`).
 - **Frontend & Routing:**
-  - `GET /` → **Landing Page** (`dashboard/src/landing.html` → `dashboard/dist/landing.html`, Neon Obsidian `#050507` + Mint `#00E599`, extracted images `/assets/hero-bg.jpg` & `/assets/meridian-globe.jpg`, 100dvh Hero, full-width light sections).
-  - `GET /app` & `GET /app/*` (`/app/wallet`, `/app/backtest`, `/app/autopsy`, `/app/macro`, `/app/admin`) → **Meridix Dashboard SPA** (`dashboard/src/index.html`, zero-bundler TypeScript compiled by `dashboard/scripts/build.mjs`).
+  - `GET /` → **Landing Page** (`dashboard/src/landing.html` → `dashboard/dist/landing.html`).
+  - `GET /app`, `GET /app/*`, & `GET /terminal` → **MERIDIX Institutional Terminal v2.3** (`dashboard/src/terminal.html`, `terminal_views.ts`, `terminal_app.ts`, `styles/terminal.css` — Bloomberg-grade 4-zone workspace, 6-city clocks, `⌘K` Command Palette, 18 intelligence tabs, Gann/Fib/SMC charting, 9-Agent Command Center & Risk-Gated Paper Blotter).
+  - `GET /legacy-app` & `GET /dashboard` → **Legacy V22/V23 Dashboard SPA** (`dashboard/src/index.html`).
+  - `GET /api/v1/terminal/*` → **24 Institutional Terminal REST Endpoints** (`src/terminal/api_router.py`, backed by `registry_and_contracts.py`, `market_adapters.py`, `intelligence_engines.py`, and `agents_and_risk.py`).
   - `GET /favicon.ico` → Inline SVG Meridix globe-meridian icon.
 
 ---
@@ -91,21 +93,19 @@ Implemented in `src/meridix/hl_perps_guards.py`, `src/meridix/fanout_executor.py
 ```text
 rt-market/
 ├── src/
-│   ├── api/            # main.py (FastAPI + non-blocking warmup), worker.py (15s V23 fast worker), engine_service.py, autopilot.py
-│   ├── quant/          # v23_adaptive_pyramid.py, cycle_alpha_v22.py, indicators_v14..v18.py, smc_ict_volume.py, chart_annotations.py
-│   ├── portfolio/      # v22_cycle_enhanced_2027.py, v21_dual_mode_2027.py, v19..v20
-│   └── meridix/        # crypto_vault.py, platform_store.py, supabase_store.py, billing_guard.py,
-│                       # hl_perps_guards.py, fanout_executor.py, reconciler.py
+│   ├── terminal/       # Institutional Terminal v2.3: registry_and_contracts.py, market_adapters.py,
+│   │                   # intelligence_engines.py (15 modules), agents_and_risk.py (9 agents + risk gate), api_router.py
+│   ├── api/            # main.py (FastAPI + /app -> terminal.html), worker.py (15s V23 fast worker), rate_limiter.py
+│   ├── quant/          # v23_adaptive_pyramid.py, cycle_alpha_v22.py, smc_ict_volume.py, chart_annotations.py
+│   ├── portfolio/      # v22_cycle_enhanced_2027.py, v21_dual_mode_2027.py
+│   └── meridix/        # crypto_vault.py, platform_store.py, supabase_store.py, billing_guard.py, hl_perps_guards.py
 ├── dashboard/
-│   ├── src/            # landing.html, index.html, app.ts, chart.ts, backtest_lab.ts,
-│   │                   # assets/{hero-bg,meridian-globe}.jpg, styles/{design-tokens.json,tokens.css,main.css}
-│   ├── scripts/        # build.mjs (zero-bundler Node TS strip), typecheck.mjs, lint.mjs
-│   ├── wrangler.jsonc  # Cloudflare Workers Static Assets + API reverse proxy config
-│   └── worker.js       # Routes / -> landing.html, /app/* -> index.html, /api/* -> API_ORIGIN
-├── supabase/           # config.jsonc + migrations/ (001_meridix_rls + 002_meridix_billing_and_perps)
-├── infra/              # docker-compose.local.yml (<1.1GB RAM), docker-compose.prod.yml, Caddyfile, deploy-pakaicloud.sh
-├── tests/              # test_v23_adaptive_pyramid, test_cycle_alpha_v22, test_hl_perps_guards, test_rbac_and_billing, test_supabase_store, test_meridix_platform
-└── reports/            # btc_250_mtf_backtest_2026.md, backtest_v22_cycle_alpha_vs_v21.md, backtest_v21_dual_mode_2027_5jt.md
+│   ├── src/            # terminal.html, terminal_app.ts, terminal_views.ts, styles/terminal.css,
+│   │                   # landing.html, index.html, app.ts, chart.ts, replay_recorder.ts
+│   └── scripts/        # build.mjs, typecheck.mjs, lint.mjs
+├── docs/               # SYSTEM_OVERVIEW_FOR_AI_AGENTS.md, MERIDIX_IMPLEMENTATION_PLAN.md,
+│                       # MERIDIX_DATA_CATALOG.md, MERIDIX_RISK_POLICY.md, MERIDIX_ACCEPTANCE_MATRIX.md
+└── tests/              # test_meridix_terminal.py, test_smc_structure_causality.py, test_v23_adaptive_pyramid.py, ...
 ```
 
 ---

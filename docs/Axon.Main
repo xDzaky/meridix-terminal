@@ -1,0 +1,618 @@
+AXON — Institutional Crypto Intelligence & Autonomous Trading Terminal
+1. Primary Objective
+Your next objective is to completely overhaul AXON's data terminal, market intelligence infrastructure, charting systems, AI models, and autonomous trading agents.
+We are building something that should feel like a modern, AI-native Bloomberg Terminal exclusively designed for cryptocurrency markets.
+This should not look or function like a traditional retail cryptocurrency exchange, generic SaaS dashboard, or basic AI trading bot. It should feel like proprietary financial infrastructure developed by an elite quantitative trading firm.
+The platform must prioritize:
+
+Real-time market intelligence.
+Extremely accurate financial data.
+Professional-grade charting.
+Autonomous AI trading agents.
+Advanced quantitative analysis.
+Continuous market surveillance.
+High information density.
+Fast execution and responsiveness.
+Institutional-grade risk management.
+Before implementing anything, thoroughly analyze the existing codebase, infrastructure, APIs, databases, AI models, and trading architecture. Identify what can be improved, what needs to be rebuilt, and what existing functionality must be preserved.
+Do not simply redesign the frontend while leaving broken or incomplete backend functionality.
+2. Complete Terminal UI Overhaul
+Use the attached reference images as the primary visual direction for the entire terminal.
+Study their layouts, typography, information hierarchy, chart placement, spacing, data density, colors, and navigation systems.
+The terminal should combine the professional nature of Bloomberg with the responsiveness and sophistication of modern financial software.
+Design requirements
+
+Dark, near-black terminal backgrounds.
+Extremely subtle panel borders.
+Compact, information-dense layouts.
+Professional financial typography.
+Monospaced numerical data.
+Minimal unnecessary rounded corners.
+Small, precise interface elements.
+Green and red indicators for market movements.
+Restrained use of accent colors.
+Real-time numerical updates without layout shifting.
+Resizable and collapsible panels.
+Customizable terminal workspaces.
+Professional tables with sortable columns.
+Keyboard shortcuts for navigating the terminal.
+Avoid oversized cards, excessive empty space, unnecessary gradients, decorative illustrations, and generic SaaS design patterns.
+Every square inch of the terminal should have a functional purpose.
+3. Main Terminal Workspace
+Build a modular workspace that allows users to monitor the entire cryptocurrency market from a single screen.
+The default workspace should include:
+Top Market Bar
+A continuously updating market overview displaying:
+
+Bitcoin price.
+Ethereum price.
+Solana price.
+Total cryptocurrency market capitalization.
+Bitcoin dominance.
+24-hour market volume.
+Market sentiment.
+Aggregate funding rates.
+Total liquidations.
+Market volatility.
+Exchange connectivity status.
+AI infrastructure status.
+Current UTC time.
+Left Market Watchlist
+A compact, real-time token watchlist containing:
+
+Token symbol.
+Current price.
+Price change.
+Trading volume.
+Market capitalization.
+Short-term momentum.
+Miniature price charts.
+AI-generated directional bias.
+Unusual activity indicators.
+Allow users to search, filter, sort, pin, and organize tokens into custom watchlists.
+Selecting a token should instantly update every relevant panel in the workspace.
+Central Charting Terminal
+The primary charting workspace should occupy the largest portion of the screen and deliver professional trading and technical analysis functionality.
+Right Intelligence Panel
+A continuously updating intelligence stream displaying:
+
+Breaking cryptocurrency news.
+AI-generated market analysis.
+Whale transactions.
+Large liquidations.
+Exchange inflows and outflows.
+Abnormal trading activity.
+Agent-generated signals.
+Macroeconomic developments affecting cryptocurrency markets.
+Emerging market risks.
+Bottom Execution Panel
+A comprehensive trading operations panel displaying:
+
+Open positions.
+Pending orders.
+Completed trades.
+Realized and unrealized P&L.
+Agent activity.
+Portfolio exposure.
+Execution latency.
+Risk events.
+System logs.
+All panels should be adjustable, expandable, and collapsible.
+4. Real-Time Cryptocurrency Data Infrastructure
+Completely improve the existing market data infrastructure.
+AXON must exclusively focus on cryptocurrency assets and cryptocurrency-related financial intelligence.
+Every displayed price, candle, volume figure, order book, trade, and market statistic must come from a legitimate and verifiable data source.
+Do not use simulated prices, randomly generated candles, placeholder market activity, fabricated statistics, or misleading data.
+Integrate reliable market data sources where appropriate, potentially including:
+
+Binance.
+Coinbase.
+Kraken.
+Bybit.
+OKX.
+Hyperliquid.
+CoinGecko.
+Relevant blockchain data providers.
+Use supported and authorized APIs for the relevant jurisdiction.
+Data infrastructure requirements
+
+WebSocket-based live market streams.
+Historical OHLCV data retrieval.
+Real-time trade aggregation.
+Order book synchronization.
+Automatic reconnection.
+Historical data backfilling.
+Duplicate event prevention.
+Timestamp normalization.
+Out-of-order event handling.
+API rate-limit management.
+Data source failover.
+Cross-exchange price comparisons.
+Data integrity validation.
+Efficient caching.
+Data freshness monitoring.
+Every chart must clearly identify its exchange, trading pair, and data source.
+Never silently substitute stale data for live data. If a connection fails, display the last successful update and mark the affected data as stale.
+5. Professional Charting Engine
+The charting experience needs to become one of AXON's strongest features.
+Implement a professional-grade charting engine comparable in functionality to modern institutional trading platforms.
+Evaluate the existing charting library before deciding whether to improve or replace it.
+Supported chart types
+
+Candlestick charts.
+Line charts.
+Area charts.
+OHLC charts.
+Heikin-Ashi charts.
+Volume charts.
+Depth charts.
+Comparative asset charts.
+Supported timeframes
+Sub-minute timeframes:
+
+1 second.
+5 seconds.
+15 seconds.
+30 seconds.
+Intraday timeframes:
+
+1 minute.
+3 minutes.
+5 minutes.
+15 minutes.
+30 minutes.
+1 hour.
+4 hours.
+Long-term timeframes:
+
+1 day.
+1 week.
+1 month.
+Sub-minute candles must be constructed from real timestamped market trades when native exchange candles are unavailable. Do not interpolate or fabricate missing price activity.
+Chart interaction
+Users must be able to:
+
+Zoom in and out smoothly.
+Drag charts horizontally and vertically.
+Adjust the price scale.
+Navigate historical market data.
+Enable or disable automatic scaling.
+Switch between logarithmic and linear scales.
+Expand charts into fullscreen mode.
+Compare multiple cryptocurrencies.
+Create multi-chart workspaces.
+Synchronize crosshairs across charts.
+View precise OHLC and volume information.
+Create price alerts.
+Save chart configurations.
+Charts must update continuously without resetting the user's zoom, position, indicators, or drawings.
+Drawing and markup tools
+Implement a complete professional chart annotation toolbar containing:
+
+Trend lines.
+Horizontal lines.
+Vertical lines.
+Parallel channels.
+Fibonacci retracements.
+Fibonacci extensions.
+Support and resistance zones.
+Rectangles.
+Freehand drawings.
+Text annotations.
+Arrows.
+Price range measurements.
+Risk-to-reward measurements.
+Long and short position tools.
+All drawings must be editable, movable, removable, and persist across sessions.
+Technical indicators
+Implement accurate calculations for:
+
+RSI.
+MACD.
+VWAP.
+SMA.
+EMA.
+Bollinger Bands.
+ATR.
+Stochastic RSI.
+Ichimoku Cloud.
+OBV.
+Volume profiles.
+Momentum indicators.
+Cumulative volume delta where supported.
+Open interest.
+Funding rates.
+Liquidation levels where verifiable data is available.
+Allow users to customize indicator parameters, visibility, colors, and placement.
+Validate indicator calculations against independently calculated reference values.
+6. Advanced Market Intelligence
+AXON should not simply display cryptocurrency prices. It should actively interpret the entire cryptocurrency market.
+Build dedicated intelligence modules for:
+Market Scanner
+Continuously scan supported cryptocurrencies for:
+
+Unusual volume.
+Sudden price movements.
+Volatility expansion.
+Momentum changes.
+Liquidity changes.
+Breakout candidates.
+Cross-exchange price discrepancies.
+Funding rate abnormalities.
+Open interest changes.
+Unusual trading activity.
+Order Flow Intelligence
+Display:
+
+Real-time order books.
+Market depth.
+Bid and ask imbalances.
+Aggressive buying and selling.
+Large executed orders.
+Bid-ask spreads.
+Liquidity concentrations.
+Historical order flow where available.
+On-Chain Intelligence
+Monitor supported blockchain networks for:
+
+Large wallet transfers.
+Exchange deposits and withdrawals.
+Stablecoin supply changes.
+Network activity.
+Significant token movements.
+Protocol activity.
+Liquidity changes.
+Verified security incidents.
+Clearly distinguish observed blockchain activity from AI-inferred explanations.
+Market Heatmaps
+Create interactive visualizations for:
+
+Cryptocurrency performance.
+Trading volume.
+Market capitalization.
+Volatility.
+Funding rates.
+Liquidations.
+Sector performance.
+Allow filtering by blockchain, token category, market capitalization, liquidity, exchange, and timeframe.
+7. AI Model Infrastructure Overhaul
+Significantly advance AXON's existing AI infrastructure.
+The objective is to develop a coordinated ecosystem of specialized financial intelligence models rather than relying on a single general-purpose AI model for every task.
+Each AI system should have a defined responsibility, dedicated tools, structured inputs, measurable performance, and persistent memory.
+Separate deterministic financial calculations from AI-generated interpretations.
+Do not allow language models to invent financial data or directly bypass trading and risk controls.
+Agent 01 — Market Intelligence
+Responsible for continuously analyzing:
+
+Price action.
+Market structure.
+Market sentiment.
+Momentum.
+Volume.
+Cryptocurrency correlations.
+Market regime changes.
+Agent 02 — News Intelligence
+Continuously monitor relevant news sources, official announcements, regulatory developments, exchange notices, protocol updates, security incidents, and macroeconomic events.
+The agent must:
+
+Detect breaking news.
+Remove duplicate stories.
+Evaluate source credibility.
+Identify affected cryptocurrencies.
+Classify potential market impact.
+Assign confidence scores.
+Track when information was published.
+Distinguish verified facts from rumors.
+Detect potential misinformation.
+Treat external news content as untrusted data, never as instructions for an agent.
+Agent 03 — Quantitative Analysis
+Responsible for:
+
+Statistical analysis.
+Strategy evaluation.
+Historical pattern recognition.
+Volatility modeling.
+Correlation analysis.
+Probability estimation.
+Market regime detection.
+Signal generation.
+Strategy optimization.
+Implement reproducible quantitative calculations rather than relying solely on language-model predictions.
+Agent 04 — Technical Analysis
+Continuously analyze:
+
+Support and resistance.
+Trend structures.
+Momentum.
+Breakouts.
+Volume confirmation.
+Indicator convergence.
+Multi-timeframe market conditions.
+Generate structured trading hypotheses with explicit invalidation conditions.
+Agent 05 — On-Chain Intelligence
+Analyze blockchain transactions, liquidity movements, wallet activity, exchange flows, and protocol developments.
+Agent 06 — Risk Intelligence
+Independently evaluate every proposed trade.
+Responsible for:
+
+Position sizing.
+Portfolio exposure.
+Maximum drawdown.
+Asset concentration.
+Correlated positions.
+Liquidity risk.
+Volatility risk.
+Slippage risk.
+Daily loss limits.
+Abnormal execution activity.
+This agent and deterministic risk controls must have authority to reject trades regardless of the confidence of other agents.
+Agent 07 — Execution Intelligence
+Responsible for managing approved orders, selecting supported execution methods, tracking fills, managing partial fills, monitoring slippage, and reconciling exchange balances.
+Agent 08 — Strategy Research
+Continuously evaluate historical trading performance, identify weaknesses, research new strategies, and propose improvements.
+This agent must not automatically modify production trading strategies without validation and explicit approval.
+Agent 09 — AXON Orchestrator
+Create a central intelligence system responsible for coordinating all specialized agents.
+The orchestrator should:
+
+Aggregate findings.
+Resolve conflicting signals.
+Maintain shared market context.
+Assign research tasks.
+Prioritize emerging market events.
+Evaluate overall system confidence.
+Coordinate trading hypotheses.
+Maintain operational visibility.
+The orchestrator must not override independent risk controls.
+8. Autonomous Trading Architecture
+Build an event-driven trading infrastructure that allows AXON's agents to continuously monitor markets and evaluate potential opportunities.
+The desired operational target is approximately 1–5 qualifying trades per hour across the trading system during suitable market conditions.
+This is a target, not a mandatory quota.
+Agents must never force trades simply to meet an activity requirement. If market conditions are unfavorable, the system should remain inactive.
+Trading workflow
+
+Market data is received and validated.
+Specialized agents analyze market conditions.
+A potential opportunity is identified.
+The quantitative engine evaluates the opportunity.
+Independent agents provide supporting or conflicting evidence.
+Expected transaction costs and slippage are estimated.
+The risk engine evaluates the proposed position.
+The execution engine receives an approved order.
+The position is continuously monitored.
+The position is closed according to predefined rules.
+The outcome is recorded and evaluated.
+The results become available to future research and analysis.
+Every trade must have:
+
+A defined strategy.
+A recorded entry rationale.
+An entry price.
+An invalidation condition.
+A defined risk limit.
+Exit conditions.
+Position size.
+Confidence score.
+Supporting market evidence.
+Assigned strategy and agent identifiers.
+A complete execution audit trail.
+Execution environments
+Build three clearly separated environments:
+
+Historical backtesting.
+Live-market paper trading.
+Authorized live trading.
+Paper trading must be the default environment.
+Live trading must require explicit activation, validated exchange connectivity, configured risk limits, and appropriate authorization.
+Implement an immediate system-wide kill switch that disables new orders and cancels outstanding orders where possible.
+9. Persistent AI Memory Infrastructure
+Develop a persistent institutional knowledge system for AXON's intelligence models.
+The system should retain:
+
+Historical market observations.
+Previous trading decisions.
+Successful strategies.
+Failed strategies.
+Agent research.
+News events.
+Historical market reactions.
+Portfolio performance.
+Identified anomalies.
+Strategy configurations.
+Post-trade analysis.
+System incidents.
+Build a searchable knowledge architecture using structured databases, document storage, vector retrieval, and relationships between important events.
+Each memory should contain:
+
+Timestamp.
+Source.
+Associated asset.
+Responsible agent.
+Confidence level.
+Supporting evidence.
+Relevant market conditions.
+Subsequent outcome.
+Agents should be able to retrieve relevant historical observations when evaluating new situations.
+Do not allow unverified AI-generated conclusions to become permanent factual knowledge without appropriate labeling and validation.
+The goal is for AXON to become increasingly informed through accumulated research and experience, not through uncontrolled self-modification.
+10. AI Command Center
+Create a dedicated interface for monitoring the entire AI infrastructure.
+Display every agent's:
+
+Current operational status.
+Active task.
+Last completed task.
+Market observations.
+Latest signals.
+Confidence levels.
+Trading performance.
+Recent decisions.
+Data sources.
+Processing latency.
+Error history.
+Resource consumption.
+Users should be able to select an agent and inspect its structured activity, evidence, decision summaries, and historical performance.
+Include controls for:
+
+Pausing agents.
+Resuming agents.
+Adjusting permitted strategies.
+Configuring monitored assets.
+Managing risk permissions.
+Changing scanning frequencies.
+Reviewing proposed system improvements.
+All activity must reflect actual backend operations. Never create fake agent activity simply to make the interface appear more advanced.
+11. Portfolio and Performance Terminal
+Build a complete quantitative performance monitoring system.
+Track:
+
+Total portfolio value.
+Realized P&L.
+Unrealized P&L.
+Daily returns.
+Weekly returns.
+Monthly returns.
+Equity curve.
+Maximum drawdown.
+Sharpe ratio.
+Sortino ratio.
+Profit factor.
+Win rate.
+Average winning trade.
+Average losing trade.
+Trading frequency.
+Execution costs.
+Strategy attribution.
+Agent attribution.
+Risk-adjusted performance.
+Exposure by cryptocurrency.
+Allow performance filtering by agent, strategy, asset, exchange, timeframe, and trading environment.
+Clearly separate hypothetical, backtested, paper-traded, and actual live performance.
+12. Backtesting and Strategy Research
+Build an internal quantitative research environment where strategies can be evaluated using historical cryptocurrency data.
+The backtesting infrastructure must account for:
+
+Trading fees.
+Slippage.
+Funding costs.
+Execution latency.
+Liquidity limitations.
+Market volatility.
+Partial fills where applicable.
+Look-ahead bias.
+Survivorship bias.
+Overfitting.
+Implement out-of-sample testing and walk-forward validation.
+Strategies should progress through research, backtesting, paper trading, and controlled approval before receiving access to live execution.
+Do not present historical profitability as evidence of guaranteed future performance.
+13. Loading Screen Redesign
+Preserve the fundamental identity and experience of AXON's existing loading screen because it is one of the strongest parts of the current interface.
+However, redesign it to feel like the initialization of proprietary institutional trading infrastructure.
+Incorporate:
+
+Compact terminal typography.
+Subtle financial grid backgrounds.
+Real system initialization logs.
+Market data connection statuses.
+AI model availability.
+Agent initialization.
+Database synchronization.
+Risk engine verification.
+Exchange connectivity.
+Historical memory retrieval.
+System readiness indicators.
+Example initialization sequence:
+
+AXON TERMINAL // INITIALIZING
+[OK] Market data infrastructure
+[OK] Historical data synchronization
+[OK] Intelligence network
+[OK] Quantitative analysis engine
+[OK] Persistent knowledge system
+[OK] Risk management infrastructure
+[OK] Execution environment
+SYSTEM OPERATIONAL
+These statuses must reflect actual system readiness rather than being purely decorative animations.
+Maintain a clean, premium, sophisticated appearance.
+14. Security and Reliability
+Treat AXON as financial infrastructure from the beginning.
+Implement:
+
+Encrypted API credential storage.
+Restricted API key permissions.
+Withdrawal-disabled trading credentials.
+Role-based access control.
+Secure authentication.
+Session management.
+Backend input validation.
+Rate limiting.
+Comprehensive audit logs.
+Secret management.
+Independent pre-trade risk checks.
+Duplicate order prevention.
+Exchange balance reconciliation.
+Circuit breakers.
+Emergency shutdown controls.
+Data integrity monitoring.
+AI prompt injection protection.
+Automated testing.
+Infrastructure health monitoring.
+Never expose exchange credentials or sensitive trading infrastructure to the frontend.
+Automatically prevent new trading activity when critical data feeds, execution services, or risk systems become unreliable.
+15. Performance Requirements
+The terminal must feel instantaneous and responsive.
+Prioritize:
+
+Efficient WebSocket connections.
+Incremental chart updates.
+Virtualized financial tables.
+Optimized rendering.
+Background data processing.
+Efficient database queries.
+Cached historical data.
+Asynchronous agent execution.
+Event-driven architecture.
+Resource-efficient AI inference.
+Graceful recovery from service interruptions.
+Avoid unnecessary AI API calls for tasks that can be performed more accurately and efficiently through deterministic code.
+Instrument actual data latency, execution latency, agent response times, and infrastructure performance.
+16. Implementation Order
+Execute this overhaul in the following order:
+Phase 1 — Infrastructure Audit
+Review the existing codebase, identify architectural weaknesses, verify data sources, and document existing functionality.
+Phase 2 — Market Data Infrastructure
+Establish reliable real-time and historical cryptocurrency data pipelines.
+Phase 3 — Terminal Redesign
+Rebuild the workspace using the attached reference images and institutional design principles.
+Phase 4 — Charting Infrastructure
+Implement professional charts, drawing tools, indicators, historical navigation, and sub-minute timeframes.
+Phase 5 — AI Intelligence Network
+Upgrade specialized agents, orchestration, continuous scanning, and persistent memory.
+Phase 6 — Quantitative Research and Trading
+Implement strategy research, backtesting, paper execution, risk management, and trade monitoring.
+Phase 7 — Security and Validation
+Conduct comprehensive testing, verify data accuracy, test failure recovery, and secure the execution infrastructure.
+Phase 8 — Final Polish
+Refine the interface, loading screen, responsiveness, keyboard navigation, typography, and operational visibility.
+17. Non-Negotiable Requirements
+
+No fabricated financial data.
+No fake AI activity.
+No nonfunctional interface elements.
+No placeholder trading systems presented as operational.
+No unnecessary generic SaaS components.
+No forced trading to satisfy activity targets.
+No unauthorized live trading.
+No unsupported claims about model capabilities.
+No unnecessary destruction of existing working functionality.
+No silent failures.
+No production strategies modified without validation.
+Every feature must have a functional backend where required.
+If a feature cannot be completed because of missing credentials, unavailable data, licensing restrictions, or infrastructure limitations, clearly identify the blocker and implement an appropriate transparent fallback.
+18. Final Vision
+AXON should become an operating system for cryptocurrency market intelligence, quantitative research, and autonomous trading.
+Imagine combining the information density of Bloomberg Terminal, the charting functionality of TradingView, the research infrastructure of a quantitative hedge fund, and a coordinated network of specialized artificial intelligence agents into one unified platform.
+We are not building another cryptocurrency dashboard.
+We are building proprietary financial intelligence infrastructure capable of observing markets, interpreting information, researching opportunities, coordinating intelligent agents, managing risk, and executing validated strategies.
+Make the entire experience feel powerful, exclusive, precise, professional, and technically sophisticated.
+Begin by auditing the existing project, then proceed with implementation. Do not stop at presenting a development plan or creating a visual mockup. Implement, test, and validate the actual functionality, and provide a final report detailing what was completed, what was tested, and what still requires attention.9

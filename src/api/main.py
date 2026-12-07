@@ -43,6 +43,13 @@ from src.core.schemas import (
     ScoredNewsItem,
 )
 from src.data_lake.loader_duckdb import get_data_lake
+from src.terminal.api_router import (
+    router as terminal_router,
+)
+from src.terminal.api_router import (
+    start_autonomous_engine,
+    stop_autonomous_engine,
+)
 
 DASHBOARD_DIST_DIR = PROJECT_ROOT / "dashboard" / "dist"
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -122,9 +129,12 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
                 logging.getLogger(__name__).warning("Background warmup warning: %s", exc)
 
         warmup_task = asyncio.create_task(_background_warmup())
+        if os.getenv("MERIDIX_DISABLE_AUTOPILOT_LOOP", "") != "1":
+            start_autonomous_engine()
         try:
             yield
         finally:
+            await stop_autonomous_engine()
             warmup_task.cancel()
             await engine.shutdown()
 
@@ -158,6 +168,7 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
         allow_headers=["Authorization", "Content-Type", "X-Requested-With", "X-Meridix-Nonce"],
     )
     app.include_router(billing_webhooks_router)
+    app.include_router(terminal_router)
 
     @app.middleware("http")
     async def security_and_ratelimit_middleware(request: Request, call_next: Any) -> Any:
@@ -1830,9 +1841,17 @@ def create_app(service_override: SignalIntelligenceService | None = None) -> Fas
 
         @app.get("/app", include_in_schema=False)
         @app.get("/app/{subpath:path}", include_in_schema=False)
-        @app.get("/dashboard", include_in_schema=False)
-        async def serve_dashboard_app(subpath: str = "") -> FileResponse:
+        @app.get("/terminal", include_in_schema=False)
+        async def serve_terminal_app(subpath: str = "") -> FileResponse:
             _ = subpath
+            terminal = DASHBOARD_DIST_DIR / "terminal.html"
+            if terminal.is_file():
+                return FileResponse(str(terminal))
+            return FileResponse(str(DASHBOARD_DIST_DIR / "index.html"))
+
+        @app.get("/legacy-app", include_in_schema=False)
+        @app.get("/dashboard", include_in_schema=False)
+        async def serve_dashboard_app() -> FileResponse:
             return FileResponse(str(DASHBOARD_DIST_DIR / "index.html"))
 
     return app

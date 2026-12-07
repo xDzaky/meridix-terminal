@@ -41,21 +41,31 @@ const onboardingTs = stripModuleExports(readFileSync(join(srcDir, "onboarding.ts
 const compiledOnboardingJs = stripTypeScriptTypes(`${authTs}\n\n${walletTs}\n\n${onboardingTs}`, { mode: "strip" });
 writeFileSync(join(assetsDir, "onboarding.js"), compiledOnboardingJs, "utf-8");
 
+// Compile institutional MERIDIX Terminal (terminal_views.ts + terminal_app.ts -> dist/assets/terminal.js)
+const termViewsTs = stripModuleExports(readFileSync(join(srcDir, "terminal_views.ts"), "utf-8"));
+const termAppTs = stripModuleExports(readFileSync(join(srcDir, "terminal_app.ts"), "utf-8"));
+const compiledTermJs = stripTypeScriptTypes(`${termViewsTs}\n\n${termAppTs}`, { mode: "strip" });
+writeFileSync(join(assetsDir, "terminal.js"), compiledTermJs, "utf-8");
+
 // Bundle TradingView lightweight-charts standalone runtime into dist/assets/
 const lwcSrc = join(root, "node_modules", "lightweight-charts", "dist", "lightweight-charts.standalone.production.js");
 if (existsSync(lwcSrc)) {
   copyFileSync(lwcSrc, join(assetsDir, "lightweight-charts.js"));
 }
 
-// Concatenate single-source-of-truth tokens.css + main.css
+// Concatenate single-source-of-truth tokens.css + main.css (and tokens.css + terminal.css)
 const tokensCss = readFileSync(join(srcDir, "styles", "tokens.css"), "utf-8");
 const mainCss = readFileSync(join(srcDir, "styles", "main.css"), "utf-8");
 writeFileSync(join(assetsDir, "styles.css"), `${tokensCss}\n${mainCss}`, "utf-8");
+const terminalCss = readFileSync(join(srcDir, "styles", "terminal.css"), "utf-8");
+writeFileSync(join(assetsDir, "terminal.css"), `${tokensCss}\n${terminalCss}`, "utf-8");
 
-// Copy index.html + app.html (for Cloudflare Pages pretty-URL routing) + landing.html + extracted landing images
+// Copy index.html + terminal.html + app.html + landing.html + extracted landing images
 const html = readFileSync(join(srcDir, "index.html"), "utf-8");
 writeFileSync(join(distDir, "index.html"), html, "utf-8");
-writeFileSync(join(distDir, "app.html"), html, "utf-8");
+const terminalHtml = readFileSync(join(srcDir, "terminal.html"), "utf-8");
+writeFileSync(join(distDir, "terminal.html"), terminalHtml, "utf-8");
+writeFileSync(join(distDir, "app.html"), terminalHtml, "utf-8");
 
 const landingSrc = join(srcDir, "landing.html");
 if (existsSync(landingSrc)) {

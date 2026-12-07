@@ -1,35 +1,27 @@
-# MERIDIX — Non-Custodial 24/7 Quantitative Trading & Signal Platform (`BTC` & `XAU/PAXG`)
+# MERIDIX — Institutional Multi-Crypto & Gold Quantitative Intelligence Terminal (`v2.3`)
 
-Platform kuantitatif *real-time* dan eksekusi *non-custodial* lintas aset untuk **Bitcoin (`BTC/USDT` / `BTC-PERP`)** dan **Spot Gold (`XAU/USD` / `PAXG-PERP`)** berbasis **V23 Adaptive Shield & BEP-Gated 6x Pyramid** (`$250 → $8,437`, `+3,274.8%` BTC 2026 · Sharpe `4.49` · Max DD `29.2%` · 15s Fast Worker) di atas fondasi **V22 Multi-Repo Cycle-Alpha** (`+4,924%` FY 2026 · `86.32%` Blind OOS Win/BEP · PF `4.84`), **6-Factor Multi-Confluence + SMC/ICT Auto-Draw**, **5 Hyperliquid Perps Safety Guards**, **Hybrid Billing Gate (Subscription + 0.05% On-Chain Builder Fee)**, **Supabase PostgreSQL 17 + RLS**, serta **Neon Obsidian Landing Page (`/`) + TradingView Dashboard (`/app`)**.
+Terminal intelijen pasar institusional *real-time*, riset kuantitatif *zero-lookahead*, dan simulasi eksekusi *paper-trading* berpagar risiko untuk **11 Instrumen Utama (`BTC`, `ETH`, `SOL`, `HYPE`, `BNB`, `LINK`, `XRP`, `DOGE`, `AVAX`, `SUI`, serta `PAXG` / `XAU` Gold)** — menggabungkan **15 Modul Intelijen Mikrostruktur & Derivat (`src/terminal/`)**, **9 Agen Spesialis Otonom (`AGT-01`..`AGT-09`)**, **Independent Pre-Trade Risk Firewall (`LIVE` Hard-Locked OFF)**, **V23 Adaptive Shield & BEP-Gated 6x Pyramid** (`$250 → $8,437`, `+3,274.8%` BTC 2026 · Sharpe `4.49` · Max DD `29.2%`), serta **Bloomberg-Grade Dark Terminal UI (`/app` & `/terminal`)**.
 
 > ### 🤖 Arahan Wajib untuk AI Agent (Baca Ini Terlebih Dahulu!)
-> Jika kamu adalah AI Agent yang membuka repository ini di sesi/chat baru (termasuk jika akses ke commit diff GitHub terbatas), **cukup baca dokumen di repo ini sesuai urutan berikut** untuk memahami 100% arsitektur, rumus, endpoint, dan aturan keamanan proyek:
-> 1. **[docs/SYSTEM_OVERVIEW_FOR_AI_AGENTS.md](docs/SYSTEM_OVERVIEW_FOR_AI_AGENTS.md)** — **Master System Snapshot** (arsitektur lengkap, routing `/` & `/app/*`, V22 Cycle-Alpha, 5 Hyperliquid Guards, semua endpoint API, peta folder, dan perintah test/verifikasi).
-> 2. **[AGENT_HANDOFF_2027.md](AGENT_HANDOFF_2027.md)** — Playbook operasional 24/7 & disiplin eksekusi real money.
-> 3. **[reports/backtest_v22_cycle_alpha_vs_v21.md](reports/backtest_v22_cycle_alpha_vs_v21.md)** — Bukti hasil backtest terverifikasi **V22 Multi-Repo Cycle-Alpha vs V21 Dual-Mode**.
-> 4. **[docs/meridix-complete-local-to-production-blueprint.md](docs/meridix-complete-local-to-production-blueprint.md)** — Blueprint Local Testnet → Pakaicloud Production.
-> 5. **[docs/meridix-landing-integration-and-dashboard-redesign-prd.md](docs/meridix-landing-integration-and-dashboard-redesign-prd.md)** — Spesifikasi Landing Page (`/`) + Neon Obsidian Dashboard (`/app/*`) + RBAC IP Shield.
+> Jika kamu adalah AI Agent yang membuka repository ini di sesi/chat baru (termasuk jika akses ke URL/commit diff GitHub terbatas), **cukup baca dokumen mandiri di repo ini sesuai urutan berikut** untuk memahami 100% arsitektur, rumus, endpoint, dan aturan keamanan proyek:
+> 1. **[docs/SYSTEM_OVERVIEW_FOR_AI_AGENTS.md](docs/SYSTEM_OVERVIEW_FOR_AI_AGENTS.md)** — **Master System Snapshot** (arsitektur lengkap Terminal v2.3, 15 modul `/api/v1/terminal/*`, V23/V22 quant engine, 9 agen, dan perintah verifikasi).
+> 2. **[docs/MERIDIX_IMPLEMENTATION_PLAN.md](docs/MERIDIX_IMPLEMENTATION_PLAN.md)** — Arsitektur & blueprint implementasi 15 sistem intelijen MERIDIX Institutional Terminal.
+> 3. **[docs/MERIDIX_DATA_CATALOG.md](docs/MERIDIX_DATA_CATALOG.md)** — Katalog sumber data resmi, pemisahan *Observed vs Modeled/Estimated*, dan nama variabel `.env` (tanpa nilai rahasia).
+> 4. **[docs/MERIDIX_RISK_POLICY.md](docs/MERIDIX_RISK_POLICY.md)** — Kebijakan risiko *pre-trade* deterministik, batas *sizing*, *Kill-Switch*, dan kunci pengaman `LIVE` *hard-disabled*.
+> 5. **[docs/MERIDIX_ACCEPTANCE_MATRIX.md](docs/MERIDIX_ACCEPTANCE_MATRIX.md)** — Matriks status verifikasi 15 modul intelijen dan subsistem inti.
 
 ---
 
-## Dokumentasi Lengkap
+## Dokumentasi Aktif di Repository
 
 | Dokumen | Isi & Cakupan |
 | :--- | :--- |
-| **[docs/SYSTEM_OVERVIEW_FOR_AI_AGENTS.md](docs/SYSTEM_OVERVIEW_FOR_AI_AGENTS.md)** | **Referensi utama mandiri untuk AI Agent & Developer (cukup baca file ini + README untuk paham seluruh sistem MERIDIX V22/V23 tanpa perlu akses URL/commit diff GitHub).** |
-| **[reports/btc_250_mtf_backtest_2026.md](reports/btc_250_mtf_backtest_2026.md)** | **Laporan lengkap backtest BTC `$250` semua timeframe (`1D`–`5m`), Cross-TF Stacking, & V23 BEP-Gated 6x Pyramid (`$250 → $8,437`, Sharpe `4.49`, Max DD `29.2%`, 2x Stress `$7,213`).** |
-| **[reports/backtest_v22_cycle_alpha_vs_v21.md](reports/backtest_v22_cycle_alpha_vs_v21.md)** | **Laporan ablasi V22 Multi-Repo Cycle-Alpha vs V21 Dual-Mode (Rp5jt → Rp251,22jt, 84.91% FY / 86.32% OOS Win/BEP, PF 4.13 / 4.84, Sharpe 2.74).** |
-| **[AGENT_HANDOFF_2027.md](AGENT_HANDOFF_2027.md)** | Master AI Agent Handoff & Playbook Eksekusi 24/7 (Dual-Mode, Auto-BEP, SL Self-Learning). |
-| **[docs/meridix-complete-local-to-production-blueprint.md](docs/meridix-complete-local-to-production-blueprint.md)** | Blueprint lengkap Local Testnet → Pakaicloud Production (Hybrid Billing, RBAC, 5 Hyperliquid Perps Guards, Reconciler, Supabase RLS). |
-| **[docs/meridix-landing-integration-and-dashboard-redesign-prd.md](docs/meridix-landing-integration-and-dashboard-redesign-prd.md)** | Integrasi Landing Page (`/`), routing `/app/*`, Neon Obsidian UI (`#050507` + `#00E599`), dan RBAC IP Shield. |
-| **[docs/meridix-final-platform-architecture-prd.md](docs/meridix-final-platform-architecture-prd.md)** | Arsitektur platform multi-user non-custodial MERIDIX (`ApproveAgent` + `ApproveBuilderFee`). |
-| **[docs/USER_GUIDE_AND_ROADMAP.md](docs/USER_GUIDE_AND_ROADMAP.md)** | Panduan alur user (UI / AFK / Docker), peta fitur, sumber referensi open-source, dan SOP kalibrasi. |
-| **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** | Arsitektur 6-Layer *event-driven*, alur data *hot/warm/cold path*, skema TimescaleDB & Redis Streams, strategi *fallback* & anti-overwrite `429`, serta isolasi keamanan. |
-| **[docs/QUANT_METHODOLOGY.md](docs/QUANT_METHODOLOGY.md)** | Seluruh rumus matematika faktor (HTF EMA, SuperTrend, RSI/MACD/Divergence, TTM Squeeze, VWAP/VP, CVD/OI/Funding, FRED Net Liquidity, CFTC COT, ETF/MVRV, FinBERT Decay, Kronos), bobot komposit, *Hard Gates*, ATR Sizing, dan HRP/CVaR. |
-| **[docs/API_AND_OPERATIONS.md](docs/API_AND_OPERATIONS.md)** | Referensi lengkap REST API & WebSocket `/ws/signals`, konfigurasi `.env`, panduan menjalankan lokal & Docker Compose, alur eksekusi *Signal-First*, dan notifikasi Telegram. |
-| **[DESIGN.md](DESIGN.md)** | Sistem desain token tunggal (*Bullion & Satoshi Terminal*) untuk Dashboard UI yang responsif (`360 / 768 / 1280 px`) dan patuh WCAG 2.2 AA. |
-| **[xau-btc-realtime-signal-prd.md](xau-btc-realtime-signal-prd.md)** | Blueprint & Product Requirements Document (PRD v1.0) sumber spesifikasi proyek. |
-| **[docs/rt-market-audit-and-upgrade-plan.md](docs/rt-market-audit-and-upgrade-plan.md)** | Laporan audit forensik & spesifikasi upgrade v2 (Feed Guard, SMC, Time Machine 10.000x, Risk Firewall, & Backtest Repair). |
+| **[docs/SYSTEM_OVERVIEW_FOR_AI_AGENTS.md](docs/SYSTEM_OVERVIEW_FOR_AI_AGENTS.md)** | **Referensi utama mandiri untuk AI Agent & Developer (cukup baca file ini + README untuk paham seluruh sistem MERIDIX v2.3 tanpa perlu akses URL eksternal).** |
+| **[docs/MERIDIX_IMPLEMENTATION_PLAN.md](docs/MERIDIX_IMPLEMENTATION_PLAN.md)** | Blueprint arsitektur modul `src/terminal/` & `dashboard/src/terminal*`. |
+| **[docs/MERIDIX_DATA_CATALOG.md](docs/MERIDIX_DATA_CATALOG.md)** | Spesifikasi *data provenance*, *TTL cache*, *circuit breaker* venue, dan pemisahan fakta terobservasi vs estimasi model. |
+| **[docs/MERIDIX_RISK_POLICY.md](docs/MERIDIX_RISK_POLICY.md)** | Aturan *Independent Pre-Trade Risk Gate* (`meridix-risk-v2.0`), *idempotent `cloid`*, dan *Emergency Kill-Switch*. |
+| **[docs/MERIDIX_ACCEPTANCE_MATRIX.md](docs/MERIDIX_ACCEPTANCE_MATRIX.md)** | Ledger status implementasi & pengujian (`VERIFIED` / `PARTIAL_EXTERNAL`) seluruh 15 modul. |
+| **[DESIGN.md](DESIGN.md)** | Sistem desain token tunggal (`design-tokens.json` ↔ `tokens.css`) tanpa kode warna `#hex` acak di CSS/TS. |
 
 ---
 

@@ -146,6 +146,11 @@ def classify_rate_limit(path: str) -> tuple[str, int]:
     )
     if any(path.startswith(p) for p in sensitive_paths):
         return "sensitive", 10
+    if path.startswith("/api/v1/terminal/risk/") or path.startswith("/api/v1/terminal/paper/orders"):
+        return "terminal_exec", 30
+    if path.startswith("/api/v1/terminal/"):
+        # Multi-pane terminal polls ~10 read-only, server-cached endpoints per refresh cycle.
+        return "terminal_api", 600
     if path.startswith("/api/v1/meridix/"):
         return "auth_api", 120
     if path.startswith("/api/v1/chart/") or path.startswith("/api/v1/public/"):
