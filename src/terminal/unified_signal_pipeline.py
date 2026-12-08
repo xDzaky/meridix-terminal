@@ -486,9 +486,9 @@ def run_unified_backtest_and_replay(
             sub = focus_df.iloc[s_i:]
             if end_date:
                 sub = sub[sub["timestamp_utc"] <= pd.Timestamp(end_date, tz="UTC")]
-            # Cap payload to last 2400 bars (~100 days of 1H) for responsive browser replay while preserving full trade list
-            if len(sub) > 2400:
-                sub = sub.iloc[-2400:]
+            # Support full 1-year 1H replay (up to 9000 bars) so 100% of backtest trades are visible & clickable on chart
+            if len(sub) > 9000:
+                sub = sub.iloc[-9000:]
             for _, row in sub.iterrows():
                 bars_out.append({
                     "time": int(pd.Timestamp(row["timestamp_utc"]).timestamp()),

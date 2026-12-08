@@ -1021,21 +1021,19 @@ body.term-body {
 
 .tv-ind-legend {
   position: absolute;
-  top: 28px;
+  top: 26px;
   left: 8px;
   z-index: 12;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 4px 6px;
-  background: color-mix(in srgb, var(--bg-elevated) 84%, transparent);
-  backdrop-filter: blur(4px);
-  border: 1px solid var(--border-subtle);
-  border-radius: 3px;
+  padding: 2px 4px;
+  background: transparent;
+  border: 0;
   font-family: var(--font-mono);
   font-size: 10px;
   pointer-events: auto;
-  max-width: 390px;
+  text-shadow: 0 1px 2px var(--bg-canvas);
 }
 
 .tv-ind-hdr {
@@ -1051,6 +1049,7 @@ body.term-body {
   font-weight: 700;
   cursor: pointer;
   text-align: left;
+  width: fit-content;
 }
 
 .tv-ind-hdr:hover {
@@ -1060,7 +1059,7 @@ body.term-body {
 .tv-ind-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 
 .tv-ind-list[hidden] {
@@ -1068,16 +1067,17 @@ body.term-body {
 }
 
 .tv-ind-row {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 1px 4px;
+  padding: 1px 5px;
   border-radius: 2px;
-  transition: opacity var(--duration-fast);
+  width: fit-content;
+  transition: opacity var(--duration-fast), background-color var(--duration-fast);
 }
 
 .tv-ind-row:hover {
-  background: color-mix(in srgb, var(--bg-panel) 85%, transparent);
+  background: color-mix(in srgb, var(--bg-elevated) 72%, transparent);
 }
 
 .tv-ind-row.is-hidden {

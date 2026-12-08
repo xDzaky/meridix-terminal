@@ -607,9 +607,16 @@ def synthesize_keyless_ai_brief(
     )
     alt_strict_ok = core_tier1 or dynamic_cycle_alt_ok
 
+    # v2.5a Scenario A (AMT Acceptance Breakout / LVN Retest) Conviction Boost — 100% Parity with Backtest/Replay
+    eff_conv_tier = str(v22.get("conviction_tier") or "CONFIRMED").upper()
+    if direction == "BUY" and amt_dec.scenario in {"ACCEPTANCE_BREAKOUT_BULL", "LVN_RETEST_BULL"} and eff_conv_tier == "CONFIRMED":
+        eff_conv_tier = "HIGH"
+    elif direction == "SELL" and amt_dec.scenario in {"ACCEPTANCE_BREAKOUT_BEAR", "LVN_RETEST_BEAR"} and eff_conv_tier == "CONFIRMED":
+        eff_conv_tier = "HIGH"
+
     # AMT Wall-Veto (Scenario C): prevent weak CONFIRMED entries directly into opposing HVN/Shelf wall
     amt_wall_veto = (
-        str(v22.get("conviction_tier") or "CONFIRMED") == "CONFIRMED"
+        eff_conv_tier == "CONFIRMED"
         and ((direction == "BUY" and amt_dec.veto_long_into_wall) or (direction == "SELL" and amt_dec.veto_short_into_wall))
     )
 
@@ -665,7 +672,7 @@ def synthesize_keyless_ai_brief(
             "take_profit_225r": tp_px,
             "reward_risk_ratio": 2.25,
         },
-        "conviction_tier": str(v22.get("conviction_tier") or "CONFIRMED"),
+        "conviction_tier": eff_conv_tier,
         "v23_regime": v23_state_lbl,
         "amt_phase": amt_dec.phase,
         "amt_scenario": amt_dec.scenario,

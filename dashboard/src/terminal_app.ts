@@ -171,8 +171,26 @@ const state = {
 
 let lwcChart: LwcChart | null = null;
 let mainSeries: LwcSeries | null = null;
+let ema20SeriesRef: LwcSeries | null = null;
+let ema50SeriesRef: LwcSeries | null = null;
+let vwapSeriesRef: LwcSeries | null = null;
+let volSeriesRef: LwcSeries | null = null;
+let chartResizeObs: ResizeObserver | null = null;
+let overlayRafId = 0;
 let overlayCanvas: HTMLCanvasElement | null = null;
 let activeRenderSeq = 0;
+
+function scheduleOverlaySync(): void {
+  renderOverlayCanvas();
+  if (overlayRafId) window.cancelAnimationFrame(overlayRafId);
+  overlayRafId = window.requestAnimationFrame(() => {
+    renderOverlayCanvas();
+    overlayRafId = window.requestAnimationFrame(() => {
+      renderOverlayCanvas();
+      overlayRafId = 0;
+    });
+  });
+}
 
 async function fetchJson(path: string, init?: RequestInit): Promise<Record<string, unknown>> {
   const res = await fetch(path, init);
@@ -770,10 +788,18 @@ function buildChartInstance(): void {
   const lwcGlobal = (window as unknown as { LightweightCharts?: LwcGlobal }).LightweightCharts;
   if (!container || !lwcGlobal) return;
 
+  if (chartResizeObs) {
+    chartResizeObs.disconnect();
+    chartResizeObs = null;
+  }
   if (lwcChart) {
     lwcChart.remove();
     lwcChart = null;
     mainSeries = null;
+    ema20SeriesRef = null;
+    ema50SeriesRef = null;
+    vwapSeriesRef = null;
+    volSeriesRef = null;
   }
   container.innerHTML = "";
 
@@ -820,66 +846,22 @@ function buildChartInstance(): void {
     mainSeries = chart.addSeries(lwcGlobal.LineSeries, { color: tk.inkPrimary, lineWidth: 2 });
   }
 
-  const ema20Series = state.indicators.trend
+  ema20SeriesRef = state.indicators.trend
     ? chart.addSeries(lwcGlobal.LineSeries, { color: tk.accentGold, lineWidth: 1, priceLineVisible: false, lastValueVisible: false })
     : null;
-  const ema50Series = state.indicators.trend
+  ema50SeriesRef = state.indicators.trend
     ? chart.addSeries(lwcGlobal.LineSeries, { color: tk.emaSlow, lineWidth: 1, priceLineVisible: false, lastValueVisible: false })
     : null;
-  const vwapSeries = state.indicators.trend
+  vwapSeriesRef = state.indicators.trend
     ? chart.addSeries(lwcGlobal.LineSeries, { color: tk.accentBtc, lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false })
     : null;
-  const volSeries = chart.addSeries(lwcGlobal.HistogramSeries, {
+  volSeriesRef = chart.addSeries(lwcGlobal.HistogramSeries, {
     priceFormat: { type: "volume" },
     priceScaleId: "vol",
   });
   chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
 
-  if (state.bars.length > 0 && mainSeries) {
-    if (state.chartType === "line" || state.chartType === "area") {
-      mainSeries.setData(state.bars.map((b) => ({ time: b.time, value: b.close })));
-    } else if (state.chartType === "heikin") {
-      const ha: Record<string, unknown>[] = [];
-      let prevO = state.bars[0].open;
-      let prevC = state.bars[0].close;
-      for (const b of state.bars) {
-        const hc = (b.open + b.high + b.low + b.close) / 4;
-        const ho = (prevO + prevC) / 2;
-        ha.push({ time: b.time, open: ho, high: Math.max(b.high, ho, hc), low: Math.min(b.low, ho, hc), close: hc });
-        prevO = ho;
-        prevC = hc;
-      }
-      mainSeries.setData(ha);
-    } else {
-      mainSeries.setData(state.bars.map((b) => ({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close })));
-    }
-
-    if (ema20Series && ema50Series && vwapSeries) {
-      const closes = state.bars.map((b) => b.close);
-      const e20 = computeEma(closes, 20);
-      const e50 = computeEma(closes, 50);
-      ema20Series.setData(state.bars.map((b, i) => ({ time: b.time, value: e20[i] })));
-      ema50Series.setData(state.bars.map((b, i) => ({ time: b.time, value: e50[i] })));
-      let cumPv = 0;
-      let cumV = 0;
-      const vwapPts = state.bars.map((b) => {
-        const tp = (b.high + b.low + b.close) / 3;
-        const vol = Math.max(b.volume, 1e-6);
-        cumPv += tp * vol;
-        cumV += vol;
-        return { time: b.time, value: cumPv / cumV };
-      });
-      vwapSeries.setData(vwapPts);
-    }
-    volSeries.setData(
-      state.bars.map((b) => ({
-        time: b.time,
-        value: b.volume,
-        color: b.close >= b.open ? tk.signalBuy : tk.signalSell,
-      }))
-    );
-    chart.timeScale().fitContent();
-  }
+  updateChartSeriesData(true);
 
   // Attach interactive drawing & SMC canvas overlay
   overlayCanvas = document.createElement("canvas");
@@ -915,7 +897,23 @@ function buildChartInstance(): void {
     }
   });
 
-  chart.timeScale().subscribeVisibleLogicalRangeChange(() => renderOverlayCanvas());
+  chart.timeScale().subscribeVisibleLogicalRangeChange(() => scheduleOverlaySync());
+  container.addEventListener("wheel", () => scheduleOverlaySync(), { passive: true });
+  container.addEventListener(
+    "pointermove",
+    (ev) => {
+      if (ev.buttons > 0) scheduleOverlaySync();
+    },
+    { passive: true }
+  );
+  if (typeof ResizeObserver !== "undefined") {
+    chartResizeObs = new ResizeObserver(() => {
+      if (!lwcChart) return;
+      lwcChart.resize(Math.max(320, container.clientWidth), Math.max(200, container.clientHeight));
+      scheduleOverlaySync();
+    });
+    chartResizeObs.observe(container);
+  }
   chart.subscribeCrosshairMove((param) => {
     const leg = document.getElementById("ohlc-hover-legend");
     if (!leg) return;
@@ -926,7 +924,63 @@ function buildChartInstance(): void {
     }
   });
 
-  renderOverlayCanvas();
+  scheduleOverlaySync();
+  if (state.indicators.osc) {
+    renderOscillatorSubpane();
+  }
+}
+
+function updateChartSeriesData(fitAll = false): void {
+  if (!mainSeries || state.bars.length === 0) return;
+  const tk = readThemeTokens();
+  if (state.chartType === "line" || state.chartType === "area") {
+    mainSeries.setData(state.bars.map((b) => ({ time: b.time, value: b.close })));
+  } else if (state.chartType === "heikin") {
+    const ha: Record<string, unknown>[] = [];
+    let prevO = state.bars[0].open;
+    let prevC = state.bars[0].close;
+    for (const b of state.bars) {
+      const hc = (b.open + b.high + b.low + b.close) / 4;
+      const ho = (prevO + prevC) / 2;
+      ha.push({ time: b.time, open: ho, high: Math.max(b.high, ho, hc), low: Math.min(b.low, ho, hc), close: hc });
+      prevO = ho;
+      prevC = hc;
+    }
+    mainSeries.setData(ha);
+  } else {
+    mainSeries.setData(state.bars.map((b) => ({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close })));
+  }
+
+  if (ema20SeriesRef && ema50SeriesRef && vwapSeriesRef) {
+    const closes = state.bars.map((b) => b.close);
+    const e20 = computeEma(closes, 20);
+    const e50 = computeEma(closes, 50);
+    ema20SeriesRef.setData(state.bars.map((b, i) => ({ time: b.time, value: e20[i] })));
+    ema50SeriesRef.setData(state.bars.map((b, i) => ({ time: b.time, value: e50[i] })));
+    let cumPv = 0;
+    let cumV = 0;
+    const vwapPts = state.bars.map((b) => {
+      const tp = (b.high + b.low + b.close) / 3;
+      const vol = Math.max(b.volume, 1e-6);
+      cumPv += tp * vol;
+      cumV += vol;
+      return { time: b.time, value: cumPv / cumV };
+    });
+    vwapSeriesRef.setData(vwapPts);
+  }
+  if (volSeriesRef) {
+    volSeriesRef.setData(
+      state.bars.map((b) => ({
+        time: b.time,
+        value: b.volume,
+        color: b.close >= b.open ? tk.signalBuy : tk.signalSell,
+      }))
+    );
+  }
+  if (fitAll && lwcChart) {
+    lwcChart.timeScale().fitContent();
+  }
+  scheduleOverlaySync();
   if (state.indicators.osc) {
     renderOscillatorSubpane();
   }
@@ -1013,7 +1067,11 @@ function applyReplayFrame(): void {
   }
 
   syncIndicatorLegendUi();
-  buildChartInstance();
+  if (!lwcChart || !mainSeries) {
+    buildChartInstance();
+  } else {
+    updateChartSeriesData(true);
+  }
   renderBlotter();
 }
 
@@ -1627,7 +1685,8 @@ function bindEvents(): void {
       state.replay.summary = data;
       state.replay.active = true;
       state.replay.selectedTradeId = state.replay.trades.length > 0 ? String(state.replay.trades[0].trade_id || "") : "";
-      state.replay.cursor = Math.min(state.replay.allBars.length, 160);
+      // Show full period immediately so 100% of backtest trades are visible & clickable; Play starts from bar 120!
+      state.replay.cursor = state.replay.allBars.length;
       activateBlotterTab("replay");
       applyReplayFrame();
     })();
@@ -1639,17 +1698,20 @@ function bindEvents(): void {
       stopReplayTimer();
       return;
     }
+    if (state.replay.cursor >= state.replay.allBars.length) {
+      state.replay.cursor = Math.min(state.replay.allBars.length, 120);
+    }
     state.replay.playing = true;
     const playBtn = document.getElementById("replay-play-btn");
     if (playBtn) playBtn.textContent = "❚❚ Pause";
     state.replay.timerId = window.setInterval(() => {
-      const step = Math.max(1, Math.round(state.replay.speed / 2));
+      const step = Math.max(1, Math.round(state.replay.speed / 4));
       state.replay.cursor = Math.min(state.replay.allBars.length, state.replay.cursor + step);
       applyReplayFrame();
       if (state.replay.cursor >= state.replay.allBars.length) {
         stopReplayTimer();
       }
-    }, 350);
+    }, 120);
   });
 
   document.getElementById("replay-step-btn")?.addEventListener("click", () => {
@@ -1827,10 +1889,32 @@ async function hydrateAuthProfileBadge(): Promise<void> {
       btn.classList.remove("is-on");
       return;
     }
+    // Skip network call if JWT is already expired (prevents 401 console error)
+    try {
+      const parts = token.split(".");
+      if (parts.length === 3) {
+        const payload = JSON.parse(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/"))) as { exp?: number };
+        if (payload.exp && payload.exp * 1000 <= Date.now() + 5000) {
+          window.localStorage.removeItem("meridix_access_token");
+          btn.textContent = "Wallet / Auth";
+          btn.classList.remove("is-on");
+          return;
+        }
+      }
+    } catch {
+      // Malformed token -> clear locally
+      window.localStorage.removeItem("meridix_access_token");
+      btn.textContent = "Wallet / Auth";
+      btn.classList.remove("is-on");
+      return;
+    }
     const resp = await fetch("/api/v1/meridix/me", {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!resp.ok) {
+      if (resp.status === 401) {
+        window.localStorage.removeItem("meridix_access_token");
+      }
       btn.textContent = "Wallet / Auth";
       btn.classList.remove("is-on");
       return;
