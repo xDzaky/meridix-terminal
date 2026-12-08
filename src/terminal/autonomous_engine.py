@@ -620,12 +620,24 @@ def synthesize_keyless_ai_brief(
         and ((direction == "BUY" and amt_dec.veto_long_into_wall) or (direction == "SELL" and amt_dec.veto_short_into_wall))
     )
 
+    # v2.5.2 Forensic SL-Reduction Gate: Block crypto entries during dead-volatility compression (1H ATR% < 0.65%)
+    dead_vol_compression = (
+        symbol.upper() not in {"PAXG", "XAU"}
+        and bool(bars)
+        and len(bars) >= 15
+        and mark_price > 0
+        and (atr_p * 100.0) < 0.65
+    )
+
     if kill_switch_active:
         verdict = "RISK_HALTED_KILL_SWITCH"
         risk_ruling = "BLOCKED: Emergency Kill-Switch is ON."
     elif reg == "HIGH_VOLATILITY" or v23_vol_shock or bool(v22.get("manip_blocked")) or bool(v22.get("news_spike_blocked")) or oracle_info.get("status") == "ABSTAIN":
         verdict = "RISK_GATED_VOLATILITY"
         risk_ruling = "GATED: V22/V23 Manipulation Spike or VOL_SHOCK active; standing aside."
+    elif dead_vol_compression:
+        verdict = "WAIT_DEAD_VOL_COMPRESSION"
+        risk_ruling = f"GATED (v2.5.2 Dead-Vol Filter): 1H ATR {atr_p * 100:.2f}% < 0.65% — avoiding low-vol chop SL traps."
     elif amt_wall_veto:
         verdict = "WAIT_AMT_WALL_VETO"
         risk_ruling = f"GATED (AMT Wall-Veto): Entry directly into opposing HVN/Value Area Shelf ({amt_dec.evidence})."

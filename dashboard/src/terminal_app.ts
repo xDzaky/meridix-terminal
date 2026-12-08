@@ -757,26 +757,43 @@ function renderOverlayCanvas(): void {
       ctx.fill();
 
       const isSelected = Boolean(state.replay.selectedTradeId && String(tr.trade_id || "") === state.replay.selectedTradeId);
-      if (isSelected || activeTrades.length <= 12) {
+      // Render SL & TP Risk/Reward box for EVERY visible trade on screen (not just trade #1!)
+      const isVisible = x1 >= -80 && x1 <= w - 58;
+      if (isSelected || isVisible) {
         const x2Raw = closeT > 0 ? ts.timeToCoordinate(closeT) : null;
-        const x2 = x2Raw != null ? Math.max(x1 + 24, x2Raw) : Math.min(w - 66, x1 + 64);
+        const x2 = x2Raw != null ? Math.min(w - 64, Math.max(x1 + 22, x2Raw)) : Math.min(w - 64, x1 + 56);
+        const boxW = Math.max(14, x2 - x1);
         const ySl = slPx > 0 ? mainSeries.priceToCoordinate(slPx) : null;
         const yTp = tpPx > 0 ? mainSeries.priceToCoordinate(tpPx) : null;
         if (ySl != null) {
           ctx.fillStyle = tk.signalSell;
-          ctx.globalAlpha = isSelected ? 0.22 : 0.10;
-          ctx.fillRect(x1, Math.min(yEnt, ySl), x2 - x1, Math.abs(ySl - yEnt));
+          ctx.globalAlpha = isSelected ? 0.24 : 0.13;
+          ctx.fillRect(x1, Math.min(yEnt, ySl), boxW, Math.abs(ySl - yEnt));
+          ctx.globalAlpha = isSelected ? 0.85 : 0.45;
+          ctx.strokeStyle = tk.signalSell;
+          ctx.lineWidth = isSelected ? 1.3 : 0.8;
+          ctx.beginPath();
+          ctx.moveTo(x1, ySl);
+          ctx.lineTo(x1 + boxW, ySl);
+          ctx.stroke();
         }
         if (yTp != null) {
           ctx.fillStyle = tk.signalBuy;
-          ctx.globalAlpha = isSelected ? 0.22 : 0.10;
-          ctx.fillRect(x1, Math.min(yEnt, yTp), x2 - x1, Math.abs(yTp - yEnt));
+          ctx.globalAlpha = isSelected ? 0.24 : 0.13;
+          ctx.fillRect(x1, Math.min(yEnt, yTp), boxW, Math.abs(yTp - yEnt));
+          ctx.globalAlpha = isSelected ? 0.85 : 0.45;
+          ctx.strokeStyle = tk.signalBuy;
+          ctx.lineWidth = isSelected ? 1.3 : 0.8;
+          ctx.beginPath();
+          ctx.moveTo(x1, yTp);
+          ctx.lineTo(x1 + boxW, yTp);
+          ctx.stroke();
         }
         ctx.globalAlpha = 1;
         ctx.fillStyle = col;
         ctx.font = "bold 9px monospace";
         const rTxt = tr.realized_r != null ? ` ${Number(tr.realized_r) >= 0 ? "+" : ""}${Number(tr.realized_r).toFixed(2)}R` : "";
-        ctx.fillText(`${isLong ? "L" : "S"}${rTxt}`, x1 - 6, isLong ? yEnt + 23 : yEnt - 16);
+        ctx.fillText(`${isLong ? "L" : "S"}${rTxt}`, x1 - 4, isLong ? yEnt + 23 : yEnt - 16);
       }
     }
     ctx.restore();
