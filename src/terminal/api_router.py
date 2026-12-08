@@ -270,19 +270,62 @@ async def get_terminal_market_overview() -> dict[str, Any]:
 
 
 @router.get("/candles")
+@router.get("/chart")
 async def get_terminal_candles(
     symbol: str = Query(default="BTC"),
     timeframe: str = Query(default="1H"),
     limit: int = Query(default=300, ge=20, le=1000),
 ) -> dict[str, Any]:
+    from src.quant.amt_engine import compute_causal_amt_profile
+
     spec = resolve_instrument(symbol)
     bars, src, quality = await fetch_candles_multi_tf(spec.instrument_id, timeframe=timeframe, limit=limit)
+    amt_prof = await asyncio.to_thread(compute_causal_amt_profile, bars, bins=36, lookback_bars=24) if len(bars) >= 24 else {"ready": False, "overlays": {}}
+    acct = await asyncio.to_thread(_ops_store.get_paper_account_summary)
+    sym_orders = [o for o in (acct.get("orders") or []) if str(o.get("symbol") or "").upper() == spec.symbol.upper()][:30]
     return {
-        "meta": _meta([src], quality=quality),
+        "meta": _meta([src, "meridix_amt_v25"], quality=quality),
         "instrument": spec.to_dict(),
         "timeframe": timeframe,
         "bars": bars,
+        "amt_overlays": amt_prof.get("overlays") or {},
+        "trade_markers": sym_orders,
     }
+
+
+@router.get("/replay")
+async def get_terminal_replay(
+    symbol: str = Query(default="BTC"),
+    period: str = Query(default="3M", description="1M, 3M, 6M, or 1Y"),
+    initial_usd: float = Query(default=250.0, ge=50.0, le=100000.0),
+    enable_amt_confluence: bool = Query(default=True),
+    enable_amt_wall_veto: bool = Query(default=True),
+    enable_amt_failed_auction_80: bool = Query(default=False),
+) -> dict[str, Any]:
+    """100% Parity Bar-by-Bar Replay endpoint using the exact same Unified Signal Pipeline as Backtest."""
+    from datetime import datetime, timedelta, timezone
+    from src.terminal.unified_signal_pipeline import run_unified_backtest_and_replay
+
+    spec = resolve_instrument(symbol)
+    days_map = {"1M": 30, "3M": 90, "6M": 180, "1Y": 365}
+    days = days_map.get(period.upper(), 90)
+    # Anchor to 2026-12-02 (latest verified PIT parquet archive end) so replay always has rich real data
+    anchor_end = datetime(2026, 12, 2, tzinfo=timezone.utc)
+    start_dt = anchor_end - timedelta(days=days)
+    start_str = start_dt.strftime("%Y-%m-%d")
+
+    res = await asyncio.to_thread(
+        run_unified_backtest_and_replay,
+        symbols=[spec.symbol],
+        start_date=start_str,
+        initial_usd=initial_usd,
+        cost_mult=1.0,
+        enable_amt_confluence=enable_amt_confluence,
+        enable_amt_wall_veto=enable_amt_wall_veto,
+        enable_amt_failed_auction_80=enable_amt_failed_auction_80,
+        include_bars_for_symbol=spec.symbol,
+    )
+    return {"meta": _meta(["meridix_unified_replay_v25", "pit_parquet_archive"]), "instrument": spec.to_dict(), "period": period.upper(), **res}
 
 
 @router.get("/normalized-performance")

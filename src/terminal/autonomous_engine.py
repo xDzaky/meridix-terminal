@@ -563,6 +563,13 @@ def synthesize_keyless_ai_brief(
         f"24h {change_24h_pct:+.2f}%, 8h fund {funding_8h_pct:+.4f}% | {fng_note} | {rad_n} RSS clusters",
     )
 
+    # 9. Causal Auction Market Theory (AMT: Value Area, TPO, HVN/LVN, Shelves, Poor H/L) [AGT-04]
+    from src.quant.amt_engine import compute_causal_amt_profile, evaluate_amt_signal_bar
+
+    amt_state = compute_causal_amt_profile(bars or [], bins=36, lookback_bars=24) if bars and len(bars) >= 24 else {"ready": False}
+    amt_dec = evaluate_amt_signal_bar(amt_state, (bars[-1] if bars else None), l2_imbalance=imb, footprint_delta=fp_delta_v)
+    _add_factor("AMT Value Area & TPO", "AGT-04", amt_dec.score_delta, amt_dec.evidence)
+
     conviction = int(round(min(97.0, max(18.0, 42.0 + abs(net_score) * 0.68))))
     if v22.get("ready") and v22.get("hard_gate_long"):
         direction = "BUY"
@@ -600,12 +607,21 @@ def synthesize_keyless_ai_brief(
     )
     alt_strict_ok = core_tier1 or dynamic_cycle_alt_ok
 
+    # AMT Wall-Veto (Scenario C): prevent weak CONFIRMED entries directly into opposing HVN/Shelf wall
+    amt_wall_veto = (
+        str(v22.get("conviction_tier") or "CONFIRMED") == "CONFIRMED"
+        and ((direction == "BUY" and amt_dec.veto_long_into_wall) or (direction == "SELL" and amt_dec.veto_short_into_wall))
+    )
+
     if kill_switch_active:
         verdict = "RISK_HALTED_KILL_SWITCH"
         risk_ruling = "BLOCKED: Emergency Kill-Switch is ON."
     elif reg == "HIGH_VOLATILITY" or v23_vol_shock or bool(v22.get("manip_blocked")) or bool(v22.get("news_spike_blocked")) or oracle_info.get("status") == "ABSTAIN":
         verdict = "RISK_GATED_VOLATILITY"
         risk_ruling = "GATED: V22/V23 Manipulation Spike or VOL_SHOCK active; standing aside."
+    elif amt_wall_veto:
+        verdict = "WAIT_AMT_WALL_VETO"
+        risk_ruling = f"GATED (AMT Wall-Veto): Entry directly into opposing HVN/Value Area Shelf ({amt_dec.evidence})."
     elif v22.get("ready") and not v22_hard_ok:
         verdict = "WAIT_HTF_V22_HARD_GATE"
         risk_ruling = f"STANDBY (V22 Hard Gate): {v22.get('hard_gate_reason', 'Awaiting 1D/4H/ST/VWAP alignment')}."
@@ -627,7 +643,7 @@ def synthesize_keyless_ai_brief(
     )
 
     return {
-        "engine": "meridix-keyless-8factor-9agent-v2.4",
+        "engine": "meridix-keyless-9factor-amt-v2.5",
         "requires_external_ai_key": False,
         "as_of_utc": utc_now_iso(),
         "latency_ms": latency_ms,
@@ -651,6 +667,9 @@ def synthesize_keyless_ai_brief(
         },
         "conviction_tier": str(v22.get("conviction_tier") or "CONFIRMED"),
         "v23_regime": v23_state_lbl,
+        "amt_phase": amt_dec.phase,
+        "amt_scenario": amt_dec.scenario,
+        "amt_context": amt_state.get("overlays") or {},
         "executive_narrative": narrative,
     }
 

@@ -94,13 +94,50 @@ const MODULE_META: { code: string; label: string }[] = [
   { code: "RISK", label: "Independent Pre-Trade Risk Gate & Audit Log" },
 ];
 
+const IND_STORAGE_KEY = "meridix_tv_indicators_v25";
+
+interface IndicatorFlags {
+  amt: boolean;
+  smc: boolean;
+  trend: boolean;
+  trades: boolean;
+  osc: boolean;
+}
+
+function loadIndicatorFlags(): IndicatorFlags {
+  try {
+    const raw = localStorage.getItem(IND_STORAGE_KEY);
+    if (raw) {
+      const p = JSON.parse(raw) as Partial<IndicatorFlags>;
+      return {
+        amt: p.amt !== false,
+        smc: p.smc !== false,
+        trend: p.trend !== false,
+        trades: p.trades !== false,
+        osc: p.osc !== false,
+      };
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return { amt: true, smc: true, trend: true, trades: true, osc: true };
+}
+
+function saveIndicatorFlags(flags: IndicatorFlags): void {
+  try {
+    localStorage.setItem(IND_STORAGE_KEY, JSON.stringify(flags));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
 const state = {
   symbol: "BTC",
   timeframe: "1H",
   chartType: "candle",
   scaleMode: "linear",
   drawTool: "cursor",
-  smcEnabled: true,
+  indicators: loadIndicatorFlags(),
   activeModule: "CHART",
   activeBlotter: "positions",
   wlSortKey: "vol",
@@ -109,6 +146,19 @@ const state = {
   autopilotEnabled: true,
   watchlist: [] as Record<string, unknown>[],
   bars: [] as CandleBar[],
+  amtOverlays: {} as Record<string, unknown>,
+  tradeMarkers: [] as Record<string, unknown>[],
+  replay: {
+    active: false,
+    playing: false,
+    timerId: 0 as number,
+    allBars: [] as CandleBar[],
+    trades: [] as Record<string, unknown>[],
+    cursor: 0,
+    speed: 5,
+    selectedTradeId: "",
+    summary: {} as Record<string, unknown>,
+  },
   aiBrief: {} as Record<string, unknown>,
   alphaData: {} as Record<string, unknown>,
   radarData: {} as Record<string, unknown>,
@@ -465,8 +515,64 @@ function renderOverlayCanvas(): void {
   const tk = readThemeTokens();
   const ts = lwcChart.timeScale();
 
+  // 0. MERIDIX AMT Overlay (Volume Profile Histogram, PD-VAH/VAL, VPOC, TPOC, LVN, Single Prints, Poor H/L)
+  const amt = state.amtOverlays;
+  if (state.indicators.amt && amt && Number(amt.vpoc || 0) > 0) {
+    ctx.save();
+    const hist = Array.isArray(amt.profile_histogram) ? (amt.profile_histogram as Record<string, unknown>[]) : [];
+    const maxBarW = Math.min(92, w * 0.14);
+    for (const row of hist) {
+      const yHi = mainSeries.priceToCoordinate(Number(row.high));
+      const yLo = mainSeries.priceToCoordinate(Number(row.low));
+      if (yHi == null || yLo == null) continue;
+      const bw = Math.max(2, Number(row.vol_norm || 0) * maxBarW);
+      const bh = Math.max(2, Math.abs(yLo - yHi) - 1);
+      ctx.fillStyle = row.is_poc ? tk.accentGold : row.in_va ? tk.accentBtc : tk.borderStrong;
+      ctx.globalAlpha = row.is_poc ? 0.55 : row.in_va ? 0.24 : 0.14;
+      ctx.fillRect(w - 64 - bw, Math.min(yHi, yLo), bw, bh);
+    }
+    ctx.globalAlpha = 1;
+
+    // LVN & Single Print subtle bands
+    const lvns = Array.isArray(amt.lvns) ? (amt.lvns as Record<string, unknown>[]) : [];
+    for (const lv of lvns.slice(0, 3)) {
+      const y1 = mainSeries.priceToCoordinate(Number(lv.high));
+      const y2 = mainSeries.priceToCoordinate(Number(lv.low));
+      if (y1 == null || y2 == null) continue;
+      ctx.fillStyle = tk.emaSlow;
+      ctx.globalAlpha = 0.08;
+      ctx.fillRect(0, Math.min(y1, y2), w - 64, Math.max(3, Math.abs(y2 - y1)));
+    }
+    ctx.globalAlpha = 1;
+
+    const drawAmtLine = (pxVal: number, label: string, col: string, dash: number[]): void => {
+      if (!Number.isFinite(pxVal) || pxVal <= 0) return;
+      const py = mainSeries?.priceToCoordinate(pxVal);
+      if (py == null || py < 12 || py > h - 12) return;
+      ctx.setLineDash(dash);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = dash.length === 0 ? 1.5 : 1.1;
+      ctx.beginPath();
+      ctx.moveTo(0, py);
+      ctx.lineTo(w - 64, py);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = col;
+      ctx.font = "bold 9px monospace";
+      ctx.fillText(`${label} ${fmtPx(pxVal)}`, Math.max(8, w - 196), py - 3);
+    };
+
+    drawAmtLine(Number(amt.vah || 0), "PD-VAH", tk.accentBtc, [5, 3]);
+    drawAmtLine(Number(amt.val || 0), "PD-VAL", tk.emaSlow, [5, 3]);
+    drawAmtLine(Number(amt.vpoc || 0), "V-POC", tk.accentGold, []);
+    drawAmtLine(Number(amt.tpoc || 0), "T-POC", tk.inkSecondary, [2, 3]);
+    if (Number(amt.poor_high || 0) > 0) drawAmtLine(Number(amt.poor_high), "POOR HIGH", tk.signalSell, [2, 2]);
+    if (Number(amt.poor_low || 0) > 0) drawAmtLine(Number(amt.poor_low), "POOR LOW", tk.signalBuy, [2, 2]);
+    ctx.restore();
+  }
+
   // 1. Causal SMC Structure Overlay (Zero look-ahead confirmed 3-bar pivots)
-  if (state.smcEnabled && state.bars.length >= 12) {
+  if (state.indicators.smc && state.bars.length >= 12) {
     let lastPh: { t: number; p: number } | null = null;
     let lastPl: { t: number; p: number } | null = null;
     let trend = 0;
@@ -598,6 +704,65 @@ function renderOverlayCanvas(): void {
     }
     ctx.restore();
   }
+
+  // 3. Auto-Pilot & Replay Trade Markers + Risk/Reward Zones
+  const activeTrades = state.replay.active ? state.replay.trades : state.tradeMarkers;
+  if (state.indicators.trades && activeTrades.length > 0) {
+    ctx.save();
+    const lastVisibleT = state.bars.length > 0 ? state.bars[state.bars.length - 1].time : Infinity;
+    for (const tr of activeTrades) {
+      const openT = Number(tr.opened_ts || (tr.created_at ? Math.floor(Date.parse(String(tr.created_at)) / 1000) : 0));
+      if (!openT || openT > lastVisibleT) continue;
+      const entryPx = Number(tr.entry_price || tr.fill_price || 0);
+      const slPx = Number(tr.stop_loss || 0);
+      const tpPx = Number(tr.tp2_price || tr.take_profit || 0);
+      const closeT = Number(tr.closed_ts || 0);
+      const x1 = ts.timeToCoordinate(openT);
+      const yEnt = mainSeries.priceToCoordinate(entryPx);
+      if (x1 == null || yEnt == null) continue;
+      const isLong = String(tr.side || "").toUpperCase() === "LONG" || String(tr.side || "").toUpperCase() === "BUY";
+      const col = isLong ? tk.signalBuy : tk.signalSell;
+
+      // Entry triangle marker
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      if (isLong) {
+        ctx.moveTo(x1, yEnt + 4);
+        ctx.lineTo(x1 - 5, yEnt + 13);
+        ctx.lineTo(x1 + 5, yEnt + 13);
+      } else {
+        ctx.moveTo(x1, yEnt - 4);
+        ctx.lineTo(x1 - 5, yEnt - 13);
+        ctx.lineTo(x1 + 5, yEnt - 13);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      const isSelected = Boolean(state.replay.selectedTradeId && String(tr.trade_id || "") === state.replay.selectedTradeId);
+      if (isSelected || activeTrades.length <= 12) {
+        const x2Raw = closeT > 0 ? ts.timeToCoordinate(closeT) : null;
+        const x2 = x2Raw != null ? Math.max(x1 + 24, x2Raw) : Math.min(w - 66, x1 + 64);
+        const ySl = slPx > 0 ? mainSeries.priceToCoordinate(slPx) : null;
+        const yTp = tpPx > 0 ? mainSeries.priceToCoordinate(tpPx) : null;
+        if (ySl != null) {
+          ctx.fillStyle = tk.signalSell;
+          ctx.globalAlpha = isSelected ? 0.22 : 0.10;
+          ctx.fillRect(x1, Math.min(yEnt, ySl), x2 - x1, Math.abs(ySl - yEnt));
+        }
+        if (yTp != null) {
+          ctx.fillStyle = tk.signalBuy;
+          ctx.globalAlpha = isSelected ? 0.22 : 0.10;
+          ctx.fillRect(x1, Math.min(yEnt, yTp), x2 - x1, Math.abs(yTp - yEnt));
+        }
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = col;
+        ctx.font = "bold 9px monospace";
+        const rTxt = tr.realized_r != null ? ` ${Number(tr.realized_r) >= 0 ? "+" : ""}${Number(tr.realized_r).toFixed(2)}R` : "";
+        ctx.fillText(`${isLong ? "L" : "S"}${rTxt}`, x1 - 6, isLong ? yEnt + 23 : yEnt - 16);
+      }
+    }
+    ctx.restore();
+  }
 }
 
 function buildChartInstance(): void {
@@ -655,8 +820,15 @@ function buildChartInstance(): void {
     mainSeries = chart.addSeries(lwcGlobal.LineSeries, { color: tk.inkPrimary, lineWidth: 2 });
   }
 
-  const ema20Series = chart.addSeries(lwcGlobal.LineSeries, { color: tk.accentGold, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
-  const ema50Series = chart.addSeries(lwcGlobal.LineSeries, { color: tk.emaSlow, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
+  const ema20Series = state.indicators.trend
+    ? chart.addSeries(lwcGlobal.LineSeries, { color: tk.accentGold, lineWidth: 1, priceLineVisible: false, lastValueVisible: false })
+    : null;
+  const ema50Series = state.indicators.trend
+    ? chart.addSeries(lwcGlobal.LineSeries, { color: tk.emaSlow, lineWidth: 1, priceLineVisible: false, lastValueVisible: false })
+    : null;
+  const vwapSeries = state.indicators.trend
+    ? chart.addSeries(lwcGlobal.LineSeries, { color: tk.accentBtc, lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false })
+    : null;
   const volSeries = chart.addSeries(lwcGlobal.HistogramSeries, {
     priceFormat: { type: "volume" },
     priceScaleId: "vol",
@@ -682,11 +854,23 @@ function buildChartInstance(): void {
       mainSeries.setData(state.bars.map((b) => ({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close })));
     }
 
-    const closes = state.bars.map((b) => b.close);
-    const e20 = computeEma(closes, 20);
-    const e50 = computeEma(closes, 50);
-    ema20Series.setData(state.bars.map((b, i) => ({ time: b.time, value: e20[i] })));
-    ema50Series.setData(state.bars.map((b, i) => ({ time: b.time, value: e50[i] })));
+    if (ema20Series && ema50Series && vwapSeries) {
+      const closes = state.bars.map((b) => b.close);
+      const e20 = computeEma(closes, 20);
+      const e50 = computeEma(closes, 50);
+      ema20Series.setData(state.bars.map((b, i) => ({ time: b.time, value: e20[i] })));
+      ema50Series.setData(state.bars.map((b, i) => ({ time: b.time, value: e50[i] })));
+      let cumPv = 0;
+      let cumV = 0;
+      const vwapPts = state.bars.map((b) => {
+        const tp = (b.high + b.low + b.close) / 3;
+        const vol = Math.max(b.volume, 1e-6);
+        cumPv += tp * vol;
+        cumV += vol;
+        return { time: b.time, value: cumPv / cumV };
+      });
+      vwapSeries.setData(vwapPts);
+    }
     volSeries.setData(
       state.bars.map((b) => ({
         time: b.time,
@@ -743,12 +927,101 @@ function buildChartInstance(): void {
   });
 
   renderOverlayCanvas();
-  renderOscillatorSubpane();
+  if (state.indicators.osc) {
+    renderOscillatorSubpane();
+  }
+}
+
+function syncIndicatorLegendUi(): void {
+  const keys: (keyof IndicatorFlags)[] = ["amt", "smc", "trend", "trades", "osc"];
+  let onCount = 0;
+  for (const k of keys) {
+    const isOn = state.indicators[k];
+    if (isOn) onCount += 1;
+    const row = document.querySelector<HTMLElement>(`.tv-ind-row[data-ind="${k}"]`);
+    if (row) row.classList.toggle("is-hidden", !isOn);
+    const eye = document.querySelector<HTMLButtonElement>(`button[data-toggle-ind="${k}"]`);
+    if (eye) eye.textContent = isOn ? "👁" : "⊘";
+  }
+  const hdr = document.getElementById("tv-legend-toggle");
+  const list = document.getElementById("tv-legend-list");
+  if (hdr && list) {
+    hdr.textContent = `${list.hidden ? "▸" : "▾"} Indicators (${onCount}/5)`;
+  }
+  const amtPhase = String(state.amtOverlays.phase || "—");
+  const vpoc = Number(state.amtOverlays.vpoc || 0);
+  setTxt("tv-amt-val", vpoc > 0 ? `${amtPhase} • $${fmtPx(vpoc)}` : state.indicators.amt ? "ON" : "OFF");
+  setTxt("tv-smc-val", state.indicators.smc ? "ON" : "OFF");
+  setTxt("tv-trend-val", state.indicators.trend ? "EMA+VWAP" : "OFF");
+  const trCount = state.replay.active ? state.replay.trades.length : state.tradeMarkers.length;
+  setTxt("tv-trades-val", `${trCount} trades`);
+  setTxt("tv-osc-val", state.indicators.osc ? "ON" : "OFF");
+
+  const subWrap = document.getElementById("subpane-wrap");
+  if (subWrap) {
+    subWrap.hidden = !state.indicators.osc;
+  }
+}
+
+function applyReplayFrame(): void {
+  if (!state.replay.active || state.replay.allBars.length === 0) return;
+  const endIdx = Math.max(24, Math.min(state.replay.allBars.length, state.replay.cursor));
+  const startIdx = Math.max(0, endIdx - 260);
+  state.bars = state.replay.allBars.slice(startIdx, endIdx);
+
+  const curBar = state.bars[state.bars.length - 1];
+  const curTs = curBar ? curBar.time : 0;
+  const closedSoFar = state.replay.trades.filter((t) => Number(t.closed_ts || 0) <= curTs);
+  const lastClosed = closedSoFar.length > 0 ? closedSoFar[closedSoFar.length - 1] : null;
+  const initCap = Number(state.replay.summary.initial_usd ?? 250);
+  const eqNow = lastClosed ? Number(lastClosed.equity_after_usd ?? initCap) : initCap;
+  const totTrades = Number(state.replay.summary.trades_count ?? state.replay.trades.length);
+  const pf = Number(state.replay.summary.profit_factor ?? 0);
+  const finalEq = Number(state.replay.summary.final_equity_usd ?? initCap);
+
+  // Sync AMT overlays from the latest trade visible up to cursor (or preserve existing)
+  const latestVisTrade = state.replay.trades
+    .filter((t) => Number(t.opened_ts || 0) <= curTs)
+    .slice(-1)[0];
+  if (latestVisTrade && latestVisTrade.amt_context && typeof latestVisTrade.amt_context === "object") {
+    const ac = latestVisTrade.amt_context as Record<string, unknown>;
+    state.amtOverlays = {
+      ...state.amtOverlays,
+      phase: ac.phase,
+      scenario: ac.scenario,
+      vah: ac.pd_vah,
+      val: ac.pd_val,
+      vpoc: ac.vpoc,
+      tpoc: ac.tpoc,
+      poor_high: ac.poor_high,
+      poor_low: ac.poor_low,
+    };
+  }
+
+  setTxt(
+    "replay-stats-readout",
+    `Bar ${endIdx}/${state.replay.allBars.length} • Live EQ: $${eqNow.toFixed(2)} | Full Period: $${finalEq.toFixed(2)} (${totTrades}T, PF ${pf.toFixed(2)})`
+  );
+  const leg = document.getElementById("ohlc-hover-legend");
+  if (leg && curBar) {
+    leg.textContent = `[REPLAY] ${state.symbol} 1H • O ${fmtPx(curBar.open)}  H ${fmtPx(curBar.high)}  L ${fmtPx(curBar.low)}  C ${fmtPx(curBar.close)}  V ${curBar.volume.toFixed(1)}`;
+  }
+
+  syncIndicatorLegendUi();
+  buildChartInstance();
+  renderBlotter();
 }
 
 async function refreshCandlesAndChart(): Promise<void> {
+  if (state.replay.active) {
+    buildChartInstance();
+    syncIndicatorLegendUi();
+    return;
+  }
   const data = await fetchJson(`/api/v1/terminal/candles?symbol=${encodeURIComponent(state.symbol)}&timeframe=${encodeURIComponent(state.timeframe)}&limit=300`);
   const rawBars = Array.isArray(data.bars) ? (data.bars as Record<string, unknown>[]) : [];
+  state.amtOverlays = (data.amt_overlays && typeof data.amt_overlays === "object" ? (data.amt_overlays as Record<string, unknown>) : {});
+  state.tradeMarkers = Array.isArray(data.trade_markers) ? (data.trade_markers as Record<string, unknown>[]) : [];
   const seen = new Set<number>();
   state.bars = rawBars
     .map((b) => ({
@@ -772,6 +1045,7 @@ async function refreshCandlesAndChart(): Promise<void> {
     leg.textContent = `${state.symbol} ${state.timeframe} • O ${fmtPx(last.open)}  H ${fmtPx(last.high)}  L ${fmtPx(last.low)}  C ${fmtPx(last.close)}  V ${last.volume.toFixed(2)}`;
   }
 
+  syncIndicatorLegendUi();
   if (state.activeModule === "CHART") {
     buildChartInstance();
   }
@@ -893,6 +1167,48 @@ function renderBlotter(): void {
     box.innerHTML = `<table class="term-table"><thead><tr><th>CODE</th><th>AGENT</th><th>STATUS</th><th>OBSERVATION</th><th class="num">LATENCY</th></tr></thead><tbody>
       ${agents.map((a) => `<tr><td><strong>${escHtml(a.code)}</strong></td><td>${escHtml(a.name)}</td><td><span class="term-badge ${a.paused ? "badge-warn" : "badge-buy"}">${a.paused ? "PAUSED" : escHtml(a.status)}</span></td><td>${escHtml(a.last_observation)}</td><td class="num">${Number(a.last_latency_ms ?? 0).toFixed(1)}ms</td></tr>`).join("")}
     </tbody></table>`;
+  } else if (state.activeBlotter === "replay") {
+    const rTrades = state.replay.trades;
+    box.innerHTML = `<table class="term-table term-table-compact"><thead><tr><th>ID</th><th>OPEN UTC</th><th>SIDE</th><th>MODE</th><th>TIER</th><th class="num">ENTRY</th><th class="num">EXIT</th><th class="num">R</th><th class="num">PNL</th><th class="num">EQUITY</th><th>AMT &amp; CONFLUENCE ANALYSIS</th></tr></thead><tbody>
+      ${rTrades
+        .map((tr) => {
+          const amtCtx = (tr.amt_context || {}) as Record<string, unknown>;
+          const rVal = Number(tr.realized_r ?? 0);
+          const pnl = Number(tr.pnl_usd ?? 0);
+          const sel = state.replay.selectedTradeId === String(tr.trade_id || "");
+          return `<tr class="wl-row ${sel ? "is-selected" : ""}" data-replay-tid="${escHtml(tr.trade_id)}">
+            <td><strong>${escHtml(tr.trade_id)}</strong></td>
+            <td class="term-muted">${escHtml(String(tr.opened_at_utc || "").slice(0, 16).replace("T", " "))}</td>
+            <td class="${tr.side === "LONG" ? "pos-txt" : "neg-txt"}">${escHtml(tr.side)}</td>
+            <td><span class="term-badge">${escHtml(tr.strategy_mode)}</span></td>
+            <td>${escHtml(tr.conviction_tier)}</td>
+            <td class="num">$${fmtPx(tr.entry_price)}</td>
+            <td class="num">$${fmtPx(tr.exit_price)}</td>
+            <td class="num ${rVal >= 0 ? "pos-txt" : "neg-txt"}">${rVal >= 0 ? "+" : ""}${rVal.toFixed(2)}R</td>
+            <td class="num ${pnl >= 0 ? "pos-txt" : "neg-txt"}">${pnl >= 0 ? "+" : ""}$${pnl.toFixed(2)}</td>
+            <td class="num">$${Number(tr.equity_after_usd ?? 0).toFixed(2)}</td>
+            <td class="term-muted">${escHtml(amtCtx.phase || "—")} [${escHtml(amtCtx.scenario || "—")}] • ${escHtml(tr.exit_reason)}</td>
+          </tr>`;
+        })
+        .join("") || `<tr><td colspan="11" class="term-muted">Click [▶ Replay] in the Chart toolbar and press [Load] to run 100% Backtest-Parity Replay with full AMT + V22 trade analysis.</td></tr>`}
+    </tbody></table>`;
+    box.querySelectorAll<HTMLTableRowElement>("tr[data-replay-tid]").forEach((row) => {
+      row.addEventListener("click", () => {
+        const tid = row.dataset.replayTid || "";
+        const found = state.replay.trades.find((x) => String(x.trade_id || "") === tid);
+        if (!found) return;
+        state.replay.selectedTradeId = tid;
+        const targetTs = Number(found.opened_ts || 0);
+        const idx = state.replay.allBars.findIndex((b) => b.time >= targetTs);
+        if (idx >= 24) {
+          state.replay.cursor = Math.min(state.replay.allBars.length, idx + 45);
+          applyReplayFrame();
+        } else {
+          renderOverlayCanvas();
+          renderBlotter();
+        }
+      });
+    });
   } else {
     box.innerHTML = `<table class="term-table"><thead><tr><th>UTC</th><th>SYM</th><th>TYPE</th><th>AGENT</th><th>SUMMARY</th></tr></thead><tbody>
       ${state.memoryList.map((m) => `<tr><td class="term-muted">${escHtml(String(m.timestamp_utc || "").slice(11, 19))}Z</td><td><strong>${escHtml(m.symbol)}</strong></td><td><span class="term-badge">${escHtml(m.record_type)}</span></td><td>${escHtml(m.agent_id)}</td><td>${escHtml(m.summary)}</td></tr>`).join("") || `<tr><td colspan="5" class="term-muted">Agent observations &amp; post-trade outcomes populate here automatically.</td></tr>`}
@@ -1239,12 +1555,113 @@ function bindEvents(): void {
     renderOverlayCanvas();
   });
 
-  document.getElementById("ctx-smc-btn")?.addEventListener("click", (ev) => {
-    state.smcEnabled = !state.smcEnabled;
-    const btn = ev.currentTarget as HTMLButtonElement;
-    btn.textContent = state.smcEnabled ? "SMC: ON" : "SMC: OFF";
-    btn.classList.toggle("is-on", state.smcEnabled);
-    renderOverlayCanvas();
+  // TradingView-Style Top-Left Indicator Legend (5 individual eye toggles)
+  document.getElementById("tv-legend-toggle")?.addEventListener("click", () => {
+    const list = document.getElementById("tv-legend-list");
+    if (!list) return;
+    list.hidden = !list.hidden;
+    syncIndicatorLegendUi();
+  });
+  document.querySelectorAll<HTMLButtonElement>("button[data-toggle-ind]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const key = btn.dataset.toggleInd as keyof IndicatorFlags | undefined;
+      if (!key) return;
+      state.indicators[key] = !state.indicators[key];
+      saveIndicatorFlags(state.indicators);
+      syncIndicatorLegendUi();
+      if (key === "trend" || key === "osc") {
+        setTimeout(() => buildChartInstance(), 20);
+      } else {
+        renderOverlayCanvas();
+      }
+    });
+  });
+  syncIndicatorLegendUi();
+
+  // ▶ Replay Bar-by-Bar Strategy Engine (100% Backtest Parity)
+  const replayBar = document.getElementById("replay-control-bar");
+  const stopReplayTimer = (): void => {
+    if (state.replay.timerId) {
+      window.clearInterval(state.replay.timerId);
+      state.replay.timerId = 0;
+    }
+    state.replay.playing = false;
+    const playBtn = document.getElementById("replay-play-btn");
+    if (playBtn) playBtn.textContent = "▶ Play";
+  };
+
+  document.getElementById("ctx-replay-btn")?.addEventListener("click", () => {
+    if (!replayBar) return;
+    replayBar.hidden = !replayBar.hidden;
+    document.getElementById("ctx-replay-btn")?.classList.toggle("is-on", !replayBar.hidden);
+  });
+
+  document.getElementById("replay-speed-select")?.addEventListener("change", (ev) => {
+    state.replay.speed = Math.max(1, Number((ev.target as HTMLSelectElement).value || 5));
+  });
+
+  document.getElementById("replay-load-btn")?.addEventListener("click", () => {
+    void (async () => {
+      stopReplayTimer();
+      const period = (document.getElementById("replay-period-select") as HTMLSelectElement | null)?.value || "3M";
+      const cap = Number((document.getElementById("replay-cap-select") as HTMLSelectElement | null)?.value || 250);
+      setTxt("replay-stats-readout", `Loading ${state.symbol} ${period} parity replay...`);
+      const data = await fetchJson(
+        `/api/v1/terminal/replay?symbol=${encodeURIComponent(state.symbol)}&period=${encodeURIComponent(period)}&initial_usd=${encodeURIComponent(String(cap))}`
+      );
+      const rawBars = Array.isArray(data.bars) ? (data.bars as Record<string, unknown>[]) : [];
+      state.replay.allBars = rawBars.map((b) => ({
+        time: Number(b.time),
+        open: Number(b.open),
+        high: Number(b.high),
+        low: Number(b.low),
+        close: Number(b.close),
+        volume: Number(b.volume ?? 1),
+      }));
+      state.replay.trades = Array.isArray(data.trades) ? (data.trades as Record<string, unknown>[]) : [];
+      state.replay.summary = data;
+      state.replay.active = true;
+      state.replay.selectedTradeId = state.replay.trades.length > 0 ? String(state.replay.trades[0].trade_id || "") : "";
+      state.replay.cursor = Math.min(state.replay.allBars.length, 160);
+      activateBlotterTab("replay");
+      applyReplayFrame();
+    })();
+  });
+
+  document.getElementById("replay-play-btn")?.addEventListener("click", () => {
+    if (!state.replay.active || state.replay.allBars.length === 0) return;
+    if (state.replay.playing) {
+      stopReplayTimer();
+      return;
+    }
+    state.replay.playing = true;
+    const playBtn = document.getElementById("replay-play-btn");
+    if (playBtn) playBtn.textContent = "❚❚ Pause";
+    state.replay.timerId = window.setInterval(() => {
+      const step = Math.max(1, Math.round(state.replay.speed / 2));
+      state.replay.cursor = Math.min(state.replay.allBars.length, state.replay.cursor + step);
+      applyReplayFrame();
+      if (state.replay.cursor >= state.replay.allBars.length) {
+        stopReplayTimer();
+      }
+    }, 350);
+  });
+
+  document.getElementById("replay-step-btn")?.addEventListener("click", () => {
+    if (!state.replay.active) return;
+    stopReplayTimer();
+    state.replay.cursor = Math.min(state.replay.allBars.length, state.replay.cursor + 1);
+    applyReplayFrame();
+  });
+
+  document.getElementById("replay-exit-btn")?.addEventListener("click", () => {
+    stopReplayTimer();
+    state.replay.active = false;
+    state.replay.selectedTradeId = "";
+    if (replayBar) replayBar.hidden = true;
+    document.getElementById("ctx-replay-btn")?.classList.remove("is-on");
+    void refreshCandlesAndChart();
+    activateBlotterTab("positions");
   });
 
   document.getElementById("ctx-fullscreen-btn")?.addEventListener("click", () => {

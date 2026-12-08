@@ -186,21 +186,91 @@
             </select>
             <button type="button" id="ctx-undo-draw-btn" class="term-btn" title="Undo last drawing">Undo</button>
             <button type="button" id="ctx-clear-draw-btn" class="term-btn" title="Clear drawings">Clear</button>
-            <button type="button" id="ctx-smc-btn" class="term-btn is-on" title="Toggle Causal SMC/ICT Auto-Draw">SMC: ON</button>
+            <button type="button" id="ctx-replay-btn" class="term-btn" title="Bar-by-Bar Strategy Replay (100% Backtest Parity)">▶ Replay</button>
             <button type="button" id="ctx-fullscreen-btn" class="term-btn" title="Fullscreen Stage (F)">⛶ Full</button>
           </div>
         </div>
 
-        <!-- VIEW 1: CHART WORKSPACE (Main Chart + RSI/MACD/CVD Sub-pane) -->
+        <!-- REPLAY BAR-BY-BAR CONTROL STRIP (Hidden until ▶ Replay clicked) -->
+        <div id="replay-control-bar" class="replay-bar" hidden>
+          <span class="term-badge badge-warn">REPLAY PARITY v2.5</span>
+          <label for="replay-period-select" class="term-sr-only">Replay Period</label>
+          <select id="replay-period-select" class="term-select" title="Replay Period">
+            <option value="1M">1 Month</option>
+            <option value="3M" selected>3 Months</option>
+            <option value="6M">6 Months</option>
+            <option value="1Y">1 Year Full</option>
+          </select>
+          <label for="replay-cap-select" class="term-sr-only">Replay Initial Capital</label>
+          <select id="replay-cap-select" class="term-select" title="Initial Capital">
+            <option value="50">$50</option>
+            <option value="100">$100</option>
+            <option value="250" selected>$250</option>
+            <option value="1000">$1,000</option>
+          </select>
+          <label for="replay-speed-select" class="term-sr-only">Replay Speed</label>
+          <select id="replay-speed-select" class="term-select" title="Bars per second">
+            <option value="1">1x</option>
+            <option value="5" selected>5x</option>
+            <option value="15">15x</option>
+            <option value="30">30x</option>
+            <option value="60">60x</option>
+          </select>
+          <button type="button" id="replay-load-btn" class="term-btn term-btn-primary">Load</button>
+          <button type="button" id="replay-play-btn" class="term-btn">▶ Play</button>
+          <button type="button" id="replay-step-btn" class="term-btn">Step +1</button>
+          <span id="replay-stats-readout" class="term-muted">Ready — click Load</span>
+          <button type="button" id="replay-exit-btn" class="term-btn term-btn-danger" style="margin-left:auto">Exit Replay</button>
+        </div>
+
+        <!-- VIEW 1: CHART WORKSPACE (Main Chart + TradingView Top-Left Indicator Legend + RSI/MACD Sub-pane) -->
         <section id="mod-view-CHART" class="mod-stage">
           <div id="chart-fullscreen-box" class="chart-split-wrap">
             <div class="ohlc-legend" id="ohlc-hover-legend">O — H — L — C — V —</div>
-            <div id="lwc-main-container" class="lwc-main-box"></div>
-            <div class="subpane-header">
-              <span>OSCILLATOR SUB-PANE // RSI(14) &amp; MACD(12,26,9) HISTOGRAM</span>
-              <span id="subpane-readout" class="term-muted">RSI: — | MACD: —</span>
+            <!-- TradingView-Style Top-Left Indicator Legend -->
+            <div class="tv-ind-legend" id="tv-indicator-legend" aria-label="Chart Indicators Legend">
+              <button type="button" id="tv-legend-toggle" class="tv-ind-hdr" aria-expanded="true">▾ Indicators (5)</button>
+              <div id="tv-legend-list" class="tv-ind-list">
+                <div class="tv-ind-row" data-ind="amt">
+                  <span class="tv-ind-dot dot-gold"></span>
+                  <span class="tv-ind-name">MERIDIX • AMT (VAH / VAL / VPOC / TPO)</span>
+                  <span id="tv-amt-val" class="tv-ind-val">—</span>
+                  <button type="button" class="tv-eye-btn" data-toggle-ind="amt" title="Show/Hide AMT Volume Profile &amp; Value Area" aria-label="Toggle AMT indicator">👁</button>
+                </div>
+                <div class="tv-ind-row" data-ind="smc">
+                  <span class="tv-ind-dot dot-buy"></span>
+                  <span class="tv-ind-name">MERIDIX • SMC / ICT (BOS / CHoCH / OB)</span>
+                  <span id="tv-smc-val" class="tv-ind-val">ON</span>
+                  <button type="button" class="tv-eye-btn" data-toggle-ind="smc" title="Show/Hide Causal SMC BOS/CHoCH/OB" aria-label="Toggle SMC indicator">👁</button>
+                </div>
+                <div class="tv-ind-row" data-ind="trend">
+                  <span class="tv-ind-dot dot-btc"></span>
+                  <span class="tv-ind-name">MERIDIX • Trend &amp; Value (EMA 20/50 + VWAP)</span>
+                  <span id="tv-trend-val" class="tv-ind-val">ON</span>
+                  <button type="button" class="tv-eye-btn" data-toggle-ind="trend" title="Show/Hide EMA 20/50 &amp; VWAP" aria-label="Toggle Trend indicator">👁</button>
+                </div>
+                <div class="tv-ind-row" data-ind="trades">
+                  <span class="tv-ind-dot dot-sell"></span>
+                  <span class="tv-ind-name">MERIDIX • Auto-Pilot Trades &amp; History</span>
+                  <span id="tv-trades-val" class="tv-ind-val">0</span>
+                  <button type="button" class="tv-eye-btn" data-toggle-ind="trades" title="Show/Hide Trade Markers &amp; R:R Boxes" aria-label="Toggle Trade Markers">👁</button>
+                </div>
+                <div class="tv-ind-row" data-ind="osc">
+                  <span class="tv-ind-dot dot-ema"></span>
+                  <span class="tv-ind-name">MERIDIX • Oscillator (RSI 14 &amp; MACD)</span>
+                  <span id="tv-osc-val" class="tv-ind-val">ON</span>
+                  <button type="button" class="tv-eye-btn" data-toggle-ind="osc" title="Show/Hide Oscillator Sub-Pane" aria-label="Toggle Oscillator Sub-Pane">👁</button>
+                </div>
+              </div>
             </div>
-            <canvas id="oscillator-canvas" class="oscillator-canvas"></canvas>
+            <div id="lwc-main-container" class="lwc-main-box"></div>
+            <div id="subpane-wrap" class="subpane-wrap">
+              <div class="subpane-header">
+                <span>OSCILLATOR SUB-PANE // RSI(14) &amp; MACD(12,26,9) HISTOGRAM</span>
+                <span id="subpane-readout" class="term-muted">RSI: — | MACD: —</span>
+              </div>
+              <canvas id="oscillator-canvas" class="oscillator-canvas"></canvas>
+            </div>
           </div>
         </section>
 
@@ -242,6 +312,7 @@
         <button type="button" class="blot-tab" data-blot="ticket">QUICK PAPER ORDER TICKET (PRE-TRADE RISK GATE)</button>
         <button type="button" class="blot-tab" data-blot="agents">9-AGENT LIVE TELEMETRY</button>
         <button type="button" class="blot-tab" data-blot="memory">INSTITUTIONAL EVENT MEMORY</button>
+        <button type="button" class="blot-tab" data-blot="replay">REPLAY TRADE HISTORY &amp; ANALYSIS</button>
         <span id="blotter-summary-pill" class="blotter-right-meta">PAPER EQUITY: $10,000.00 • EXPOSURE: $0.00</span>
       </div>
       <div id="blotter-content" class="blotter-body"></div>

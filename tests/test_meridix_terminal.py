@@ -406,8 +406,8 @@ def test_keyless_ai_synthesis_and_autonomous_bep_lifecycle(tmp_path: Path) -> No
     assert acct2["win_bep_rate_pct"] == 100.0
     assert acct2["net_return_pct"] > 0.0
 
-    # Verify all 8 orthogonal factors are scored in factor_matrix
-    assert len(brief["factor_matrix"]) == 8
+    # Verify all 9 orthogonal factors (including v2.5 AMT Value Area & TPO) are scored in factor_matrix
+    assert len(brief["factor_matrix"]) == 9
     factor_names = {f["factor"] for f in brief["factor_matrix"]}
     assert "Causal SMC & V22 Alpha" in factor_names
     assert "PIT Historical Memory" in factor_names
