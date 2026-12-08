@@ -932,6 +932,11 @@ function buildChartInstance(): void {
   }
 }
 
+function setTxt(id: string, txt: string): void {
+  const el = document.getElementById(id);
+  if (el) el.textContent = txt;
+}
+
 function syncIndicatorLegendUi(): void {
   const keys: (keyof IndicatorFlags)[] = ["amt", "smc", "trend", "trades", "osc"];
   let onCount = 0;
