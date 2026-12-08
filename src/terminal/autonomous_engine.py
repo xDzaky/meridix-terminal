@@ -620,13 +620,13 @@ def synthesize_keyless_ai_brief(
         and ((direction == "BUY" and amt_dec.veto_long_into_wall) or (direction == "SELL" and amt_dec.veto_short_into_wall))
     )
 
-    # v2.5.2 Forensic SL-Reduction Gate: Block crypto entries during dead-volatility compression (1H ATR% < 0.65%)
+    # v2.5.3 Optimal Dead-Volatility Compression Gate: Block crypto entries when 1H ATR(14)/Close < 0.55%
     dead_vol_compression = (
         symbol.upper() not in {"PAXG", "XAU"}
         and bool(bars)
         and len(bars) >= 15
         and mark_price > 0
-        and (atr_p * 100.0) < 0.65
+        and (atr_p * 100.0) < 0.55
     )
 
     if kill_switch_active:
@@ -637,7 +637,7 @@ def synthesize_keyless_ai_brief(
         risk_ruling = "GATED: V22/V23 Manipulation Spike or VOL_SHOCK active; standing aside."
     elif dead_vol_compression:
         verdict = "WAIT_DEAD_VOL_COMPRESSION"
-        risk_ruling = f"GATED (v2.5.2 Dead-Vol Filter): 1H ATR {atr_p * 100:.2f}% < 0.65% — avoiding low-vol chop SL traps."
+        risk_ruling = f"GATED (v2.5.3 Dead-Vol Filter): 1H ATR {atr_p * 100:.2f}% < 0.55% — avoiding low-vol chop SL traps."
     elif amt_wall_veto:
         verdict = "WAIT_AMT_WALL_VETO"
         risk_ruling = f"GATED (AMT Wall-Veto): Entry directly into opposing HVN/Value Area Shelf ({amt_dec.evidence})."

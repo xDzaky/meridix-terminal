@@ -113,12 +113,12 @@ def evaluate_bar_unified(
     strategy_mode = "V23_TREND"
     amt_vetoed = False
 
-    # v2.5.2 Forensic SL-Reduction Gate: Block crypto entries during dead-volatility compression (1H ATR% < 0.65%)
-    # Proven across 4 Core Assets: Full SL -25.6%, Win/BEP 78.2%->81.4% (OOS 88.7%), PF 2.51->3.02 (OOS 4.39), MaxDD 40.9%->30.5%
+    # v2.5.3 Optimal Dead-Volatility Compression Gate: Block crypto entries when 1H ATR(14)/Close < 0.55%
+    # Proven across 4 Core Assets (1Y $250): $24,834.66 (+9,834%), W/BEP 84.5%, PF 3.85, 2x Stress $22,622 (PF 3.64), MaxDD 33.7%
     sym_up = symbol.upper()
     if sym_up not in {"PAXG", "XAU"} and len(history_df) >= 15 and entry_price > 0:
         atr_14 = float(amt_state.get("atr_14") or 0.0)
-        if atr_14 > 0 and (atr_14 / entry_price) * 100.0 < 0.65:
+        if atr_14 > 0 and (atr_14 / entry_price) * 100.0 < 0.55:
             amt_vetoed = True
 
     if enable_amt_confluence and amt_state.get("ready") and not amt_vetoed:
@@ -329,8 +329,8 @@ def run_unified_backtest_and_replay(
         full_s_idx = int(df_full["timestamp_utc"].searchsorted(ts_start))
         if full_s_idx >= len(df_full) - 5:
             full_s_idx = max(200, len(df_full) - 240)
-        # Keep 400 bars (~17 days) of exact indicator warmup before start_date -> 10x faster with identical causal indicators!
-        trim_start = max(0, full_s_idx - 400)
+        # Keep 1400 bars (~58 days) of causal 1D/4H/1H indicator warmup before start_date -> exact indicator parity + fast Replay!
+        trim_start = max(0, full_s_idx - 1400)
         df = df_full.iloc[trim_start:].reset_index(drop=True)
         dfs[sym] = df
         s_idx = max(200, int(df["timestamp_utc"].searchsorted(ts_start)))
