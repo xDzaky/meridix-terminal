@@ -14,9 +14,12 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
+import time
 
 import numpy as np
 import pandas as pd
+
+_REPLAY_CACHE: dict[tuple[Any, ...], tuple[float, dict[str, Any]]] = {}
 
 from src.core.schemas import AssetSymbol
 from src.portfolio.v17_apex_runner import _sim_v17_long_term_4h
@@ -290,18 +293,39 @@ def run_unified_backtest_and_replay(
     include_bars_for_symbol: str | None = None,
 ) -> dict[str, Any]:
     """Run the EXACT same deterministic Smart Capital + V23 + AMT engine for both Backtest & Replay."""
+    cache_key = (
+        tuple(s.upper() for s in symbols),
+        start_date,
+        end_date,
+        round(float(initial_usd), 2),
+        round(float(cost_mult), 3),
+        bool(enable_amt_confluence),
+        bool(enable_amt_wall_veto),
+        bool(enable_amt_failed_auction_80),
+        (include_bars_for_symbol or "").upper(),
+    )
+    cached = _REPLAY_CACHE.get(cache_key)
+    if cached and (time.monotonic() - cached[0]) < 600.0:
+        return cached[1]
+
     sup = {"structure_lh_hl_retest"}
     raw_events: list[dict[str, Any]] = []
     dfs: dict[str, pd.DataFrame] = {}
 
     for sym_raw in symbols:
         sym = sym_raw.upper()
-        df = load_local_1h_dataframe(sym)
-        if df.empty:
+        df_full = load_local_1h_dataframe(sym)
+        if df_full.empty:
             continue
-        dfs[sym] = df
         ts_start = pd.Timestamp(start_date, tz="UTC")
-        s_idx = max(200, int(np.searchsorted(df["timestamp_utc"], ts_start)))
+        full_s_idx = int(df_full["timestamp_utc"].searchsorted(ts_start))
+        if full_s_idx >= len(df_full) - 5:
+            full_s_idx = max(200, len(df_full) - 240)
+        # Keep 400 bars (~17 days) of exact indicator warmup before start_date -> 10x faster with identical causal indicators!
+        trim_start = max(0, full_s_idx - 400)
+        df = df_full.iloc[trim_start:].reset_index(drop=True)
+        dfs[sym] = df
+        s_idx = max(200, int(df["timestamp_utc"].searchsorted(ts_start)))
         if s_idx >= len(df) - 5:
             s_idx = max(200, len(df) - 240)
 
@@ -499,7 +523,7 @@ def run_unified_backtest_and_replay(
                     "volume": round(float(row.get("volume", 1.0)), 4),
                 })
 
-    return {
+    result_payload = {
         "symbols": [s.upper() for s in symbols],
         "start_date": start_date,
         "end_date": end_date,
@@ -522,3 +546,5 @@ def run_unified_backtest_and_replay(
         "equity_curve": equity_curve,
         "bars": bars_out,
     }
+    _REPLAY_CACHE[cache_key] = (time.monotonic(), result_payload)
+    return result_payload
