@@ -937,9 +937,11 @@ export function renderRadarModule(hdr: HTMLElement, body: HTMLElement, data: Rec
           let tvCell = `<span class="term-muted">—</span>`;
           if (tv) {
             const bias = String(tv.bias || "NEUTRAL");
-            const cls = bias === "BUY" ? "pos-txt" : (bias === "SELL" ? "neg-txt" : "term-muted");
+            const cls = bias === "BUY" ? "pos-txt" : (bias === "SELL" ? "neg-txt" : (bias === "BREAKOUT_WAIT" ? "warn-txt" : "term-muted"));
             const lvls: string[] = [];
-            if (tv.tv_entry) lvls.push(`Trig ${fmtPx(tv.tv_entry)}`);
+            if (tv.buy_above) lvls.push(`Buy > ${fmtPx(tv.buy_above)}`);
+            if (tv.sell_below) lvls.push(`Sell < ${fmtPx(tv.sell_below)}`);
+            if (tv.tv_entry && !tv.buy_above && !tv.sell_below) lvls.push(`Trig ${fmtPx(tv.tv_entry)}`);
             if (tv.tv_stop_loss) lvls.push(`SL ${fmtPx(tv.tv_stop_loss)}`);
             if (tv.tv_take_profit) lvls.push(`TP ${fmtPx(tv.tv_take_profit)}`);
             if (tv.tv_rr_ratio) lvls.push(`${Number(tv.tv_rr_ratio).toFixed(2)}R`);

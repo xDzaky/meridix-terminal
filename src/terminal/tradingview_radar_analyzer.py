@@ -181,7 +181,35 @@ def extract_tradingview_setup(item: dict[str, Any], *, mark_price: float | None 
         if re.search(pat, text, flags=re.IGNORECASE):
             bear_score += w
 
-    if bull_score >= 1.5 and bull_score >= bear_score + 1.0:
+    # Extract conditional two-way breakout levels (e.g. "Buy Above 3,826, Sell Below 3,786")
+    buy_above_lvls = _extract_prices_near(
+        text,
+        rf"(?:buy|long)\s+(?:above|over|>)\s*{_NUM_RE}",
+        mark_price=mark_price,
+    )
+    sell_below_lvls = _extract_prices_near(
+        text,
+        rf"(?:sell|short)\s+(?:below|under|<)\s*{_NUM_RE}",
+        mark_price=mark_price,
+    )
+    buy_above = buy_above_lvls[0] if buy_above_lvls else None
+    sell_below = sell_below_lvls[0] if sell_below_lvls else None
+
+    if buy_above is not None or sell_below is not None:
+        if mark_price and mark_price > 0:
+            if buy_above is not None and mark_price >= buy_above:
+                bias = "BUY"
+            elif sell_below is not None and mark_price <= sell_below:
+                bias = "SELL"
+            else:
+                bias = "BREAKOUT_WAIT"
+        elif bull_score >= 1.5 and bull_score >= bear_score + 1.0:
+            bias = "BUY"
+        elif bear_score >= 1.5 and bear_score >= bull_score + 1.0:
+            bias = "SELL"
+        else:
+            bias = "BREAKOUT_WAIT"
+    elif bull_score >= 1.5 and bull_score >= bear_score + 1.0:
         bias = "BUY"
     elif bear_score >= 1.5 and bear_score >= bull_score + 1.0:
         bias = "SELL"
@@ -205,7 +233,7 @@ def extract_tradingview_setup(item: dict[str, Any], *, mark_price: float | None 
         mark_price=mark_price,
     )
 
-    tv_entry = triggers[0] if triggers else None
+    tv_entry = triggers[0] if triggers else (buy_above if bias == "BUY" else (sell_below if bias == "SELL" else None))
     tv_sl = invalids[0] if invalids else None
     tv_tp = targets[-1] if targets else None
 
@@ -233,12 +261,14 @@ def extract_tradingview_setup(item: dict[str, Any], *, mark_price: float | None 
         "bull_keyword_score": round(bull_score, 2),
         "bear_keyword_score": round(bear_score, 2),
         "entry_triggers": triggers[:3],
+        "buy_above": buy_above,
+        "sell_below": sell_below,
         "tv_entry": tv_entry,
         "tv_stop_loss": tv_sl,
         "tv_take_profit": tv_tp,
         "tv_targets": targets[:3],
         "tv_rr_ratio": rr_ratio,
-        "has_explicit_levels": bool(tv_sl or tv_tp or tv_entry),
+        "has_explicit_levels": bool(tv_sl or tv_tp or tv_entry or buy_above or sell_below),
         "headline": headline,
         "url": url,
         "published_at_utc": str(item.get("published_at_utc") or ""),

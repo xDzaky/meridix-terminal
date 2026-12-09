@@ -327,7 +327,7 @@ def _compute_causal_smc_and_ema(bars: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-async def get_cached_live_radar(ttl_sec: float = 180.0) -> dict[str, Any]:
+async def get_cached_live_radar(ttl_sec: float = 45.0) -> dict[str, Any]:
     """Cached live RSS cluster fetch so 9-Agents & Automation always see real news clusters."""
     global _CACHED_RADAR
     now_m = time.monotonic()
@@ -941,7 +941,11 @@ class AutonomousTerminalEngine:
                             continue
                         probe = extract_tradingview_setup(r_item)
                         p_sym = str(probe.get("symbol") or "").upper()
-                        if p_sym in all_liq_syms and p_sym not in open_syms and probe.get("bias") in {"BUY", "SELL"}:
+                        if p_sym in all_liq_syms and p_sym not in open_syms and (
+                            probe.get("bias") in {"BUY", "SELL", "BREAKOUT_WAIT"}
+                            or probe.get("buy_above") is not None
+                            or probe.get("sell_below") is not None
+                        ):
                             tv_items_by_sym.setdefault(p_sym, []).append(r_item)
 
                 tv_extra = [s for s in tv_items_by_sym.keys() if s not in core_first]

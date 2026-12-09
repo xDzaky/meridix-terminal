@@ -725,7 +725,7 @@ async def get_terminal_radar() -> dict[str, Any]:
                 except Exception:
                     m_px = None
             tv_setup = extract_tradingview_setup(item, mark_price=m_px) if m_px else probe
-            if tv_setup.get("bias") in {"BUY", "SELL"}:
+            if tv_setup.get("bias") in {"BUY", "SELL", "BREAKOUT_WAIT"} or tv_setup.get("buy_above") or tv_setup.get("sell_below"):
                 tv_directional += 1
             item["tv_setup"] = tv_setup
 

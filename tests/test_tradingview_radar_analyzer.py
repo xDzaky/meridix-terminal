@@ -164,3 +164,44 @@ def test_bearish_btc_tv_idea_confirmed() -> None:
     assert res["conviction_tier"] == "HIGH"
     assert res["stop_loss"] == 69000.0
     assert res["take_profit"] == 63000.0
+
+
+def test_two_way_conditional_breakout_buy_above_sell_below() -> None:
+    item = {
+        "cluster_id": "096a406aa9bca9b2",
+        "headline": "Gold Before FOMC: Buy Above 3,826, Sell Below 3,786",
+        "excerpt": (
+            "Gold has just pushed out of its three-day range to about 3,808, so here's my plan "
+            "whichever way it lands: buy above 3,826, sell below 3,786."
+        ),
+        "primary_source": "TradingView Commodities",
+        "url": "https://www.tradingview.com/chart/XAUUSD/TA4hXr90-Gold-Before-FOMC-Buy-Above-3-826-Sell-Below-3-786/",
+        "published_at_utc": _fresh_utc(),
+        "affected_symbols": ["PAXG"],
+        "injection_quarantined": False,
+    }
+
+    # Price in the middle (3,789.90) -> BREAKOUT_WAIT, does not prematurely enter
+    wait_setup = extract_tradingview_setup(item, mark_price=3789.90)
+    assert wait_setup["symbol"] == "PAXG"
+    assert wait_setup["buy_above"] == 3826.0
+    assert wait_setup["sell_below"] == 3786.0
+    assert wait_setup["bias"] == "BREAKOUT_WAIT"
+    wait_res = reanalyze_tradingview_setup_with_meridix(
+        tv_setup=wait_setup,
+        brief=_bullish_meridix_brief(mark_price=3789.90),
+        mark_price=3789.90,
+    )
+    assert wait_res["confirmed"] is False
+
+    # Price breaks above 3,826 -> BUY bias + confirmed by bullish MERIDIX brief
+    buy_setup = extract_tradingview_setup(item, mark_price=3828.0)
+    assert buy_setup["bias"] == "BUY"
+    assert buy_setup["tv_entry"] == 3826.0
+    buy_res = reanalyze_tradingview_setup_with_meridix(
+        tv_setup=buy_setup,
+        brief=_bullish_meridix_brief(mark_price=3828.0),
+        mark_price=3828.0,
+    )
+    assert buy_res["confirmed"] is True
+    assert buy_res["side"] == "BUY"
