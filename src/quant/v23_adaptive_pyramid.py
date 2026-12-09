@@ -225,6 +225,7 @@ def _sim_v23_bep_gated_pyramid(
         "flash_profit_lock": 0,
         "moss_reverse_cut": 0,
         "pyramid_slots_3_to_6": 0,
+        "mid_runner_lock": 0,
     }
 
     def fric(hr: int) -> tuple[float, float]:
@@ -263,7 +264,7 @@ def _sim_v23_bep_gated_pyramid(
                 s["r"] += (df_s * (px - s["ent"]) / s["rd"]) * s["rem"] - (px * fee_r / s["rd"]) * s["rem"]
                 s["rem"] = 0.0
                 closed = True
-                reason = "TP2_RUNNER" if s["tp2_hit"] else ("BEP" if s["bep_armed"] else "SL")
+                reason = "TP2_RUNNER" if s["tp2_hit"] else ("MID_LOCK" if s.get("mid_hit") else ("BEP" if s["bep_armed"] else "SL"))
             else:
                 # Stage 1: +0.28R Partial + Smart Adaptive BEP (Immediate vs Delayed Retest Buffer)
                 if not s["tp1_hit"] and ((highs[i] >= s["tp1"]) if s["side"] == 1 else (lows[i] <= s["tp1"])):
@@ -303,6 +304,18 @@ def _sim_v23_bep_gated_pyramid(
                         s["bep_armed"] = True
                         s["bep_pending"] = False
                         s["cur_sl"] = max(s["cur_sl"], s["bep"]) if s["side"] == 1 else min(s["cur_sl"], s["bep"])
+
+                # Stage 1.5 (v2.6): Pure Mid-Runner Profit Lock (+1.50R -> lock SL to +0.40R, 0% partial shaving)
+                # Prevents +1.5R..+2.1R winners from falling all the way back to +0.08R BEP while keeping 100% size for +5R..+12R runners
+                if s["rem"] > 1e-6 and not s.get("mid_hit") and not s["tp2_hit"]:
+                    mid_px = s["ent"] + df_s * 1.50 * s["rd"]
+                    if (highs[i] >= mid_px) if s["side"] == 1 else (lows[i] <= mid_px):
+                        s["mid_hit"] = True
+                        s["bep_armed"] = True
+                        s["bep_pending"] = False
+                        mid_lk = s["ent"] + df_s * 0.40 * s["rd"]
+                        s["cur_sl"] = max(s["cur_sl"], mid_lk) if s["side"] == 1 else min(s["cur_sl"], mid_lk)
+                        stats["mid_runner_lock"] += 1
 
                 # Stage 2: TP2 Runner Lock (+1.0R floor)
                 if s["rem"] > 1e-6 and not s["tp2_hit"] and ((highs[i] >= s["tp2"]) if s["side"] == 1 else (lows[i] <= s["tp2"])):
@@ -375,8 +388,8 @@ def _sim_v23_bep_gated_pyramid(
                         trigger_signal=s["sig"],
                         opened_at_utc=s["open_ts"],
                         closed_at_utc=ts,
-                        entry_price=round(s["ent"], 2),
-                        stop_loss=round(s["init_sl"], 2),
+                        entry_price=round(s["ent"], 6),
+                        stop_loss=round(s["init_sl"], 6),
                         exit_reason=reason,
                         realized_r=round(s["r"], 3),
                         risk_pct=s["base_risk_tier"],
@@ -519,6 +532,7 @@ def _sim_v23_bep_gated_pyramid(
                 "rem": 1.0,
                 "r": -(ent * fee_r / sd),
                 "tp1_hit": False,
+                "mid_hit": False,
                 "tp2_hit": False,
                 "bep_armed": False,
                 "bep_pending": False,

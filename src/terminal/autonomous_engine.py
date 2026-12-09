@@ -596,7 +596,7 @@ def synthesize_keyless_ai_brief(
     )
     # Verified 1Y real-data ablation core tier-1: BTC(1H PF 3.05), PAXG(4H PF 4.29), LINK(1H PF 3.07), DOGE(1H PF 2.38)
     # Combined 4-asset Smart Capital Portfolio: $250 -> $13,410.92 (+5,264.4%, PF 3.22, W/BEP 83.7%, Blind OOS +999.2%)
-    core_tier1 = symbol in {"BTC", "PAXG", "LINK", "DOGE"}
+    core_tier1 = symbol in {"BTC", "PAXG", "LINK", "DOGE", "SUI"}
     moss_abs = abs(float(v22.get("moss") or 0.0))
     dynamic_cycle_alt_ok = (
         v23_state_lbl == "SUPER_TREND"
@@ -649,7 +649,7 @@ def synthesize_keyless_ai_brief(
         risk_ruling = f"STANDBY: Dynamic altcoin {symbol} requires SUPER_TREND + (ULTRA_HIGH or HIGH w/ Moss>=0.35 & IDX>=75)."
     elif abs(net_score) >= 20.0 and conviction >= 58:
         verdict = f"ACTIONABLE_{'LONG' if direction == 'BUY' else 'SHORT'}"
-        risk_ruling = f"APPROVED [{v22.get('conviction_tier', 'CONFIRMED')}]: {atr_mult:.1f}x ATR SL ${sl_px:,.4f} | TP1/BEP Trig @ ${bep_trig_px:,.4f} (+0.28R) | TP2 30% @ ${tp_px:,.4f} (+2.25R) -> Uncapped Chandelier Runner."
+        risk_ruling = f"APPROVED [{eff_conv_tier}]: {atr_mult:.1f}x ATR SL ${sl_px:,.4f} | TP1/BEP @ ${bep_trig_px:,.4f} (+0.28R) | Mid-Lock +0.40R @ +1.50R | TP2 30% @ ${tp_px:,.4f} (+2.25R) -> Chandelier Runner."
     else:
         verdict = "WAIT_CONFLUENCE_BELOW_THRESHOLD"
         risk_ruling = f"STANDBY: Net 8-factor score ({net_score:+.1f}, idx {conviction}/100) below threshold."
@@ -662,7 +662,7 @@ def synthesize_keyless_ai_brief(
     )
 
     return {
-        "engine": "meridix-keyless-9factor-amt-v2.5",
+        "engine": "meridix-keyless-9factor-amt-v2.6",
         "requires_external_ai_key": False,
         "as_of_utc": utc_now_iso(),
         "latency_ms": latency_ms,
@@ -924,7 +924,7 @@ class AutonomousTerminalEngine:
             elif ap_state.get("enabled", True) or trigger == "manual_force":
                 open_syms = {str(o["symbol"]) for o in open_orders}
                 all_liq_syms = {"BTC", "ETH", "SOL", "HYPE", "PAXG", "BNB", "XRP", "DOGE", "SUI", "AVAX", "LINK"}
-                core_first = [s for s in ("BTC", "PAXG", "LINK", "DOGE") if s not in open_syms]
+                core_first = [s for s in ("BTC", "PAXG", "LINK", "DOGE", "SUI") if s not in open_syms]
                 extra_alts = [
                     c["symbol"]
                     for c in alpha.get("candidates", [])

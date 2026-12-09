@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.terminal.unified_signal_pipeline import run_unified_backtest_and_replay
 
 CORE_4 = ("BTC", "PAXG", "LINK", "DOGE")
+CORE_5 = ("BTC", "PAXG", "LINK", "DOGE", "SUI")
 
 
 def _fmt_row(label: str, r1: dict, r2: dict, roos: dict) -> str:
@@ -48,6 +49,11 @@ def main() -> None:
             enable_amt_confluence=c_on, enable_amt_wall_veto=v_on, enable_amt_failed_auction_80=fa_on,
         )
         print(_fmt_row(name, r1, r2, roos))
+    print("\n=== MERIDIX v2.6 Core 5-Asset Portfolio (BTC + PAXG + LINK + DOGE + SUI | Start=$250) ===")
+    c5_1 = run_unified_backtest_and_replay(symbols=CORE_5, start_date="2025-12-07", initial_usd=250.0, cost_mult=1.0)
+    c5_2 = run_unified_backtest_and_replay(symbols=CORE_5, start_date="2025-12-07", initial_usd=250.0, cost_mult=2.0)
+    c5_o = run_unified_backtest_and_replay(symbols=CORE_5, start_date="2026-07-01", initial_usd=250.0, cost_mult=1.0)
+    print(_fmt_row("v2.6 Core 5 (+SUI, AMT+MidLock)", c5_1, c5_2, c5_o))
 
 
 if __name__ == "__main__":

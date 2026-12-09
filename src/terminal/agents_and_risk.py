@@ -603,6 +603,20 @@ class TerminalOperationsStore:
                         )
                         bep_locked += 1
 
+                # 5b. Stage 1.5 (v2.6): Pure Mid-Runner Profit Lock (+1.50R -> lock SL to +0.40R, 0% partial shaving)
+                if not tp2_hit and qty > 1e-9 and r_mult >= 1.50:
+                    mid_lock_px = round(fill_px + direction * 0.40 * init_risk_dist, 6)
+                    better_mid = (side == "BUY" and mid_lock_px > sl_px) or (side == "SELL" and mid_lock_px < sl_px)
+                    if better_mid:
+                        sl_px = mid_lock_px
+                        bep_armed = True
+                        bep_pending = False
+                        conn.execute(
+                            "UPDATE terminal_paper_orders SET status = 'OPEN_BEP_SECURED', stop_loss = ?, bep_armed = 1, bep_pending = 0, updated_at = ? WHERE order_id = ?",
+                            (sl_px, now_iso, pos["order_id"]),
+                        )
+                        bep_locked += 1
+
                 # 6. Stage 2: +2.25R TP2 (30% partial close) + +1.00R Floor Lock
                 if qty > 1e-9 and not tp2_hit and r_mult >= 2.25:
                     tp2_hit = True
