@@ -674,16 +674,21 @@ async def get_terminal_options(symbol: str = Query(default="BTC")) -> dict[str, 
 async def get_terminal_radar() -> dict[str, Any]:
     from src.core.schemas import AssetSymbol
     from src.ingestion.news_calendar import NewsAndCalendarMonitor
+    from src.terminal.tradingview_radar_analyzer import extract_tradingview_setup, is_tradingview_item
 
     raw_dicts: list[dict[str, Any]] = []
+    ctxs: dict[str, Any] = {}
     try:
         monitor = NewsAndCalendarMonitor(enable_network=True)
-        batches = await asyncio.gather(
+        batches_and_ctx = await asyncio.gather(
             monitor.fetch_raw_headlines(AssetSymbol.BTCUSDT),
             monitor.fetch_raw_headlines(AssetSymbol.XAUUSD),
+            fetch_hyperliquid_universe_ctx(),
             return_exceptions=True,
         )
-        for batch in batches:
+        if not isinstance(batches_and_ctx[2], BaseException):
+            ctxs = batches_and_ctx[2][0] or {}
+        for batch in batches_and_ctx[:2]:
             if isinstance(batch, BaseException):
                 continue
             for it in batch:
@@ -692,7 +697,7 @@ async def get_terminal_radar() -> dict[str, Any]:
                     continue
                 raw_dicts.append({
                     "title": it.headline,
-                    "summary": "",
+                    "summary": getattr(it, "summary", "") or "",
                     "source": it.source,
                     "published_at": it.published_utc.isoformat().replace("+00:00", "Z"),
                     "url": it.url or "",
@@ -701,8 +706,38 @@ async def get_terminal_radar() -> dict[str, Any]:
     except Exception:
         raw_dicts = []
     clustered = cluster_and_sanitize_news(raw_dicts)
+
+    tv_detected = 0
+    tv_directional = 0
+    for item in clustered.get("items") or []:
+        if is_tradingview_item(item):
+            tv_detected += 1
+            probe = extract_tradingview_setup(item)
+            sym = str(probe.get("symbol") or "").upper()
+            m_px = None
+            if sym:
+                try:
+                    spec = resolve_instrument(sym)
+                    hl_coin = spec.venue_symbols.get("hyperliquid", spec.symbol)
+                    px_val = float((ctxs.get(hl_coin) or {}).get("mark_px") or 0.0)
+                    if px_val > 0:
+                        m_px = px_val
+                except Exception:
+                    m_px = None
+            tv_setup = extract_tradingview_setup(item, mark_price=m_px) if m_px else probe
+            if tv_setup.get("bias") in {"BUY", "SELL"}:
+                tv_directional += 1
+            item["tv_setup"] = tv_setup
+
+    tv_auto_enabled = os.getenv("MERIDIX_TV_RADAR_AUTO_ENTRY", "1").strip().lower() not in {"0", "false", "off"}
     return {
         "meta": _meta(["public_rss_feeds"], quality="LIVE" if raw_dicts else "DEGRADED"),
+        "tv_radar_engine": {
+            "enabled": tv_auto_enabled,
+            "tv_ideas_detected": tv_detected,
+            "tv_directional_setups": tv_directional,
+            "confirmation_rule": "Re-analyzed by MERIDIX 9-Factor + SMC/AMT (>=3 pillars, net >=8) + Smart Capital Gate",
+        },
         **clustered,
     }
 

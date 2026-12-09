@@ -353,7 +353,7 @@ async def get_cached_live_radar(ttl_sec: float = 180.0) -> dict[str, Any]:
                     continue
                 raw_dicts.append({
                     "title": it.headline,
-                    "summary": "",
+                    "summary": getattr(it, "summary", "") or "",
                     "source": it.source,
                     "published_at": it.published_utc.isoformat().replace("+00:00", "Z"),
                     "url": it.url or "",
@@ -925,12 +925,33 @@ class AutonomousTerminalEngine:
                 open_syms = {str(o["symbol"]) for o in open_orders}
                 all_liq_syms = {"BTC", "ETH", "SOL", "HYPE", "PAXG", "BNB", "XRP", "DOGE", "SUI", "AVAX", "LINK"}
                 core_first = [s for s in ("BTC", "PAXG", "LINK", "DOGE", "SUI") if s not in open_syms]
+
+                # Index fresh TradingView Radar items by resolved MERIDIX symbol for re-analysis
+                from src.terminal.tradingview_radar_analyzer import (
+                    extract_tradingview_setup,
+                    is_tradingview_item,
+                    reanalyze_tradingview_setup_with_meridix,
+                )
+
+                tv_auto_enabled = os.getenv("MERIDIX_TV_RADAR_AUTO_ENTRY", "1").strip().lower() not in {"0", "false", "off"}
+                tv_items_by_sym: dict[str, list[dict[str, Any]]] = {}
+                if tv_auto_enabled:
+                    for r_item in (radar or {}).get("items") or []:
+                        if not is_tradingview_item(r_item):
+                            continue
+                        probe = extract_tradingview_setup(r_item)
+                        p_sym = str(probe.get("symbol") or "").upper()
+                        if p_sym in all_liq_syms and p_sym not in open_syms and probe.get("bias") in {"BUY", "SELL"}:
+                            tv_items_by_sym.setdefault(p_sym, []).append(r_item)
+
+                tv_extra = [s for s in tv_items_by_sym.keys() if s not in core_first]
                 extra_alts = [
                     c["symbol"]
                     for c in alpha.get("candidates", [])
-                    if c["symbol"] in all_liq_syms and c["symbol"] not in open_syms and c["symbol"] not in core_first
+                    if c["symbol"] in all_liq_syms and c["symbol"] not in open_syms and c["symbol"] not in core_first and c["symbol"] not in tv_extra
                 ]
-                scan_syms = (core_first + extra_alts)[:6]
+                scan_syms = (core_first + tv_extra + extra_alts)[:7]
+                existing_cloids = {str(o.get("cloid") or "") for o in acct.get("orders") or []}
                 for cand_sym in scan_syms:
                     c_spec = resolve_instrument(cand_sym)
                     hl_coin = c_spec.venue_symbols.get("hyperliquid", c_spec.symbol)
@@ -1043,6 +1064,94 @@ class AutonomousTerminalEngine:
                             )
                             break
                         decision_msg = f"Candidate {c_spec.symbol} gated: {order_res.get('rejection_code', 'SKIPPED')}"
+
+                    # Option B: Re-analyze TradingView Radar setup for this symbol if standard V23 didn't already trigger
+                    elif tv_auto_enabled and c_spec.symbol in tv_items_by_sym:
+                        from src.risk.smart_capital_engine import compute_smart_capital_allocation
+
+                        for tv_item in tv_items_by_sym[c_spec.symbol][:2]:
+                            tv_cid = str(tv_item.get("cluster_id") or "")[:10]
+                            tv_cloid = f"tvrad-{c_spec.symbol.lower()}-{tv_cid}" if tv_cid else f"tvrad-{c_spec.symbol.lower()}-{int(time.time()) // 3600}"
+                            if tv_cloid in existing_cloids:
+                                continue
+                            tv_setup = extract_tradingview_setup(tv_item, mark_price=m_px)
+                            recheck = reanalyze_tradingview_setup_with_meridix(
+                                tv_setup=tv_setup,
+                                brief=brief,
+                                mark_price=m_px,
+                                kill_switch_active=False,
+                            )
+                            if not recheck.get("confirmed"):
+                                continue
+
+                            eq_now = max(15.0, float(acct["equity_usd"]))
+                            peak_now = max(eq_now, float(acct.get("peak_equity_usd") or eq_now))
+                            cur_dd = float(acct.get("current_drawdown_pct", max(0.0, ((peak_now - eq_now) / peak_now) * 100.0)))
+                            tv_conv_tier = str(recheck.get("conviction_tier") or "CONFIRMED")
+                            tv_sl_px = float(recheck["stop_loss"])
+                            tv_tp_px = float(recheck["take_profit"])
+                            tv_side = str(recheck["side"])
+                            tv_sl_dist_pct = abs(m_px - tv_sl_px) / m_px
+                            alloc = compute_smart_capital_allocation(
+                                equity_usd=eq_now,
+                                conviction_tier=tv_conv_tier,
+                                sl_dist_pct=tv_sl_dist_pct,
+                                current_dd_pct=cur_dd,
+                                open_unbep_slots=len(unbep_orders),
+                                open_total_slots=len(open_orders),
+                            )
+                            if not alloc.allowed:
+                                decision_msg = f"TV-Radar SmartCapital Gate [{alloc.capital_tier}]: {alloc.reason}"
+                                continue
+
+                            notional = alloc.notional_usd
+                            order_res = await asyncio.to_thread(
+                                self.store.evaluate_and_submit_paper_order,
+                                cloid=tv_cloid,
+                                instrument_id_or_symbol=c_spec.instrument_id,
+                                side=tv_side,
+                                notional_usd=notional,
+                                entry_price=m_px,
+                                stop_loss=tv_sl_px,
+                                take_profit=tv_tp_px,
+                                spread_bps=float(c_bm.get("spread_bps") or 1.5),
+                                freshness_ms=max(0, b_age if b_age >= 0 else age_ms),
+                                requested_mode="PAPER",
+                                strategy_id="TV_RADAR_CONFIRMED_V26",
+                                agent_id="agent-02-news",
+                                rationale=f"TV-Radar Re-Analyzed ({recheck['confluence_count']} pillars, net {recheck['meridix_net_score']:+.1f}): {str(tv_setup.get('headline') or '')[:110]}",
+                            )
+                            if order_res.get("approved"):
+                                auto_filled += 1
+                                existing_cloids.add(tv_cloid)
+                                bridge_note = await _bridge_to_hyperliquid_if_enabled(
+                                    routing_mode=routing_mode,
+                                    symbol=c_spec.symbol,
+                                    side=tv_side,
+                                    entry_price=m_px,
+                                    stop_loss=tv_sl_px,
+                                    take_profit=tv_tp_px,
+                                    conviction_tier=tv_conv_tier,
+                                )
+                                decision_msg = f"TV-RADAR OPENED [{bridge_note}] {tv_side} {c_spec.symbol} (${notional:,.2f} @ ${order_res['fill_price']:,.4f}, SL ${tv_sl_px:,.4f}, TP ${tv_tp_px:,.4f})"
+                                await asyncio.to_thread(
+                                    self.store.record_memory,
+                                    symbol=c_spec.symbol,
+                                    agent_id="agent-02-news",
+                                    record_type="TV_RADAR_CONFIRMED_ENTRY",
+                                    confidence=round(min(0.95, 0.55 + 0.08 * int(recheck["confluence_count"])), 2),
+                                    summary=decision_msg,
+                                    evidence={
+                                        "tv_headline": tv_setup.get("headline"),
+                                        "tv_url": tv_setup.get("url"),
+                                        "confirming_factors": recheck.get("confirming_factors"),
+                                        "sl_source": recheck.get("sl_source"),
+                                        "rr_ratio": recheck.get("rr_ratio"),
+                                    },
+                                )
+                                break
+                        if auto_filled > 0:
+                            break
 
             updated_ap = await asyncio.to_thread(
                 self.store.update_autopilot_state,

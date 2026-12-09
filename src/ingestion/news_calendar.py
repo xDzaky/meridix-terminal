@@ -32,6 +32,7 @@ class RawHeadline:
     source_weight: float
     headline: str
     url: str | None = None
+    summary: str = ""
     tags: list[str] = field(default_factory=list)
     is_live_source: bool = False
 
@@ -301,6 +302,10 @@ class NewsAndCalendarMonitor:
                                 pub_dt = ref
                             if pub_dt > ref:
                                 pub_dt = ref
+                            raw_summary = str(entry.get("summary") or entry.get("description") or "").strip()
+                            if raw_summary:
+                                raw_summary = re.sub(r"<[^>]+>", " ", raw_summary)
+                                raw_summary = re.sub(r"\s+", " ", raw_summary).strip()[:600]
                             collected.append(
                                 RawHeadline(
                                     event_id=eid,
@@ -310,6 +315,7 @@ class NewsAndCalendarMonitor:
                                     source_weight=float(feed_meta.get("weight", 1.0)),
                                     headline=title,
                                     url=str(entry.get("link", "")) or None,
+                                    summary=raw_summary,
                                     tags=extract_event_tags(title),
                                     is_live_source=True,
                                 )

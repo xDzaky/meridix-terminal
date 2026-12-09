@@ -23,6 +23,9 @@ feeds:
     - name: "Bitcoin Magazine"
       url: "https://bitcoinmagazine.com/.rss/full/"
       weight: 0.85
+    - name: "TradingView Ideas"
+      url: "https://www.tradingview.com/feed/"
+      weight: 0.85
 
 high_impact_events:
   - "FOMC"

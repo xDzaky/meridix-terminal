@@ -916,21 +916,36 @@ export function renderWhaleModule(hdr: HTMLElement, body: HTMLElement, data: Rec
 }
 
 export function renderRadarModule(hdr: HTMLElement, body: HTMLElement, data: Record<string, unknown>): void {
-  hdr.innerHTML = `<span><strong>RADAR // SANITIZED MULTI-SOURCE NEWS &amp; CATALYST CLUSTERS</strong></span>${renderMetaPill(data.meta)}`;
+  hdr.innerHTML = `<span><strong>RADAR // SANITIZED MULTI-SOURCE NEWS &amp; TRADINGVIEW RE-ANALYSIS</strong></span>${renderMetaPill(data.meta)}`;
   const items = asArr(data.items);
+  const tvEng = asRec(data.tv_radar_engine);
+  const tvActive = tvEng.enabled !== false;
   body.innerHTML = `
-    <div class="term-grid-3">
+    <div class="term-grid-4">
       <div class="term-box"><div class="term-box-title">DEDUPLICATED CLUSTERS</div><div class="kpi-big">${Number(data.total_clusters ?? 0)}</div></div>
       <div class="term-box"><div class="term-box-title">QUARANTINED INJECTIONS</div><div class="kpi-big">${Number(data.quarantined_prompt_injections ?? 0)}</div><div class="term-muted">Prompt-injection &amp; script sanitizer active</div></div>
-      <div class="term-box"><div class="term-box-title">SOURCE POLICY</div><div class="term-muted">Live public RSS feeds only; offline seed headlines suppressed</div></div>
+      <div class="term-box"><div class="term-box-title">TRADINGVIEW RE-ANALYSIS</div><div class="kpi-big ${tvActive ? "pos-txt" : "term-muted"}">${tvActive ? "ACTIVE" : "OFF"}</div><div class="term-muted">${Number(tvEng.tv_ideas_detected ?? 0)} TV ideas • ${Number(tvEng.tv_directional_setups ?? 0)} directional setups</div></div>
+      <div class="term-box"><div class="term-box-title">AUTO-ENTRY GATE</div><div class="term-muted">${escHtml(tvEng.confirmation_rule || "MERIDIX 9-Factor + SMC/AMT (>=3 pillars) + Smart Capital Gate")}</div></div>
     </div>
     <div class="term-box">
-      <div class="term-box-title">VERIFIED HEADLINE CLUSTERS</div>
-      <table class="term-table"><thead><tr><th>PUBLISHED UTC</th><th>HEADLINE</th><th>SOURCE</th><th>ASSETS</th><th>REPOSTS</th></tr></thead><tbody>
+      <div class="term-box-title">VERIFIED HEADLINE CLUSTERS &amp; TRADINGVIEW SETUP EXTRACTION</div>
+      <table class="term-table"><thead><tr><th>PUBLISHED UTC</th><th>HEADLINE</th><th>SOURCE</th><th>ASSETS</th><th>TV SETUP / BIAS</th><th class="num">REPOSTS</th></tr></thead><tbody>
         ${items.map((it) => {
           const rawUrl = String(it.url || "");
           const safeLink = rawUrl.startsWith("https://") || rawUrl.startsWith("http://") ? `<a href="${escHtml(rawUrl)}" target="_blank" rel="noopener noreferrer" style="color:var(--ink-primary)">${escHtml(it.headline)}</a>` : escHtml(it.headline);
-          return `<tr><td class="term-muted">${escHtml(String(it.published_at_utc || "").slice(11, 19))}Z</td><td>${safeLink}</td><td>${escHtml(it.primary_source)}</td><td>${escHtml((it.affected_symbols as string[] | undefined)?.join(", ") || "MACRO")}</td><td class="num">${Number(it.repost_count ?? 1)}</td></tr>`;
+          const tv = it.tv_setup ? asRec(it.tv_setup) : null;
+          let tvCell = `<span class="term-muted">—</span>`;
+          if (tv) {
+            const bias = String(tv.bias || "NEUTRAL");
+            const cls = bias === "BUY" ? "pos-txt" : (bias === "SELL" ? "neg-txt" : "term-muted");
+            const lvls: string[] = [];
+            if (tv.tv_entry) lvls.push(`Trig ${fmtPx(tv.tv_entry)}`);
+            if (tv.tv_stop_loss) lvls.push(`SL ${fmtPx(tv.tv_stop_loss)}`);
+            if (tv.tv_take_profit) lvls.push(`TP ${fmtPx(tv.tv_take_profit)}`);
+            if (tv.tv_rr_ratio) lvls.push(`${Number(tv.tv_rr_ratio).toFixed(2)}R`);
+            tvCell = `<strong class="${cls}">TV ${escHtml(bias)}</strong>${tv.symbol ? ` (${escHtml(tv.symbol)})` : ""}${lvls.length ? `<div class="term-muted">${escHtml(lvls.join(" • "))}</div>` : ""}`;
+          }
+          return `<tr><td class="term-muted">${escHtml(String(it.published_at_utc || "").slice(11, 19))}Z</td><td>${safeLink}</td><td>${escHtml(it.primary_source)}</td><td>${escHtml((it.affected_symbols as string[] | undefined)?.join(", ") || "MACRO")}</td><td>${tvCell}</td><td class="num">${Number(it.repost_count ?? 1)}</td></tr>`;
         }).join("")}
       </tbody></table>
     </div>
