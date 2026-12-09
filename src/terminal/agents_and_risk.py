@@ -833,7 +833,7 @@ class TerminalOperationsStore:
         # 8. Notional, Leverage & Risk-Per-Trade Caps (Profile-aware Hyperliquid Isolated Margin)
         risk_prof = str(acct.get("risk_profile", "FIXED")).upper()
         base_r_pct = float(acct.get("demo_risk_pct", 1.0))
-        is_smart_autopilot = strategy_id == "V23_8FACTOR_AUTOPILOT"
+        is_smart_autopilot = strategy_id in {"V23_8FACTOR_AUTOPILOT", "TV_RADAR_CONFIRMED_V26"}
         if is_smart_autopilot or risk_prof in {"V23_DYNAMIC", "V23_GROWTH"} or base_r_pct >= 4.0:
             single_lev_cap, gross_lev_cap = 5.0, 8.0
         elif base_r_pct >= 2.0:
