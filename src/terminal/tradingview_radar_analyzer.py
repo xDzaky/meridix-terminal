@@ -338,6 +338,17 @@ def reanalyze_tradingview_setup_with_meridix(
     if verdict in blocked_verdicts:
         return _reject("REJECTED_MERIDIX_RISK_GATE", f"Ditolak oleh gerbang risiko MERIDIX ({verdict}): {brief.get('risk_ruling', '')}")
 
+    # Enforce HTF V22 Hard Gate Alignment: never allow counter-trend TV-Radar entries against 1D/4H structure
+    if brief.get("v22_ready"):
+        htf_ok = (side == "BUY" and bool(brief.get("v22_hard_gate_long"))) or (
+            side == "SELL" and bool(brief.get("v22_hard_gate_short"))
+        )
+        if not htf_ok:
+            return _reject(
+                "REJECTED_HTF_V22_CONFLICT",
+                f"Ide TradingView {side} berlawanan dengan HTF V22 Hard Gate (1D/4H tidak searah).",
+            )
+
     # Validate explicit TradingView invalidation & trigger proximity against live mark price
     tv_sl = tv_setup.get("tv_stop_loss")
     tv_entry = tv_setup.get("tv_entry")
@@ -380,20 +391,21 @@ def reanalyze_tradingview_setup_with_meridix(
         elif f_bias == opp_bias:
             conflicting.append(f"{f_name} ({f_score:+.1f})")
 
-    # Check MERIDIX net score alignment
+    # Check MERIDIX net score alignment (strict >= 25.0 to match 9-factor conviction bar)
     signed_net = net_score if side == "BUY" else -net_score
-    if signed_net < 8.0:
+    if signed_net < 25.0:
         return _reject(
             "WATCHING_PENDING_CONFIRMATION",
-            f"Skor kuantitatif MERIDIX belum searah kuat dengan ide {side} TradingView (net_score={net_score:+.1f}, butuh {'≥ +8.0' if side == 'BUY' else '≤ -8.0'}).",
+            f"Skor kuantitatif MERIDIX belum cukup kuat searah ide {side} TradingView (net_score={net_score:+.1f}, butuh {'≥ +25.0' if side == 'BUY' else '≤ -25.0'}).",
             confirming=confirming,
             conflicting=conflicting,
         )
 
-    if len(confirming) < 3:
+    min_pillars = 3 if brief.get("v22_ready") else 4
+    if len(confirming) < min_pillars:
         return _reject(
             "WATCHING_PENDING_CONFIRMATION",
-            f"Konfluensi MERIDIX belum cukup ({len(confirming)}/3 pilar searah: {', '.join(confirming) or 'none'}).",
+            f"Konfluensi MERIDIX belum cukup ({len(confirming)}/{min_pillars} pilar searah: {', '.join(confirming) or 'none'}).",
             confirming=confirming,
             conflicting=conflicting,
         )

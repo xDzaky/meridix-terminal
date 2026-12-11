@@ -32,10 +32,13 @@ def _sample_xau_tv_item() -> dict:
     }
 
 
-def _bullish_meridix_brief(mark_price: float = 3784.0, verdict: str = "WAIT_HTF_V22_HARD_GATE") -> dict:
+def _bullish_meridix_brief(mark_price: float = 3784.0, verdict: str = "WAIT_HTF_V22_HARD_GATE", v22_ready: bool = True, htf_long: bool = True) -> dict:
     return {
         "verdict": verdict,
         "risk_ruling": "Standing by",
+        "v22_ready": v22_ready,
+        "v22_hard_gate_long": htf_long,
+        "v22_hard_gate_short": False,
         "trade_plan": {
             "side": "BUY",
             "stop_loss": round(mark_price * 0.982, 4),
@@ -164,6 +167,18 @@ def test_bearish_btc_tv_idea_confirmed() -> None:
     assert res["conviction_tier"] == "HIGH"
     assert res["stop_loss"] == 69000.0
     assert res["take_profit"] == 63000.0
+
+
+def test_reject_counter_trend_tv_idea_when_v22_htf_conflicts() -> None:
+    item = _sample_xau_tv_item()
+    setup = extract_tradingview_setup(item, mark_price=3784.0)
+    res = reanalyze_tradingview_setup_with_meridix(
+        tv_setup=setup,
+        brief=_bullish_meridix_brief(mark_price=3784.0, v22_ready=True, htf_long=False),
+        mark_price=3784.0,
+    )
+    assert res["confirmed"] is False
+    assert res["status"] == "REJECTED_HTF_V22_CONFLICT"
 
 
 def test_two_way_conditional_breakout_buy_above_sell_below() -> None:

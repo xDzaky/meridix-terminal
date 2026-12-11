@@ -724,22 +724,42 @@ function renderOverlayCanvas(): void {
   }
 
   // 3. Auto-Pilot & Replay Trade Markers + Risk/Reward Zones
-  const activeTrades = state.replay.active ? state.replay.trades : state.tradeMarkers;
-  if (state.indicators.trades && activeTrades.length > 0) {
+  const snapBarTime = (rawSec: number): number | null => {
+    if (!rawSec || state.bars.length === 0) return null;
+    const firstT = state.bars[0].time;
+    const lastT = state.bars[state.bars.length - 1].time;
+    if (rawSec > lastT + 3600) return null;
+    if (rawSec < firstT) return null;
+    let best = firstT;
+    for (const b of state.bars) {
+      if (b.time <= rawSec) best = b.time;
+      else break;
+    }
+    return best;
+  };
+  const activeTrades = (state.replay.active ? state.replay.trades : state.tradeMarkers).filter(
+    (tr) => String(tr.status || "").toUpperCase() !== "REJECTED"
+  );
+  if (state.indicators.trades && activeTrades.length > 0 && state.bars.length > 0) {
     ctx.save();
-    const lastVisibleT = state.bars.length > 0 ? state.bars[state.bars.length - 1].time : Infinity;
+    const lastVisibleT = state.bars[state.bars.length - 1].time;
+    const xLastBar = ts.timeToCoordinate(lastVisibleT);
     for (const tr of activeTrades) {
-      const openT = Number(tr.opened_ts || (tr.created_at ? Math.floor(Date.parse(String(tr.created_at)) / 1000) : 0));
+      const rawOpenT = Number(tr.opened_ts || (tr.created_at ? Math.floor(Date.parse(String(tr.created_at)) / 1000) : 0));
+      const openT = state.replay.active ? rawOpenT : snapBarTime(rawOpenT);
       if (!openT || openT > lastVisibleT) continue;
-      const entryPx = Number(tr.entry_price || tr.fill_price || 0);
+      const entryPx = Number(tr.fill_price || tr.entry_price || 0);
       const slPx = Number(tr.stop_loss || 0);
       const tpPx = Number(tr.tp2_price || tr.take_profit || 0);
-      const closeT = Number(tr.closed_ts || 0);
+      const rawCloseT = Number(tr.closed_ts || 0);
+      const closeT = rawCloseT > 0 ? (state.replay.active ? rawCloseT : snapBarTime(rawCloseT)) : null;
       const x1 = ts.timeToCoordinate(openT);
       const yEnt = mainSeries.priceToCoordinate(entryPx);
       if (x1 == null || yEnt == null) continue;
       const isLong = String(tr.side || "").toUpperCase() === "LONG" || String(tr.side || "").toUpperCase() === "BUY";
       const col = isLong ? tk.signalBuy : tk.signalSell;
+      const stUpper = String(tr.status || "").toUpperCase();
+      const isOpenPos = stUpper === "FILLED_OPEN" || stUpper === "OPEN_RETEST_BUFFER" || stUpper === "OPEN_BEP_SECURED";
 
       // Entry triangle marker
       ctx.fillStyle = col;
@@ -760,18 +780,18 @@ function renderOverlayCanvas(): void {
       // Render SL & TP Risk/Reward box for EVERY visible trade on screen (not just trade #1!)
       const isVisible = x1 >= -80 && x1 <= w - 58;
       if (isSelected || isVisible) {
-        const x2Raw = closeT > 0 ? ts.timeToCoordinate(closeT) : null;
-        const x2 = x2Raw != null ? Math.min(w - 64, Math.max(x1 + 22, x2Raw)) : Math.min(w - 64, x1 + 56);
-        const boxW = Math.max(14, x2 - x1);
+        const x2Raw = closeT && closeT > 0 ? ts.timeToCoordinate(closeT) : (isOpenPos ? xLastBar : null);
+        const x2 = x2Raw != null ? Math.min(w - 64, Math.max(x1 + 28, x2Raw + (isOpenPos ? 16 : 0))) : Math.min(w - 64, x1 + 56);
+        const boxW = Math.max(18, x2 - x1);
         const ySl = slPx > 0 ? mainSeries.priceToCoordinate(slPx) : null;
         const yTp = tpPx > 0 ? mainSeries.priceToCoordinate(tpPx) : null;
         if (ySl != null) {
           ctx.fillStyle = tk.signalSell;
-          ctx.globalAlpha = isSelected ? 0.24 : 0.13;
+          ctx.globalAlpha = isSelected || isOpenPos ? 0.20 : 0.13;
           ctx.fillRect(x1, Math.min(yEnt, ySl), boxW, Math.abs(ySl - yEnt));
-          ctx.globalAlpha = isSelected ? 0.85 : 0.45;
+          ctx.globalAlpha = isSelected || isOpenPos ? 0.85 : 0.45;
           ctx.strokeStyle = tk.signalSell;
-          ctx.lineWidth = isSelected ? 1.3 : 0.8;
+          ctx.lineWidth = isSelected || isOpenPos ? 1.3 : 0.8;
           ctx.beginPath();
           ctx.moveTo(x1, ySl);
           ctx.lineTo(x1 + boxW, ySl);
@@ -779,20 +799,32 @@ function renderOverlayCanvas(): void {
         }
         if (yTp != null) {
           ctx.fillStyle = tk.signalBuy;
-          ctx.globalAlpha = isSelected ? 0.24 : 0.13;
+          ctx.globalAlpha = isSelected || isOpenPos ? 0.20 : 0.13;
           ctx.fillRect(x1, Math.min(yEnt, yTp), boxW, Math.abs(yTp - yEnt));
-          ctx.globalAlpha = isSelected ? 0.85 : 0.45;
+          ctx.globalAlpha = isSelected || isOpenPos ? 0.85 : 0.45;
           ctx.strokeStyle = tk.signalBuy;
-          ctx.lineWidth = isSelected ? 1.3 : 0.8;
+          ctx.lineWidth = isSelected || isOpenPos ? 1.3 : 0.8;
           ctx.beginPath();
           ctx.moveTo(x1, yTp);
           ctx.lineTo(x1 + boxW, yTp);
           ctx.stroke();
         }
+        // Entry line across box
+        ctx.globalAlpha = isOpenPos ? 0.9 : 0.55;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(x1, yEnt);
+        ctx.lineTo(x1 + boxW, yEnt);
+        ctx.stroke();
+        ctx.setLineDash([]);
         ctx.globalAlpha = 1;
         ctx.fillStyle = col;
         ctx.font = "bold 9px monospace";
-        const rTxt = tr.realized_r != null ? ` ${Number(tr.realized_r) >= 0 ? "+" : ""}${Number(tr.realized_r).toFixed(2)}R` : "";
+        const rTxt = tr.realized_r != null
+          ? ` ${Number(tr.realized_r) >= 0 ? "+" : ""}${Number(tr.realized_r).toFixed(2)}R`
+          : (tr.unrealized_pnl_usd != null ? ` $${Number(tr.unrealized_pnl_usd) >= 0 ? "+" : ""}${Number(tr.unrealized_pnl_usd).toFixed(2)}` : "");
         ctx.fillText(`${isLong ? "L" : "S"}${rTxt}`, x1 - 4, isLong ? yEnt + 23 : yEnt - 16);
       }
     }

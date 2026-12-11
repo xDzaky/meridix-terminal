@@ -282,7 +282,31 @@ async def get_terminal_candles(
     bars, src, quality = await fetch_candles_multi_tf(spec.instrument_id, timeframe=timeframe, limit=limit)
     amt_prof = await asyncio.to_thread(compute_causal_amt_profile, bars, bins=36, lookback_bars=24) if len(bars) >= 24 else {"ready": False, "overlays": {}}
     acct = await asyncio.to_thread(_ops_store.get_paper_account_summary)
-    sym_orders = [o for o in (acct.get("orders") or []) if str(o.get("symbol") or "").upper() == spec.symbol.upper()][:30]
+    from datetime import datetime as _dt
+
+    def _iso_to_epoch(raw: Any) -> int:
+        s = str(raw or "").strip()
+        if not s:
+            return 0
+        try:
+            return int(_dt.fromisoformat(s.replace("Z", "+00:00")).timestamp())
+        except Exception:
+            return 0
+
+    sym_orders = []
+    for o in acct.get("orders") or []:
+        if str(o.get("symbol") or "").upper() != spec.symbol.upper():
+            continue
+        st = str(o.get("status") or "").upper()
+        if st == "REJECTED":
+            continue
+        item = dict(o)
+        item["opened_ts"] = _iso_to_epoch(o.get("created_at"))
+        if st.startswith("CLOSED_"):
+            item["closed_ts"] = _iso_to_epoch(o.get("updated_at"))
+        sym_orders.append(item)
+        if len(sym_orders) >= 30:
+            break
     return {
         "meta": _meta([src, "meridix_amt_v25"], quality=quality),
         "instrument": spec.to_dict(),
